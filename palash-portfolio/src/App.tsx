@@ -2409,7 +2409,9 @@ export default function App() {
   committeeItems.forEach((c) => {
     const s = yearSpan(c.period);
     const host = (c.under && leadRows.find((r) => r.id === c.under))
-      || (!c.under && RE_COMMITTEE.test(c.role) && s[0] ? leadRows.find((r) => r.span[0] && r.span[0] <= s[1] && s[0] <= r.span[1]) : undefined);
+      // Automatic nesting (a dated committee seat under the leadership role of the same years)
+      // only for governance rows; e.g. an "organizing" committee stays its own row.
+      || (!c.under && (!catOf(c) || catOf(c) === "governance") && RE_COMMITTEE.test(c.role) && s[0] ? leadRows.find((r) => r.span[0] && r.span[0] <= s[1] && s[0] <= r.span[1]) : undefined);
     if (host) host.subs.push({ role: noEmoji(c.role), period: fmtPeriod(c.period) });
     else looseGov.push(c);
   });
