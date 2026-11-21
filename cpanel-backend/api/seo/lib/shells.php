@@ -123,14 +123,62 @@ function app_md_inline(string $s): string
     if ($last < strlen($s)) $out .= dom_text(substr($s, $last));
     return $out;
 }
+/** App.tsx mdPlainText() */
+function app_md_plain_text(string $s): string
+{
+    $s = jreplace('/!\[([^\]]*)\]\(([^)\s]+)\)/', '$1', $s);
+    $s = jreplace('/\[([^\]]+)\]\(([^)\s]+)\)/', '$1', $s);
+    $s = jreplace('/\*\*([^*]+)\*\*/', '$1', $s);
+    $s = jreplace('/\*([^*]+)\*/', '$1', $s);
+    $s = jreplace('/`([^`]+)`/', '$1', $s);
+    return js_trim($s);
+}
+/** App.tsx mdOutline(): [{level, text, id, tag}] of the headings outside code blocks. */
+function app_md_outline($md): array
+{
+    $lines = explode("\n", str_replace("\r\n", "\n", js_truthy($md) ? js_string($md) : ''));
+    $found = [];
+    $fence = false;
+    foreach ($lines as $line) {
+        if (preg_match('/^```/', $line)) { $fence = !$fence; continue; }
+        if ($fence) continue;
+        if ($hm = jmatch('/^(#{1,3})\s+(.*)$/', $line)) $found[] = ['level' => strlen($hm[1]), 'text' => $hm[2]];
+    }
+    $top = 3;
+    foreach ($found as $h) $top = min($top, $h['level']);
+    $reserved = ['main', 'top', 'root', 'content', 'contact', 'blog', 'seo-live', 'nav', 'menu', 'footer', 'theme-toggle', 'footer-onpage', 'mobile-menu', 'drawer-extra', 'app-loader', 'theme-prompt-title', 'hero-actions'];
+    $used = [];
+    $out = [];
+    foreach ($found as $h) {
+        $base = app_slugify(app_md_plain_text($h['text']));
+        if ($base === '') $base = 'section';
+        $id = in_array($base, $reserved, true) ? $base . '-section' : $base;
+        for ($n = 2; isset($used[$id]); $n++) $id = $base . '-' . $n;
+        $used[$id] = true;
+        $out[] = $h + ['id' => $id, 'tag' => min(6, $h['level'] - $top + 2)];
+    }
+    return $out;
+}
+/** App.tsx readingMinutes() */
+function app_reading_minutes($md): int
+{
+    $t = js_truthy($md) ? js_string($md) : '';
+    $t = jreplace('/!\[([^\]]*)\]\(([^)\s]+)\)/', ' $1 ', $t);
+    $t = jreplace('/\[([^\]]+)\]\(([^)\s]+)\)/', ' $1 ', $t);
+    $words = 0;
+    foreach (jsplit('/\s+/', $t) as $w) if (preg_match('/[\p{L}\p{N}]/u', $w)) $words++;
+    return max(1, (int)ceil($words / 230));
+}
 /** App.tsx renderMarkdown() */
 function app_render_markdown($md): string
 {
     $lines = explode("\n", str_replace("\r\n", "\n", js_truthy($md) ? js_string($md) : ''));
+    $outline = app_md_outline($md);
     $n = count($lines);
     $b = '';
     $i = 0;
-    $list = function (array $items, bool $ordered) { $t = $ordered ? 'ol' : 'ul'; return "<$t class=\"" . ($ordered ? 'list-decimal' : 'list-disc') . ' pl-6 my-4 space-y-1">' . implode('', array_map(fn($it) => '<li>' . app_md_inline($it) . '</li>', $items)) . "</$t>"; };
+    $hi = 0;
+    $list = function (array $items, bool $ordered) { $t = $ordered ? 'ol' : 'ul'; return "<$t class=\"" . ($ordered ? 'list-decimal' : 'list-disc') . '">' . implode('', array_map(fn($it) => '<li>' . app_md_inline($it) . '</li>', $items)) . "</$t>"; };
     while ($i < $n) {
         $line = $lines[$i];
         if (js_trim($line) === '') { $i++; continue; }
@@ -142,16 +190,15 @@ function app_render_markdown($md): string
             continue;
         }
         if ($hm = jmatch('/^(#{1,3})\s+(.*)$/', $line)) {
-            $lvl = strlen($hm[1]);
-            $cls = $lvl === 1 ? 'text-[26px] mt-10 mb-3' : ($lvl === 2 ? 'text-[22px] mt-8 mb-3' : 'text-[19px] mt-6 mb-2');
-            $b .= '<h' . ($lvl + 1) . ' class="' . $cls . '">' . app_md_inline($hm[2]) . '</h' . ($lvl + 1) . '>';
+            $h = $outline[$hi++];
+            $b .= '<h' . $h['tag'] . ' id="' . dom_attr($h['id']) . '">' . app_md_inline($hm[2]) . '</h' . $h['tag'] . '>';
             $i++; continue;
         }
-        if (jtest('/^(-{3,}|\*{3,}|_{3,})$/', js_trim($line))) { $b .= '<hr class="my-8 border-[var(--c-border)]">'; $i++; continue; }
+        if (jtest('/^(-{3,}|\*{3,}|_{3,})$/', js_trim($line))) { $b .= '<hr>'; $i++; continue; }
         if (jtest('/^>\s?/', $line)) {
             $buf = [];
             while ($i < $n && jtest('/^>\s?/', $lines[$i])) { $buf[] = jreplace('/^>\s?/', '', $lines[$i], false); $i++; }
-            $b .= '<blockquote class="my-4 pl-4 border-l-2 border-[var(--c-accent)] muted">' . app_md_inline(implode(' ', $buf)) . '</blockquote>';
+            $b .= '<blockquote class="' . ($b === '' ? 'blog-epigraph' : 'blog-pullquote') . '">' . app_md_inline(implode(' ', $buf)) . '</blockquote>';
             continue;
         }
         if (jtest('/^[-*]\s+/', $line)) {
@@ -181,21 +228,22 @@ function app_render_markdown($md): string
             } elseif (jtest('/\.(png|jpe?g|gif|webp|svg|avif)(\?|#|$)/i', $solo)) {
                 $b .= '<figure class="my-6"><img src="' . dom_attr($solo) . '" alt="" class="w-full rounded border border-[var(--c-border)]" loading="lazy"></figure>';
             } else {
-                $b .= '<p class="my-4 break-words"><a href="' . dom_attr($solo) . '" target="_blank" rel="noopener noreferrer">' . dom_text($solo) . '</a></p>';
+                $b .= '<p class="break-words"><a href="' . dom_attr($solo) . '" target="_blank" rel="noopener noreferrer">' . dom_text($solo) . '</a></p>';
             }
             $i++; continue;
         }
         $buf = [];
         while ($i < $n && js_trim($lines[$i]) !== '' && !jtest('/^(#{1,3}\s|>|[-*]\s|\d+\.\s|```)/', $lines[$i])) { $buf[] = $lines[$i]; $i++; }
-        $b .= '<p class="my-4">' . app_md_inline(implode(' ', $buf)) . '</p>';
+        $b .= '<p>' . app_md_inline(implode(' ', $buf)) . '</p>';
     }
     return '<div class="blog-body">' . $b . '</div>';
 }
-function app_post_meta($post): string
+function app_post_meta($post, bool $readTime = false): string
 {
     $tags = js_filter(array_map('js_trim', explode(',', js_truthy(js_get($post, 'tags')) ? js_string(js_get($post, 'tags')) : '')), fn($t) => $t !== '');
     $d = js_get($post, 'date');
     return '<div class="post-meta">' . (js_truthy($d) ? '<time datetime="' . dom_attr(js_string($d)) . '">' . dom_text(app_fmt_date($d)) . '</time>' : '')
+        . ($readTime ? '<span class="post-read">' . app_reading_minutes(js_get($post, 'body') ?? '') . ' min read</span>' : '')
         . ($tags ? '<ul class="post-tags" aria-label="Tags">' . implode('', array_map(fn($t) => '<li class="tag" style="margin-left: 0px;">' . dom_text(app_no_emoji($t)) . '</li>', $tags)) . '</ul>' : '') . '</div>';
 }
 function app_post_list(array $posts): string
@@ -203,7 +251,7 @@ function app_post_list(array $posts): string
     $o = '<ul class="row-list">';
     foreach ($posts as $p) {
         $cover = js_get($p, 'cover');
-        $o .= '<li class="post-item">' . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt="" loading="lazy" decoding="async" width="160" height="100" class="post-thumb">' : '')
+        $o .= '<li class="post-item">' . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt=""' . app_cover_srcset($p, '120px') . ' loading="lazy" decoding="async" width="160" height="100" class="post-thumb">' : '')
             . '<div class="min-w-0">' . app_post_meta($p) . '<h2 class="post-title"><a href="' . dom_attr('/blog/' . app_eslug($p) . '/') . '">' . dom_text(app_no_emoji(js_get($p, 'title'))) . '</a></h2>'
             . (js_truthy(js_get($p, 'summary')) ? '<p class="muted small m-0" style="max-width: 68ch;">' . dom_text(app_no_emoji(js_get($p, 'summary'))) . '</p>' : '') . '</div></li>';
     }
@@ -223,20 +271,73 @@ function app_blog_index_body(array $posts, $head): string
     }
     return $o . app_post_list($posts);
 }
+/** App.tsx coverSize(): ' width="…" height="…"' when coverWidth / coverHeight are whole numbers (1-20000). */
+function app_cover_size($post): string
+{
+    $num = function ($v) {
+        if ($v === null || is_array($v) || is_bool($v)) return null;
+        $t = js_trim(js_string($v));
+        if (!preg_match('/^[0-9]+(\.0+)?$/', $t)) return null;
+        $n = (int)$t;
+        return $n > 0 && $n <= 20000 ? $n : null;
+    };
+    $w = $num(js_get($post, 'coverWidth')); $h = $num(js_get($post, 'coverHeight'));
+    return $w !== null && $h !== null ? ' width="' . $w . '" height="' . $h . '"' : '';
+}
+/** App.tsx coverSrcset(): ' srcset="…" sizes="…"' from the blog item's coverSrcset, when every entry is valid. */
+function app_cover_srcset($post, string $sizes): string
+{
+    $raw = js_get($post, 'coverSrcset');
+    if (!is_string($raw)) return '';
+    $out = [];
+    foreach (explode(',', $raw) as $c) {
+        $c = js_trim($c);
+        if ($c === '') continue;
+        $m = jmatch('/^(\/(?![\/\\\\])[^\s"\'<>,]*|https:\/\/[^\s"\'<>,]+)\s+([1-9][0-9]{0,4})w$/', $c);
+        if (!$m) return '';
+        $out[] = $m[1] . ' ' . $m[2] . 'w';
+    }
+    // Every copy must be named after the cover file (App.tsx coverSrcset: same rule).
+    $stem = function ($u) {
+        $u = preg_replace('/[?#].*$/s', '', $u); $u = preg_replace('/^.*\//s', '', $u); $u = preg_replace('/\.[^.]*$/s', '', $u);
+        return $u;
+    };
+    $cv = js_get($post, 'cover');
+    $cs = $stem(is_string($cv) ? $cv : '');
+    foreach ($out as $c) {
+        if ($cs === '' || strpos($stem(preg_replace('/\s+\S+$/', '', $c)), $cs) !== 0) return '';
+    }
+    return $out ? ' srcset="' . dom_attr(implode(', ', $out)) . '" sizes="' . dom_attr($sizes) . '"' : '';
+}
 function app_post_view($post): string
 {
+    $toc = js_filter(app_md_outline(js_get($post, 'body') ?? ''), fn($h) => $h['tag'] === 2);
     $cover = js_get($post, 'cover');
     $sum = js_get($post, 'summary');
     return '<article><nav aria-label="Breadcrumb" class="small"><a href="/blog/" class="inline-flex items-center min-h-[44px]">Blog</a></nav><header class="mt-2 mb-8">'
         . (app_is_draft($post) ? '<p class="tag" style="margin-left: 0px;">Draft (not listed)</p>' : '')
         . '<h1 class="page-title">' . dom_text(app_no_emoji(js_get($post, 'title'))) . '</h1>'
         . (js_truthy($sum) ? '<p class="muted mt-3 mb-0 text-[19px]">' . dom_text(app_no_emoji($sum)) . '</p>' : '')
-        . '<div class="mt-4">' . app_post_meta($post) . '</div></header>'
-        . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt="" decoding="async" class="w-full rounded border border-[var(--c-border)] mb-8">' : '')
+        . '<div class="mt-4">' . app_post_meta($post, true) . '</div></header>'
+        . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt=""' . app_cover_srcset($post, '(min-width: 768px) 720px, calc(100vw - 32px)') . app_cover_size($post) . ' decoding="async" fetchpriority="high" class="post-cover">' : '')
+        . (count($toc) >= 4 ? '<details class="post-toc"><summary>In this post</summary><ol>' . implode('', array_map(fn($h) => '<li><a href="' . dom_attr('#' . $h['id']) . '">' . dom_text(app_md_plain_text($h['text'])) . '</a></li>', $toc)) . '</ol></details>' : '')
         . app_render_markdown(js_get($post, 'body') ?? '')
         . '<p class="mt-12 pt-6 border-t border-[var(--c-border)]"><a href="/blog/">All posts</a></p></article>';
 }
 
+/** prerender.mjs: the post cover's preload (link data-cover, before the font preloads); replaces a shell's old one. */
+function app_cover_preload(string $html, $post): string
+{
+    $html = preg_replace('/<link rel="preload" as="image"[^>]*\sdata-cover=""[^>]*>/', '', $html) ?? $html;
+    $cover = js_get($post, 'cover');
+    if (!js_truthy($cover)) return $html;
+    $ss = app_cover_srcset($post, '(min-width: 768px) 720px, calc(100vw - 32px)');
+    $ss = $ss === '' ? '' : str_replace([' srcset="', ' sizes="'], [' imagesrcset="', ' imagesizes="'], $ss);
+    $link = '<link rel="preload" as="image" href="' . dom_attr(js_string($cover)) . '"' . $ss . ' fetchpriority="high" data-cover="">';
+    $at = strpos($html, '<link rel="preload" href="/fonts/');
+    if ($at === false) $at = strpos($html, '</head>');
+    return $at === false ? $html : substr($html, 0, $at) . $link . substr($html, $at);
+}
 /** Replace the inner HTML of <div class="prose-w"> inside <main id="main" …>. */
 function shell_set_main(string $html, string $inner): ?string
 {

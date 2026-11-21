@@ -7,3 +7,4 @@ cpanel-backend/api/cache/*
 
 # Deploy artifacts (regenerable zips)
 /deploy/
+/slides/

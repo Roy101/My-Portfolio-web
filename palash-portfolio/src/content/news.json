@@ -29,9 +29,33 @@
       "paper_slug": "carbon-taxed-transformers"
     },
     {
+      "date": "2026",
+      "icon": "",
+      "title": "Won an ACM SIGSOFT Distinguished Paper Award at FSE 2026",
+      "description": "Carbon-Taxed Transformers received a Distinguished Paper Award at the ACM International Conference on the Foundations of Software Engineering.",
+      "tag": "Award",
+      "paper_slug": "carbon-taxed-transformers"
+    },
+    {
+      "date": "2026",
+      "icon": "",
+      "title": "Joined the program committee of HUGS 2027 at ICSE 2027",
+      "description": "Reviewing for the 1st International Workshop on Human-First Generative Software Engineering, held with ICSE 2027 in Dublin.",
+      "tag": "Service",
+      "url": "https://conf.researchr.org/home/icse-2027/hugs-2027"
+    },
+    {
+      "date": "2026",
+      "icon": "",
+      "title": "Joined the search committee for the University of Saskatchewan's next Provost",
+      "description": "Graduate student member of the 12-person Provost and Vice-President Academic Search Committee.",
+      "tag": "Role",
+      "url": "https://leadership.usask.ca/president/provost-search.php"
+    },
+    {
       "date": "2026-02-11",
       "icon": "",
-      "title": "Invited guest speaker, CARA Let's Talk AI Club — Practical AI for Research Administration",
+      "title": "Invited guest speaker at the CARA Let's Talk AI Club: Practical AI for Research Administration",
       "description": "A non-technical session for research administrators across Canada on where AI helps, its limits, and why human oversight must stay central.",
       "tag": "Talk",
       "links": [
@@ -41,6 +65,14 @@
           "label": "Canadian Association of Research Administrators (CARA)"
         }
       ]
+    },
+    {
+      "date": "2025-09",
+      "icon": "",
+      "title": "Won the Best Doctoral Proposal Award at ICSME 2025",
+      "description": "For \"Towards Just-In-Time, Inclusive Clone Refactoring\" at the ICSME 2025 Doctoral Symposium.",
+      "tag": "Award",
+      "paper_slug": "jit-inclusive-clone-refactoring"
     },
     {
       "date": "2025-07-11",
@@ -57,6 +89,58 @@
       "description": "\"Are Classical Clone Detectors Good Enough for the AI Era?\", ICSME 2025 research track.",
       "tag": "Paper",
       "paper_slug": "classical-clone-detectors-ai-era"
+    },
+    {
+      "date": "2025",
+      "icon": "",
+      "title": "Elected President of the USask Graduate Students' Association",
+      "description": "Led the association for more than 4,000 graduate students in 2025 – 2026 and spoke for them on the University Senate, University Council and CGPS Faculty Council.",
+      "tag": "Role",
+      "url": "https://gsa.usask.ca"
+    },
+    {
+      "date": "2025",
+      "icon": "",
+      "title": "Received the Best Thesis Award (M.Sc.) in Computer Science",
+      "description": "Department of Computer Science award for research during my Master's studies at the University of Saskatchewan.",
+      "tag": "Award"
+    },
+    {
+      "date": "2025",
+      "icon": "",
+      "title": "Invited talk at Thompson Rivers University: Large Language Models and Code Similarity",
+      "tag": "Talk"
+    },
+    {
+      "date": "2025-04-08",
+      "icon": "",
+      "title": "Received the GSA Research Excellence Award (STEM)",
+      "description": "Graduate Students' Association award for research in science, technology, engineering or math.",
+      "tag": "Award",
+      "url": "https://www.cs.usask.ca/news/2025/celebrating-excellence-computer-science-professor-and-graduate-students-receive-gsa-awards.php"
+    },
+    {
+      "date": "2024",
+      "icon": "",
+      "title": "Received the SOAR Distinguished Research Award",
+      "description": "Research award from the NSERC CREATE SOAR program.",
+      "tag": "Award"
+    },
+    {
+      "date": "2024-07-29",
+      "icon": "",
+      "title": "Received the Computer Science Citizenship Award (M.Sc.)",
+      "description": "For contributions to the community in the Department of Computer Science.",
+      "tag": "Award",
+      "url": "https://www.cs.usask.ca/news/2024/graduate-student-award-recipients.php"
+    },
+    {
+      "date": "2023-10-16",
+      "icon": "",
+      "title": "Won the People's Choice Best Paper Award at IWSC 2023",
+      "description": "Our paper on generating semantic and cross-language clones with large language models was voted best by attendees at the International Workshop on Software Clones in Bogotá, Colombia.",
+      "tag": "Award",
+      "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php"
     }
   ]
 }

@@ -1,44 +1,78 @@
 {
   "items": [
     {
-      "period": "2026-2027",
-      "role": "Provost and Vice-President Academic Search Committee",
-      "description": "",
-      "venue": "University of Saskatchewan",
-      "category": "governance",
-      "under": "gsa"
-    },
-    {
       "period": "2025-2026",
       "role": "University Senate member",
-      "description": "",
+      "description": "Represented graduate students on Senate and presented the yearly report on graduate student activities (April 2026).",
       "venue": "University of Saskatchewan",
       "category": "governance",
       "under": "gsa"
     },
     {
       "period": "2025-2026",
-      "role": "Award Committee Member",
-      "description": "Served on multiple University of Saskatchewan award selection committees, including the Distinguished Researcher Award.",
+      "role": "GSA representative, University Council",
+      "description": "Gave the GSA report to Council from September 2025 to April 2026.",
       "venue": "University of Saskatchewan",
       "category": "governance",
       "under": "gsa"
     },
     {
       "period": "2025-2026",
-      "role": "CGPS Committee Member",
-      "description": "Served on College of Graduate and Postdoctoral Studies (CGPS) committees, and presented graduate-student reports to University Council and college/faculty councils.",
+      "role": "Governance Committee of University Council (non-voting member)",
       "venue": "University of Saskatchewan",
       "category": "governance",
       "under": "gsa"
     },
     {
       "period": "2025-2026",
-      "role": "Governance Committee Member",
-      "description": "Served on a University Governance Committee as part of graduate student leadership.",
+      "role": "CGPS Faculty Council member",
+      "description": "Presented the GSA report at all six Faculty Council meetings in 2025 – 2026.",
       "venue": "University of Saskatchewan",
       "category": "governance",
       "under": "gsa"
+    },
+    {
+      "period": "2025-2026",
+      "role": "CGPS Executive and Coordinating Committee member",
+      "venue": "University of Saskatchewan",
+      "category": "governance",
+      "under": "gsa"
+    },
+    {
+      "period": "2025-2026",
+      "role": "CGPS Distinguished Graduate Mentor Award Committee member",
+      "venue": "University of Saskatchewan",
+      "category": "governance",
+      "under": "gsa"
+    },
+    {
+      "period": "2025-2026",
+      "role": "New and Distinguished Researcher Award Selection Committee member",
+      "venue": "University of Saskatchewan",
+      "category": "governance",
+      "under": "gsa"
+    },
+    {
+      "period": "2025-2026",
+      "role": "Publicly Engaged Scholarship Team Award Committee member",
+      "venue": "University of Saskatchewan",
+      "category": "governance",
+      "under": "gsa"
+    },
+    {
+      "period": "2025-2026",
+      "role": "Co-Curricular Records Advisory Committee member",
+      "venue": "University of Saskatchewan",
+      "category": "governance",
+      "under": "gsa"
+    },
+    {
+      "period": "2026-2027",
+      "role": "Provost and Vice-President Academic Search Committee member",
+      "description": "Graduate student member of the 12-person search committee.",
+      "venue": "University of Saskatchewan",
+      "category": "governance",
+      "link": "https://leadership.usask.ca/president/provost-search.php"
     },
     {
       "period": "2023 – Present",
@@ -56,7 +90,7 @@
     {
       "period": "2022-Present",
       "role": "Reviewer",
-      "venues": "IEEE TSE · ACM TOSEM · JSS · ICSME · ASE · SANER · MSR · SCAM",
+      "venues": "[IEEE TSE](https://www.computer.org/csdl/journal/ts) · [ACM TOSEM](https://dl.acm.org/journal/tosem) · [JSS](https://www.sciencedirect.com/journal/journal-of-systems-and-software) · [ICSME](https://conf.researchr.org/series/icsme) · [ASE](https://conf.researchr.org/series/ase) · [SANER](https://conf.researchr.org/series/saner) · [MSR](https://www.msrconf.org/) · [SCAM](https://www.ieee-scam.org/) · [HUGS (ICSE 2027)](https://conf.researchr.org/home/icse-2027/hugs-2027)",
       "category": "reviewing"
     },
     {
@@ -73,7 +107,7 @@
       "date": "2026-02-11",
       "role": "Invited Talk (Guest Speaker)",
       "description": "Practical AI for Research Administration: Using AI Effectively, Responsibly, and with Human Oversight",
-      "venue": "Canadian Association of Research Administrators (CARA) — Let's Talk AI Club (online)",
+      "venue": "Canadian Association of Research Administrators (CARA), Let's Talk AI Club (online)",
       "category": "talk",
       "link": "https://cara-acaar.ca/"
     },

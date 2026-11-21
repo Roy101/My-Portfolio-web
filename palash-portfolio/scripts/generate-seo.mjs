@@ -138,6 +138,11 @@ const inlineMd = (s, absolute = false) =>
 const mdParas = (s, absolute = false) => str(s).split(/\n{2,}/).map((p) => `<p>${inlineMd(p.trim(), absolute)}</p>`).join("\n");
 const mdAbsLinks = (s) => str(s).replace(/\]\((\/[^)\s]*)\)/g, (_, u) => `](${SITE}${u})`);
 const plainFromMd = (s) => str(s).replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/\*\*(.+?)\*\*/g, "$1");
+// Markdown kept as markdown (llms-full.txt): [text](url) stays a link only for web, mail, same-site
+// (made absolute) and "#" targets; any other target (javascript: etc.) becomes its plain text.
+const mdSafeLinks = (s) => mdAbsLinks(str(s).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => (/^(https?:|mailto:|\/(?![/\\])|#)/i.test(u) ? m : t)));
+// Sub-roles / bullet points of an Experience row (about.experience[].highlights): non-empty strings.
+const expBullets = (e) => (Array.isArray(e && e.highlights) ? e.highlights : []).filter((h) => typeof h === "string").map(stripEmoji).filter(Boolean);
 
 const OWNER_RE = /^(palash( ranjan| r)? roy|p r roy|p roy|roy,? p(alash)?( r(anjan)?)?)$/;
 // Extra spellings of the owner (identity.name and identity.alternateNames), normalized like isOwner.
@@ -934,6 +939,8 @@ ul.roles li{display:grid;grid-template-columns:9.5em 1fr;gap:4px 16px;padding:8p
 ul.roles li:last-child{border-bottom:0}
 ul.roles .d{color:var(--muted);font-size:15px;font-variant-numeric:tabular-nums}
 ul.roles .small{display:inline-block;margin-top:2px;line-height:1.5}
+ul.roles li ul{margin:4px 0 0;padding-left:1.2em;font-size:15px;line-height:1.5}
+ul.roles li ul li{display:list-item;padding:2px 0;border:0}
 @media (max-width:519px){ul.roles li{grid-template-columns:1fr;gap:0}}
 .gallery{columns:3 260px;column-gap:20px;margin-top:28px}
 .gallery figure{break-inside:avoid;margin:0 0 24px}
@@ -1592,9 +1599,9 @@ const roleOrg = (x) => stripEmoji(x.venue || x.organization || x.org || "");
 const teachRows = [
   ...(about.experience || []).filter((e) => e && e.role && TEACH_RE.test(str(e.category))).map((e) => {
     const parts = stripEmoji(e.place).split("|").map((t) => t.trim()).filter(Boolean);
-    return { role: stripEmoji(e.role), org: parts.length > 1 ? parts.slice(0, -1).join(", ") : stripEmoji(e.organization || parts[0] || ""), period: fmtPeriod(parts.length > 1 ? parts[parts.length - 1] : e.period), description: stripEmoji(e.description), details: stripEmoji(e.details), date: e.date, order: orderNum(e.order) };
+    return { role: stripEmoji(e.role), org: parts.length > 1 ? parts.slice(0, -1).join(", ") : stripEmoji(e.organization || parts[0] || ""), period: fmtPeriod(parts.length > 1 ? parts[parts.length - 1] : e.period), description: stripEmoji(e.description), details: stripEmoji(e.details), date: e.date, order: orderNum(e.order), bullets: expBullets(e) };
   }),
-  ...serviceItems.filter((x) => /^(supervision|mentoring|mentorship|teaching)$/i.test(str(x.category))).map((x) => ({ role: stripEmoji(x.role), org: roleOrg(x), period: fmtPeriod(x.period), description: stripEmoji(x.description), details: stripEmoji(x.details), date: x.date, order: orderNum(x.order) })),
+  ...serviceItems.filter((x) => /^(supervision|mentoring|mentorship|teaching)$/i.test(str(x.category))).map((x) => ({ role: stripEmoji(x.role), org: roleOrg(x), period: fmtPeriod(x.period), description: stripEmoji(x.description), details: stripEmoji(x.details), date: x.date, order: orderNum(x.order), bullets: [] })),
 // Same order as the homepage Teaching & Mentoring list: the admin's `order` (1 = first), then newest.
 ].sort((a, b) => (a.order - b.order) || sortKey(b).localeCompare(sortKey(a)));
 const researchRows = (about.experience || []).filter((e) => e && e.role && !TEACH_RE.test(str(e.category)));
@@ -1625,9 +1632,10 @@ const eduPlace = (e) => {
 const nominations = highlights.filter((h) => h && isNom(h));
 // Service rows other than talks, teaching and reviewing (University governance, organizing).
 const serviceRows = serviceItems.filter((x) => !/^(talk|review|reviewing|supervision|mentoring|mentorship|teaching)$/i.test(str(x.category)))
-  .map((x) => ({ role: stripEmoji(x.role), org: roleOrg(x), period: fmtPeriod(x.period), description: [stripEmoji(x.description), stripEmoji(x.details)].filter(Boolean).join(" ") }));
+  .map((x) => ({ role: stripEmoji(x.role), org: roleOrg(x), period: fmtPeriod(x.period), description: [stripEmoji(x.description), stripEmoji(x.details)].filter(Boolean).join(" "), url: safeUrl(x.link || x.url) }));
 const reviewer = serviceItems.find((x) => /^(review|reviewing)$/i.test(str(x.category)) && str(x.venues));
-const reviewerLine = reviewer ? `${stripEmoji(reviewer.role) || "Reviewer"}: ${stripEmoji(reviewer.venues)}${str(reviewer.period) ? ` (${fmtPeriod(reviewer.period)})` : ""}` : "";
+// The venues may be [text](url) links: kept as safe markdown links in llms-full.txt, as links on /about/.
+const reviewerLine = reviewer ? `${stripEmoji(reviewer.role) || "Reviewer"}: ${mdSafeLinks(stripEmoji(reviewer.venues))}${str(reviewer.period) ? ` (${fmtPeriod(reviewer.period)})` : ""}` : "";
 const newsDate = (d) => { const m = str(d).match(/^(\d{4})-(\d{2})/); return m ? `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1]} ${m[1]}` : ""; };
 const newsRows = [...IN_THE_NEWS.filter((n) => n.kind === "article").sort((a, b) => b.date.localeCompare(a.date)), ...IN_THE_NEWS.filter((n) => n.kind === "profile")];
 {
@@ -1637,6 +1645,12 @@ const newsRows = [...IN_THE_NEWS.filter((n) => n.kind === "article").sort((a, b)
   const refs = headings?.references || {};
   const refNote = [stripEmoji(refs.subtitle), stripEmoji(refs.note)].filter(Boolean);
   const roleRow = (period, what) => `<li><span class="d">${esc(period)}</span><span>${what}</span></li>`;
+  // A leadership role with its description and impact bullets (a list needs a block, not a span).
+  const leadRow = (l) => {
+    const what = `${esc(stripEmoji(l.role))}, ${safeUrl(l.link) ? `<a href="${esc(l.link)}">${esc(stripEmoji(l.organization))}</a>` : esc(stripEmoji(l.organization))}${str(l.place) ? `, ${esc(placeText(l.place))}` : ""}${str(l.description) ? `<br><span class="small">${inlineMd(stripEmoji(l.description))}</span>` : ""}`;
+    const hl = (Array.isArray(l.highlights) ? l.highlights : []).filter((h) => typeof h === "string").map(stripEmoji).filter(Boolean);
+    return hl.length ? `<li><span class="d">${esc(l.periods.join(", "))}</span><div>${what}<ul>${hl.map((h) => `<li>${inlineMd(h)}</li>`).join("")}</ul></div></li>` : roleRow(l.periods.join(", "), what);
+  };
   const body = `<h1>${esc(NAME)}</h1>
 <p class="meta">${esc(NAME_LINE)}</p>
 <p class="small">${PUBLISHED_AS ? `Published as ${esc(PUBLISHED_AS)} · ` : ""}<a href="https://orcid.org/${ORCID}">ORCID ${ORCID}</a></p>
@@ -1646,12 +1660,12 @@ ${galleryItems.length ? `<p><a href="/photos/">Photos</a></p>` : ""}
 ${themeCardsHtml()}
 <p><a href="/publications/">All publications</a>${faqItems.length ? ` · <a href="/faq/">Research FAQ</a>` : ""}</p>
 ${edu.length ? `<h2>Education</h2>\n<ul class="plain">${edu.map((e) => { const th = thesisFor(e); return `<li>${esc(stripEmoji(e.degree))}, ${esc(eduPlace(e))}${th ? `<br><span class="small">Thesis: ${th.url ? `<a href="${esc(th.url)}">${esc(th.title)}</a>` : esc(th.title)}</span>` : ""}</li>`; }).join("")}</ul>` : ""}
-${teachRows.length ? `<h2>Teaching and mentoring</h2>\n<ul class="roles">${teachRows.map((t) => roleRow(t.period, `${esc(t.role)}${t.org ? `, ${esc(t.org)}` : ""}${t.description || t.details ? `<br><span class="small">${esc([t.description, t.details].filter(Boolean).join(" "))}</span>` : ""}`)).join("")}</ul>` : ""}
-${researchRows.length ? `<h2>Research positions</h2>\n<ul class="plain">${researchRows.map((e) => `<li>${esc(stripEmoji(e.role))}, ${esc(placeFmt(e.place))}</li>`).join("")}</ul>` : ""}
+${teachRows.length ? `<h2>Teaching and mentoring</h2>\n<ul class="roles">${teachRows.map((t) => { const what = `${esc(t.role)}${t.org ? `, ${esc(t.org)}` : ""}${t.description || t.details ? `<br><span class="small">${esc([t.description, t.details].filter(Boolean).join(" "))}</span>` : ""}`; return t.bullets.length ? `<li><span class="d">${esc(t.period)}</span><div>${what}<ul>${t.bullets.map((h) => `<li>${inlineMd(h)}</li>`).join("")}</ul></div></li>` : roleRow(t.period, what); }).join("")}</ul>` : ""}
+${researchRows.length ? `<h2>Research positions</h2>\n<ul class="plain">${researchRows.map((e) => `<li>${esc(stripEmoji(e.role))}, ${esc(placeFmt(e.place))}${expBullets(e).length ? `<ul>${expBullets(e).map((h) => `<li>${inlineMd(h)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : ""}
 ${talks.length ? `<h2>Invited talks</h2>\n<ul class="roles">${talks.map((t) => roleRow(t.period, `${t.url ? `<a href="${esc(t.url)}">${esc(t.title)}</a>` : esc(t.title)}${t.venue ? `, ${esc(t.venue)}` : ""}${talkRole(t) ? ` <span class="small">(${esc(talkRole(t))})</span>` : ""}`)).join("")}</ul>` : ""}
-${lead.length ? `<h2>Leadership</h2>\n<ul class="roles">${lead.map((l) => roleRow(l.periods.join(", "), `${esc(stripEmoji(l.role))}, ${safeUrl(l.link) ? `<a href="${esc(l.link)}">${esc(stripEmoji(l.organization))}</a>` : esc(stripEmoji(l.organization))}${str(l.place) ? `, ${esc(placeText(l.place))}` : ""}`)).join("")}</ul>` : ""}
+${lead.length ? `<h2>Leadership</h2>\n<ul class="roles">${lead.map(leadRow).join("")}</ul>` : ""}
 ${awards.length ? `<h2>Awards</h2>\n<ul class="plain">${awards.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
-${serviceRows.length || reviewerLine ? `<h2>Service</h2>\n<ul class="roles">${serviceRows.map((r) => roleRow(r.period, `${esc(r.role)}${r.org ? `, ${esc(r.org)}` : ""}${r.description ? `<br><span class="small">${esc(r.description)}</span>` : ""}`)).join("")}${reviewerLine ? roleRow(fmtPeriod(reviewer.period), esc(`${stripEmoji(reviewer.role) || "Reviewer"}: ${stripEmoji(reviewer.venues)}`)) : ""}</ul>` : ""}
+${serviceRows.length || reviewerLine ? `<h2>Service</h2>\n<ul class="roles">${serviceRows.map((r) => roleRow(r.period, `${r.url ? `<a href="${esc(r.url)}">${esc(r.role)}</a>` : esc(r.role)}${r.org ? `, ${esc(r.org)}` : ""}${r.description ? `<br><span class="small">${inlineMd(r.description)}</span>` : ""}`)).join("")}${reviewerLine ? roleRow(fmtPeriod(reviewer.period), `${esc(stripEmoji(reviewer.role) || "Reviewer")}: ${inlineMd(stripEmoji(reviewer.venues))}`) : ""}</ul>` : ""}
 ${nominations.length ? `<h2>Nominations</h2>\n<ul class="plain">${nominations.map((n) => `<li>${esc(stripEmoji(n.description) || stripEmoji(n.title))}${str(n.organization) ? ` <span class="small">(${esc(stripEmoji(n.organization))})</span>` : ""}</li>`).join("")}</ul>` : ""}
 ${newsRows.length ? `<h2>In the news</h2>\n<ul class="roles">${newsRows.map((n) => roleRow(n.kind === "profile" ? "Profile" : newsDate(n.date), `<a href="${esc(n.url)}">${esc(n.title)}</a>${n.publisher ? `, ${esc(n.publisher)}` : ""}`)).join("")}</ul>` : ""}
 ${refNote.length ? `<h2>${esc(stripEmoji(refs.title) || "References")}</h2>\n${refNote.map((r) => `<p>${inlineMd(r)}</p>`).join("\n")}` : ""}
@@ -1788,7 +1802,7 @@ ${blogPosts.length ? blogPosts.map((b) => `<article class="post"><p class="small
 <main id="main" class="wrap maint">
 <h1>${esc(NAME)}</h1>
 <p class="meta">${esc(NAME_LINE)}</p>
-<p><!--MAINT-MESSAGE-->The site is undergoing maintenance — back soon.<!--/MAINT-MESSAGE--></p>
+<p><!--MAINT-MESSAGE-->The site is undergoing maintenance. It will be back soon.<!--/MAINT-MESSAGE--></p>
 <p class="small until"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>
 <ul class="prof" aria-label="Contact and profiles"><li><a href="mailto:${esc(EMAIL)}">${icon("email")}<span>${esc(EMAIL)}</span></a></li><li>${profileLink(scholar)}</li><li>${profileLink(orcid)}</li></ul>
 </main>
@@ -1880,7 +1894,7 @@ if (seIndex.length) paperSections.push(`## Research areas (software engineering)
 if (mlIndex.length) paperSections.push(`## AI/ML research\n\nThe same papers grouped by machine-learning topic.\n\n${mlIndex.map(([h, ps]) => `- ${h}: ${refLine(ps)}`).join("\n")}`);
 const swLine = (s) => `- [${s.name}](${s.links[0][1]}): ${s.desc ? s.desc + ". " : ""}${s.kind === "tool" ? "Tool" : s.kind === "benchmark" ? "Benchmark" : "Dataset"} paper: ${s.paper.venueShort} (${s.paper.url}).${s.links.slice(1).map(([l, u]) => ` ${l}: ${u}.`).join("")}`;
 const awardLines = awards.map((a) => `- ${a}`).join("\n");
-const teachLine = (t) => { const d = [t.description, t.details].filter(Boolean).join(" "); return `- ${t.role}${t.org ? `, ${t.org}` : ""}${t.period ? ` (${t.period})` : ""}${d ? `: ${d.replace(/[.\s]+$/, "")}.` : "."}`; };
+const teachLine = (t) => { const d = [t.description, t.details].filter(Boolean).join(" "); return `- ${t.role}${t.org ? `, ${t.org}` : ""}${t.period ? ` (${t.period})` : ""}${d ? `: ${d.replace(/[.\s]+$/, "")}.` : "."}${(t.bullets || []).map((h) => `\n  - ${mdSafeLinks(h)}`).join("")}`; };
 const talkLine = (t) => `- ${t.period ? `${t.period}: ` : ""}"${t.title}"${t.venue ? `, ${t.venue}` : ""}${talkRole(t) ? ` (${talkRole(t)})` : ""}.${t.url ? ` ${t.url}` : ""}`;
 
 // Admin-editable profiles (socials.json, non-hidden) not already covered by the scholarly IDs.
@@ -1918,9 +1932,9 @@ ${bio ? `\n## Biography\n\n${bio}\n` : ""}${EDU.length ? `\n## Education\n\n${ed
 ## Publications
 
 ${pubs.map((p) => paperMd(p, bibtexFor(p), 3)).join("\n")}
-${software.length ? `\n## ${TOOLS_HEADING}\n\n${software.map((s) => `- ${s.name}: ${s.desc ? s.desc + ". " : ""}${s.kind === "tool" ? "Tool" : s.kind === "benchmark" ? "Benchmark" : "Dataset"} paper: ${s.paper.title}, ${s.paper.venueShort} (${s.paper.url}). Links: ${s.links.map(([l, u]) => `${l} ${u}`).join("; ")}.`).join("\n")}\n` : ""}${awards.length ? `\n## Awards\n\n${awardLines}\n` : ""}${teachRows.length ? `\n## Teaching and mentoring\n\n${teachRows.map(teachLine).join("\n")}\n` : ""}${talks.length ? `\n## Invited talks\n\n${talks.map(talkLine).join("\n")}\n` : ""}${researchRows.length ? `\n## Research and professional positions\n\n${researchRows.map((e) => `- ${stripEmoji(e.role)}, ${placeFmt(e.place)}${str(e.description) ? `: ${stripEmoji(e.description).replace(/[.\s]+$/, "")}.` : "."}`).join("\n")}\n` : ""}${leadership.length || serviceRows.length || reviewerLine ? `\n## Leadership and service\n\n${[
+${software.length ? `\n## ${TOOLS_HEADING}\n\n${software.map((s) => `- ${s.name}: ${s.desc ? s.desc + ". " : ""}${s.kind === "tool" ? "Tool" : s.kind === "benchmark" ? "Benchmark" : "Dataset"} paper: ${s.paper.title}, ${s.paper.venueShort} (${s.paper.url}). Links: ${s.links.map(([l, u]) => `${l} ${u}`).join("; ")}.`).join("\n")}\n` : ""}${awards.length ? `\n## Awards\n\n${awardLines}\n` : ""}${teachRows.length ? `\n## Teaching and mentoring\n\n${teachRows.map(teachLine).join("\n")}\n` : ""}${talks.length ? `\n## Invited talks\n\n${talks.map(talkLine).join("\n")}\n` : ""}${researchRows.length ? `\n## Research and professional positions\n\n${researchRows.map((e) => `- ${stripEmoji(e.role)}, ${placeFmt(e.place)}${str(e.description) ? `: ${stripEmoji(e.description).replace(/[.\s]+$/, "")}.` : "."}${expBullets(e).map((h) => `\n  - ${mdSafeLinks(h)}`).join("")}`).join("\n")}\n` : ""}${leadership.length || serviceRows.length || reviewerLine ? `\n## Leadership and service\n\n${[
   ...mergeRoles(leadership).map((l) => `- ${stripEmoji(l.role)}, ${stripEmoji(l.organization)}${str(l.place) ? `, ${placeText(l.place)}` : ""}${l.periods.length ? ` (${l.periods.join(", ")})` : ""}${str(l.description) ? `: ${stripEmoji(l.description).replace(/[.\s]+$/, "")}.` : "."}${(Array.isArray(l.highlights) ? l.highlights : []).map((h) => `\n  - ${stripEmoji(h)}`).join("")}`),
-  ...serviceRows.map((r) => `- ${r.role}${r.org ? `, ${r.org}` : ""}${r.period ? ` (${r.period})` : ""}${r.description ? `: ${r.description.replace(/[.\s]+$/, "")}.` : "."}`),
+  ...serviceRows.map((r) => `- ${r.url ? `[${r.role}](${abs(r.url)})` : r.role}${r.org ? `, ${r.org}` : ""}${r.period ? ` (${r.period})` : ""}${r.description ? `: ${mdSafeLinks(r.description).replace(/[.\s]+$/, "")}.` : "."}`),
   ...(reviewerLine ? [`- ${reviewerLine}.`] : []),
 ].join("\n")}\n` : ""}${nominations.length ? `\n## Nominations\n\n${nominations.map((n) => `- ${stripEmoji(n.title)}: ${stripEmoji(n.description)}`).join("\n")}\n` : ""}${blogPosts.length ? `\n## Blog\n\n${blogPosts.map(blogLine).join("\n")}\n` : ""}${newsRows.length ? `\n## In the news\n\n${newsRows.map((n) => `- [${n.title}](${n.url})${n.publisher ? `, ${n.publisher}` : ""}${n.kind === "article" && n.date ? ` (${n.date})` : n.kind === "profile" ? " (lab profile page)" : ""}`).join("\n")}\n` : ""}${faqItems.length ? `\n## Research questions\n\n${faqItems.map((f) => `### ${f.q}\n\n${mdAbsLinks(f.a)}`).join("\n\n")}\n` : ""}
 ## Profiles

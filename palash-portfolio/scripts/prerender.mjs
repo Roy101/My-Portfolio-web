@@ -58,8 +58,10 @@ const browser = await puppeteer.launch({
 
 // The snapshot is the finished page, so the app bundle is not needed for the first paint. Vite's
 // <script type="module"> (and its modulepreload) would load and run before that paint; instead a
-// small inline script adds them once the page is parsed and painted (DOMContentLoaded, one
-// animation frame, then a task). React then re-renders the same content (src/main.tsx). A tab
+// small inline script adds them once the page, its images and fonts have loaded and painted (the load
+// event, img.decode() and document.fonts.ready, two animation frames, then a task; at the latest 1 s
+// after DOMContentLoaded), so the app's download never competes with the largest text or image
+// (a blog cover, the hero photo). React then re-renders the same content (src/main.tsx). A tab
 // opened in the background paints nothing, so it loads the app right away.
 function deferApp(html, route) {
   const entry = html.match(/<script type="module" crossorigin(?:="")? src="(\/assets\/[^"]+\.js)"><\/script>/);
@@ -68,7 +70,7 @@ function deferApp(html, route) {
   // A later snapshot is taken from a shell that already went through this (dist/index.html).
   let out = html.replace(/<script id="app-loader">[\s\S]*?<\/script>\n?/g, "").replace(entry[0], "");
   for (const m of preloads) out = out.replace(m[0], "");
-  const loader = `<script id="app-loader">(function(){var d=document,done=0;function go(){if(done)return;done=1;${JSON.stringify(preloads.map((m) => m[1]))}.forEach(function(u){var l=d.createElement("link");l.rel="modulepreload";l.crossOrigin="";l.href=u;d.head.appendChild(l)});var s=d.createElement("script");s.type="module";s.crossOrigin="";s.src=${JSON.stringify(entry[1])};d.head.appendChild(s)}d.addEventListener("DOMContentLoaded",function(){if(d.visibilityState==="hidden"){go();return}requestAnimationFrame(function(){setTimeout(go,0)});setTimeout(go,1000)})})();</script>`;
+  const loader = `<script id="app-loader">(function(){var d=document,done=0;function go(){if(done)return;done=1;${JSON.stringify(preloads.map((m) => m[1]))}.forEach(function(u){var l=d.createElement("link");l.rel="modulepreload";l.crossOrigin="";l.href=u;d.head.appendChild(l)});var s=d.createElement("script");s.type="module";s.crossOrigin="";s.src=${JSON.stringify(entry[1])};d.head.appendChild(s)}d.addEventListener("DOMContentLoaded",function(){if(d.visibilityState==="hidden"){go();return}function paint(){requestAnimationFrame(function(){requestAnimationFrame(function(){setTimeout(go,0)})})}function later(){if(!window.Promise){paint();return}var w=[].filter.call(d.images,function(i){return i.loading!=="lazy"&&i.decode}).map(function(i){return i.decode().catch(function(){})});if(d.fonts&&d.fonts.ready)w.push(d.fonts.ready);Promise.all(w).then(paint,paint)}if(d.readyState==="complete")later();else window.addEventListener("load",later);setTimeout(go,1000)})})();</script>`;
   return out.replace("</head>", `${loader}\n</head>`);
 }
 
@@ -116,12 +118,25 @@ async function snap(route, outFile, canonical, robots) {
     const have = new Set([...document.querySelectorAll('link[rel="preload"][as="font"]')].map((l) => new URL(l.href).pathname));
     const last = [...document.querySelectorAll('link[rel="preload"][as="font"]')].pop();
     for (const u of used.sort()) {
-      if (have.has(u)) continue;
+      // Italic is only used for emphasis inside text: it may swap in a moment later, and not
+      // preloading it leaves the bandwidth to the fonts and image of the first screen.
+      if (have.has(u) || /-italic\.woff2$/.test(u)) continue;
       const l = document.createElement("link");
       l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.crossOrigin = ""; l.href = u;
       if (last) last.after(l); else document.head.appendChild(l);
     }
     if (!document.querySelector("img.hero-photo")) document.querySelectorAll('link[rel="preload"][as="image"][imagesrcset*="headshot"]').forEach((l) => l.remove());
+    // A blog post's cover is its largest image: fetch it before the fonts (data-cover marks the link,
+    // so the live renderer, cpanel-backend/api/seo/lib/shells.php app_cover_preload, can replace it).
+    const cover = document.querySelector("img.post-cover");
+    if (cover) {
+      const l = document.createElement("link");
+      l.rel = "preload"; l.setAttribute("as", "image"); l.setAttribute("href", cover.getAttribute("src"));
+      if (cover.getAttribute("srcset")) { l.setAttribute("imagesrcset", cover.getAttribute("srcset")); l.setAttribute("imagesizes", cover.getAttribute("sizes") || ""); }
+      l.setAttribute("fetchpriority", "high"); l.setAttribute("data-cover", "");
+      const first = document.querySelector('link[rel="preload"][as="font"]');
+      if (first) first.before(l); else document.head.appendChild(l);
+    }
   });
   let html = await page.content();
   html = deferApp(html, route);

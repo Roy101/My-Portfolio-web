@@ -81,7 +81,7 @@ type Publication = {
 type LeadershipRole = { period: string; role: string; organization: string; place?: string; link?: string };
 type ServiceItem = { period: string; role: string; description?: string; venue?: string; venues?: string };
 type HighlightItem = { title: string; organization?: string; description?: string; link?: string; image?: string; year?: string; date?: string; kind?: string; paper_slug?: string; pinned?: any };
-type BlogPost = { title: string; slug: string; date?: string; summary?: string; cover?: string; tags?: string; body?: string; draft?: any };
+type BlogPost = { title: string; slug: string; date?: string; summary?: string; cover?: string; coverWidth?: any; coverHeight?: any; tags?: string; body?: string; draft?: any };
 type Theme = "light" | "dark";
 
 const defaultPublications: Publication[] = (publicationsDataRaw as any).items as Publication[];
@@ -216,6 +216,8 @@ function renderRich(text: any): React.ReactNode {
   return out;
 }
 const rich = (t: any) => renderRich(noEmoji(t));
+// Link text only, for plain-text places (the Latest strip, page titles).
+const mdPlain = (t: any) => String(t == null ? "" : t).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1");
 
 // ---------------------------------------------------------------------------
 // Media helpers (YouTube / PDF / image detection + embeds)
@@ -313,12 +315,48 @@ function mdInline(s: string, keyBase = 0): React.ReactNode[] {
   if (last < s.length) out.push(s.slice(last));
   return out;
 }
+// Long-form posts (ported to PHP in cpanel-backend/api/seo/lib/shells.php: app_md_outline,
+// app_reading_minutes, app_render_markdown; keep both in step). Headings get ids from their text;
+// the shallowest heading level in the post becomes h2 (the page h1 is the title), the next h3, ...
+type MdHeading = { level: number; text: string; id: string; tag: number };
+const RESERVED_IDS = new Set(["main", "top", "root", "content", "contact", "blog", "seo-live", "nav", "menu", "footer", "theme-toggle", "footer-onpage", "mobile-menu", "drawer-extra", "app-loader", "theme-prompt-title", "hero-actions"]);
+function mdPlainText(s: string): string {
+  return String(s || "").replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, "$1").replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1").replace(/`([^`]+)`/g, "$1").trim();
+}
+function mdOutline(md: string): MdHeading[] {
+  const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+  const found: { level: number; text: string }[] = [];
+  let fence = false;
+  lines.forEach((line) => {
+    if (/^```/.test(line)) { fence = !fence; return; }
+    if (fence) return;
+    const hm = line.match(/^(#{1,3})\s+(.*)$/);
+    if (hm) found.push({ level: hm[1].length, text: hm[2] });
+  });
+  const top = found.reduce((m, h) => Math.min(m, h.level), 3);
+  const used = new Set<string>();
+  return found.map((h) => {
+    const base = slugify(mdPlainText(h.text)) || "section";
+    let id = RESERVED_IDS.has(base) ? `${base}-section` : base;
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+    used.add(id);
+    return { ...h, id, tag: Math.min(6, h.level - top + 2) };
+  });
+}
+// "9 min read": words (anything with a letter or digit; link targets and image addresses not counted) / 230, rounded up.
+function readingMinutes(md: string): number {
+  const text = String(md || "").replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, " $1 ").replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, " $1 ");
+  const words = text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  return Math.max(1, Math.ceil(words / 230));
+}
 function renderMarkdown(md: string): React.ReactNode {
   const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+  const outline = mdOutline(md);
   const blocks: React.ReactNode[] = [];
-  let i = 0, key = 0;
+  let i = 0, key = 0, hi = 0;
   const flushList = (items: string[], ordered: boolean) => {
-    blocks.push(React.createElement(ordered ? "ol" : "ul", { key: key++, className: `${ordered ? "list-decimal" : "list-disc"} pl-6 my-4 space-y-1` },
+    blocks.push(React.createElement(ordered ? "ol" : "ul", { key: key++, className: ordered ? "list-decimal" : "list-disc" },
       items.map((it, j) => <li key={j}>{mdInline(it)}</li>)));
   };
   while (i < lines.length) {
@@ -333,16 +371,16 @@ function renderMarkdown(md: string): React.ReactNode {
     }
     const hm = line.match(/^(#{1,3})\s+(.*)$/);
     if (hm) {
-      const lvl = hm[1].length;
-      const cls = lvl === 1 ? "text-[26px] mt-10 mb-3" : lvl === 2 ? "text-[22px] mt-8 mb-3" : "text-[19px] mt-6 mb-2";
-      blocks.push(React.createElement(`h${lvl + 1}`, { key: key++, className: cls }, mdInline(hm[2])));
+      const h = outline[hi++];
+      blocks.push(React.createElement(`h${h.tag}`, { key: key++, id: h.id }, mdInline(hm[2])));
       i++; continue;
     }
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line.trim())) { blocks.push(<hr key={key++} className="my-8 border-[var(--c-border)]" />); i++; continue; }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(line.trim())) { blocks.push(<hr key={key++} />); i++; continue; }
     if (/^>\s?/.test(line)) {
       const buf: string[] = [];
       while (i < lines.length && /^>\s?/.test(lines[i])) { buf.push(lines[i].replace(/^>\s?/, "")); i++; }
-      blocks.push(<blockquote key={key++} className="my-4 pl-4 border-l-2 border-[var(--c-accent)] muted">{mdInline(buf.join(" "))}</blockquote>);
+      // A quote that opens the post is its epigraph; any later one is a pull quote.
+      blocks.push(<blockquote key={key++} className={blocks.length === 0 ? "blog-epigraph" : "blog-pullquote"}>{mdInline(buf.join(" "))}</blockquote>);
       continue;
     }
     if (/^[-*]\s+/.test(line)) {
@@ -366,11 +404,11 @@ function renderMarkdown(md: string): React.ReactNode {
       if (yid) { blocks.push(<YouTubeEmbed key={key++} id={yid} />); i++; continue; }
       if (isPdfUrl(solo)) { blocks.push(<PdfEmbed key={key++} url={solo} />); i++; continue; }
       if (isImageUrl(solo)) { blocks.push(<figure key={key++} className="my-6"><img src={solo} alt="" className="w-full rounded border border-[var(--c-border)]" loading="lazy" /></figure>); i++; continue; }
-      blocks.push(<p key={key++} className="my-4 break-words"><a href={solo} target="_blank" rel="noopener noreferrer">{solo}</a></p>); i++; continue;
+      blocks.push(<p key={key++} className="break-words"><a href={solo} target="_blank" rel="noopener noreferrer">{solo}</a></p>); i++; continue;
     }
     const buf: string[] = [];
     while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|>|[-*]\s|\d+\.\s|```)/.test(lines[i])) { buf.push(lines[i]); i++; }
-    blocks.push(<p key={key++} className="my-4">{mdInline(buf.join(" "))}</p>);
+    blocks.push(<p key={key++}>{mdInline(buf.join(" "))}</p>);
   }
   return <div className="blog-body">{blocks}</div>;
 }
@@ -1281,8 +1319,11 @@ function LinkedText({ text, links }: { text: string; links?: InLink[] }) {
   }
   return <>{out}</>;
 }
-type NewsRow = { date: string; year: number; title: string; meta?: string; url?: string; tag: string; order: number; paper?: string; iso?: string; pinned?: boolean; links?: InLink[] };
-function buildNews(news: any[], highlights: HighlightItem[], media: any[], usedMedia: Set<any>, roles: string[]): NewsRow[] {
+type NewsRow = { date: string; year: number; title: string; meta?: string; url?: string; tag: string; order: number; paper?: string; iso?: string; pinned?: boolean; links?: InLink[]; raw?: string; own?: boolean };
+// keepAll (settings.newsShowAwards, on unless switched off): every row of news.json is shown, awards
+// and roles included; only exact repeats (same title and date) go, and a Press row whose link is
+// already a news row's link. Off: the older filters (awards, roles and items the Awards section shows).
+function buildNews(news: any[], highlights: HighlightItem[], media: any[], usedMedia: Set<any>, roles: string[], keepAll = false): NewsRow[] {
   const hlTitles = highlights.filter((h) => h && h.title).map((h) => splitTitleYear(noEmoji(h.title)).title);
   const hlUrls = new Set(highlights.map((h) => urlKey(h?.link)).filter(Boolean));
   const roleKeys = roles.map((r) => noEmoji(r).toLowerCase()).filter((r) => r.length > 3);
@@ -1292,24 +1333,31 @@ function buildNews(news: any[], highlights: HighlightItem[], media: any[], usedM
     if (!n || !n.title) return;
     const title = noEmoji(n.title);
     const tag = noEmoji(n.tag) || inferTag(title, "News");
-    if (/^(award|role|honou?r)s?$/i.test(tag)) return;
-    if (n.url && hlUrls.has(urlKey(n.url))) return;
-    if (hlTitles.some((t) => overlaps(t, title))) return;
-    if (roleKeys.some((r) => title.toLowerCase().includes(r) && /\b(president|chair|member|elected|appointed)\b/i.test(title))) return;
     const d = String(n.date || "").trim();
+    if (keepAll) {
+      if (rows.some((r) => r.tag !== "Press" && r.title.toLowerCase() === title.toLowerCase() && r.raw === d)) return;
+    } else {
+      if (/^(award|role|honou?r)s?$/i.test(tag)) return;
+      if (n.url && hlUrls.has(urlKey(n.url))) return;
+      if (hlTitles.some((t) => overlaps(t, title))) return;
+      if (roleKeys.some((r) => title.toLowerCase().includes(r) && /\b(president|chair|member|elected|appointed)\b/i.test(title))) return;
+    }
     const links = readInLinks(n.links, title);
-    rows.push({ date: /^\d{4}-\d{2}/.test(d) ? fmtMonthYear(d) : fmtPeriod(d), year: maxYear(d), title, url: links.length ? undefined : (n.url || n.link || undefined), tag, order: order++, paper: String(n.paper_slug || n.paper || "").trim() || undefined, iso: ISO_RE.test(d) ? d : undefined, pinned: isTrue(n.pinned), links: links.length ? links : undefined });
+    rows.push({ date: /^\d{4}-\d{2}/.test(d) ? fmtMonthYear(d) : fmtPeriod(d), year: maxYear(d), title, url: links.length ? undefined : (n.url || n.link || undefined), tag, order: order++, paper: String(n.paper_slug || n.paper || "").trim() || undefined, iso: ISO_RE.test(d) ? d : undefined, pinned: isTrue(n.pinned), links: links.length ? links : undefined, raw: d, own: true });
   });
+  const newsUrls = new Set(rows.map((r) => urlKey(r.url)).filter(Boolean));
   media.forEach((m) => {
     if (!m || !m.title || usedMedia.has(m)) return;
     if (m.url && hlUrls.has(urlKey(m.url))) return;
+    if (m.url && newsUrls.has(urlKey(m.url))) return;
     rows.push({ date: fmtPeriod(m.date), year: maxYear(m.date), title: noEmoji(m.title), meta: noEmoji(m.outlet), url: m.url || undefined, tag: "Press", order: order++ });
   });
   // Drop duplicates (same year, one title's key words contained in the other's).
   const kept: NewsRow[] = [];
   rows.forEach((r) => {
     // Items that name different papers (paper_slug) are never duplicates of each other.
-    const dup = kept.find((k) => k.year === r.year && !(k.paper && r.paper && k.paper !== r.paper) && overlaps(k.title, r.title));
+    // With keepAll, two news.json rows are never merged here (exact repeats went above).
+    const dup = keepAll && r.own ? undefined : kept.find((k) => k.year === r.year && !(k.paper && r.paper && k.paper !== r.paper) && overlaps(k.title, r.title));
     if (dup) { if (!dup.url && r.url) dup.url = r.url; }
     else kept.push(r);
   });
@@ -1366,7 +1414,7 @@ function buildLatest(opts: { news: NewsRow[]; awards: AwardRow[]; leadership: an
   opts.service.forEach((it) => {
     if (!it || !it.role || !isTrue(it.pinned)) return;
     const talk = String(it.category || "").toLowerCase() === "talk";
-    const venue = noEmoji(it.venues || it.venue);
+    const venue = mdPlain(noEmoji(it.venues || it.venue));
     roleRow(it, talk && it.description ? `Invited talk: ${noEmoji(it.description)}${venue ? `, ${venue}` : ""}` : [noEmoji(it.role), venue].filter(Boolean).join(", "), it.link || undefined);
   });
   // Curated (SPEC-round3 §19): only items the owner pinned, in list order; no automatic fill.
@@ -1448,7 +1496,9 @@ function Row({ date, title, sub, note }: { date?: React.ReactNode; title: React.
 }
 function mergeRoles(items: RoleItem[]): RoleRow[] {
   const rows: RoleRow[] = [];
-  items.forEach((it) => {
+  items.forEach((it0) => {
+    // Links are checked like every other link (normUrl: http(s), mailto, same-site); an unsafe one is dropped.
+    const it = { ...it0, link: it0.link ? normUrl(String(it0.link)) || undefined : undefined };
     const k = normKey(it.role) + "|" + normKey(it.org);
     // "Spring-Summer 2023, Spring-Summer 2024" -> two periods.
     const periodsIn = String(it.period || "").split(/\s*[,;]\s*/).map(fmtPeriod).filter(Boolean);
@@ -1503,11 +1553,14 @@ function RoleRows({ rows }: { rows: RoleRow[] }) {
                 ? <ul className="row-notes">{r.notes.map((n, j) => <li key={j}>{n.period && <span className="nowrap">{n.period}: </span>}{rich(n.text)}</li>)}</ul>
                 : <div className="row-meta mt-0.5" style={{ maxWidth: "68ch" }}>{rich(r.notes[0].text)}</div>)}
               {r.bullets.length > 0 && <ul className="row-bullets">{r.bullets.map((b, j) => <li key={j}>{rich(b)}</li>)}</ul>}
-              {r.subs.length > 0 && (
+              {r.subs.length > 0 && (<>
+                {/* Bullets and seats are two lists: a small label keeps them apart. A seat's period is
+                    left out when it is the row's own period. */}
+                {r.bullets.length > 0 && <p className="row-subhead">Seats held</p>}
                 <ul className="row-bullets">
-                  {r.subs.map((s, j) => <li key={j}>{s.role}{s.period && <span className="nowrap">, {s.period}</span>}</li>)}
+                  {r.subs.map((s, j) => <li key={j}>{s.role}{s.period && !r.periods.includes(s.period) && <span className="nowrap">, {s.period}</span>}</li>)}
                 </ul>
-              )}
+              </>)}
             </div>
           </li>
         );
@@ -1876,11 +1929,12 @@ function setPageHead({ title, description, path, noindex }: { title: string; des
   meta("name", "robots", noindex ? "noindex" : "index, follow, max-image-preview:large");
 }
 
-function PostMeta({ post }: { post: BlogPost }) {
+function PostMeta({ post, readTime }: { post: BlogPost; readTime?: boolean }) {
   const tags = String(post.tags || "").split(",").map((t) => t.trim()).filter(Boolean);
   return (
     <div className="post-meta">
       {post.date && <time dateTime={String(post.date)}>{fmtDate(post.date)}</time>}
+      {readTime && <span className="post-read">{readingMinutes(post.body || "")} min read</span>}
       {tags.length > 0 && <ul className="post-tags" aria-label="Tags">{tags.map((t) => <li key={t} className="tag" style={{ marginLeft: 0 }}>{noEmoji(t)}</li>)}</ul>}
     </div>
   );
@@ -1891,7 +1945,7 @@ function PostList({ posts, headingLevel = 2 }: { posts: BlogPost[]; headingLevel
     <ul className="row-list">
       {posts.map((p) => (
         <li key={eslug(p)} className="post-item">
-          {p.cover && <img src={p.cover} alt="" loading="lazy" decoding="async" width={160} height={100} className="post-thumb" />}
+          {p.cover && <img src={p.cover} alt="" {...coverSrcset(p, "120px")} loading="lazy" decoding="async" width={160} height={100} className="post-thumb" />}
           <div className="min-w-0">
             <PostMeta post={p} />
             <H className="post-title"><a href={`/blog/${eslug(p)}/`}>{noEmoji(p.title)}</a></H>
@@ -1928,7 +1982,31 @@ function BlogIndex({ posts, head, seo }: { posts: BlogPost[]; head?: any; seo?: 
     </>
   );
 }
+// Cover size (blog item coverWidth / coverHeight, filled in by the admin on upload): reserves the
+// image's space before it loads (no layout shift).
+function coverSize(post: any): { width?: number; height?: number } {
+  const num = (v: any) => { const t = typeof v === "number" ? String(v) : typeof v === "string" ? v.trim() : ""; const n = /^[0-9]+(\.0+)?$/.test(t) ? parseInt(t, 10) : 0; return n > 0 && n <= 20000 ? n : 0; };
+  const w = num(post?.coverWidth), h = num(post?.coverHeight);
+  return w && h ? { width: w, height: h } : {};
+}
+// Smaller copies of the cover (blog item coverSrcset: "url 480w, url 800w, …"): same-site or https
+// addresses only, else none at all. Ported to PHP: shells.php app_cover_srcset (keep both in step).
+function coverSrcset(post: any, sizes: string): { srcSet?: string; sizes?: string } {
+  const raw = typeof post?.coverSrcset === "string" ? post.coverSrcset : "";
+  const list = raw.split(",").map((c: string) => c.trim()).filter(Boolean).map((c: string) => {
+    const m = c.match(/^(\/(?![/\\])[^\s"'<>,]*|https:\/\/[^\s"'<>,]+)\s+([1-9][0-9]{0,4})w$/);
+    return m ? `${m[1]} ${m[2]}w` : "";
+  });
+  // Every copy must be named after the cover file (cover "a/x.jpg" -> "x-480w.webp"), so an old
+  // srcset left behind after a new cover is uploaded is never used.
+  const stem = (u: string) => u.replace(/[?#].*$/, "").replace(/^.*\//, "").replace(/\.[^.]*$/, "");
+  const cs = stem(typeof post?.cover === "string" ? post.cover : "");
+  const own = (c: string) => cs !== "" && stem(c.replace(/\s+\S+$/, "")).startsWith(cs);
+  return list.length && list.every(Boolean) && list.every(own) ? { srcSet: list.join(", "), sizes } : {};
+}
 function BlogPostView({ post }: { post: BlogPost }) {
+  // "In this post": the post's top-level headings, when it has at least four.
+  const toc = mdOutline(post.body || "").filter((h) => h.tag === 2);
   useEffect(() => {
     if (post?.title) setPageHead({ title: `${post.title} | ${ID.name}`, path: `/blog/${eslug(post)}/`, description: clipDesc(post.summary ? noEmoji(String(post.summary)) : `${noEmoji(post.title)}: a post by ${ID.name}.`), noindex: isDraft(post) });
   }, [post]);
@@ -1939,9 +2017,15 @@ function BlogPostView({ post }: { post: BlogPost }) {
         {isDraft(post) && <p className="tag" style={{ marginLeft: 0 }}>Draft (not listed)</p>}
         <h1 className="page-title">{noEmoji(post.title)}</h1>
         {post.summary && <p className="muted mt-3 mb-0 text-[19px]">{noEmoji(post.summary)}</p>}
-        <div className="mt-4"><PostMeta post={post} /></div>
+        <div className="mt-4"><PostMeta post={post} readTime /></div>
       </header>
-      {post.cover && <img src={post.cover} alt="" decoding="async" className="w-full rounded border border-[var(--c-border)] mb-8" />}
+      {post.cover && <img src={post.cover} alt="" {...coverSrcset(post, "(min-width: 768px) 720px, calc(100vw - 32px)")} {...coverSize(post)} decoding="async" fetchPriority="high" className="post-cover" />}
+      {toc.length >= 4 && (
+        <details className="post-toc">
+          <summary>In this post</summary>
+          <ol>{toc.map((h) => <li key={h.id}><a href={`#${h.id}`}>{mdPlainText(h.text)}</a></li>)}</ol>
+        </details>
+      )}
       {renderMarkdown(post.body || "")}
       <p className="mt-12 pt-6 border-t border-[var(--c-border)]"><a href="/blog/">All posts</a></p>
     </article>
@@ -2249,6 +2333,9 @@ export default function App() {
     mediaItems,
     awards.usedMedia,
     leadershipRolesData.map((r) => `${r?.role || ""}`),
+    // settings.newsShowAwards (admin: Site settings): awards and roles in News; on when unset.
+    // Same rule as the admin checkbox (index.php newsAwardsOn): unset/empty = on, else yes/true/1/on.
+    settings.newsShowAwards == null || String(settings.newsShowAwards).trim() === "" || /^(true|yes|1|on)$/i.test(String(settings.newsShowAwards).trim()),
   ), publicationsData);
   // Latest (settings.showLatest; settings.latestCount 1-3, default 2): pinned items only.
   const latestCount = Math.min(3, Math.max(1, Math.round(Number(settings.latestCount)) || 2));
@@ -2262,8 +2349,10 @@ export default function App() {
   }) : [];
   const inLatest = new Set(latestRows.map((r) => r.key));
   const unpinnedNews = allNewsRows.filter((r) => !inLatest.has(newsKey(r)));
-  const newsRowsLinked = unpinnedNews.slice(0, 5);
-  const olderNews = unpinnedNews.slice(5);
+  // Five rows, then "Older news"; a disclosure that would hide just one row shows that row instead.
+  const newsShown = unpinnedNews.length === 6 ? 6 : 5;
+  const newsRowsLinked = unpinnedNews.slice(0, newsShown);
+  const olderNews = unpinnedNews.slice(newsShown);
   const newsRows = newsRowsLinked;
   const software = readSoftware(softwareItems, publicationsData);
   const hasSoftware = software.length > 0;
@@ -2410,8 +2499,9 @@ export default function App() {
     const s = yearSpan(c.period);
     const host = (c.under && leadRows.find((r) => r.id === c.under))
       // Automatic nesting (a dated committee seat under the leadership role of the same years)
-      // only for governance rows; e.g. an "organizing" committee stays its own row.
-      || (!c.under && (!catOf(c) || catOf(c) === "governance") && RE_COMMITTEE.test(c.role) && s[0] ? leadRows.find((r) => r.span[0] && r.span[0] <= s[1] && s[0] <= r.span[1]) : undefined);
+      // only for rows without a category; a row with a category (e.g. the provost search
+      // committee) stays its own row unless its `under` names the leadership role.
+      || (!c.under && !catOf(c) && RE_COMMITTEE.test(c.role) && s[0] ? leadRows.find((r) => r.span[0] && r.span[0] <= s[1] && s[0] <= r.span[1]) : undefined);
     if (host) host.subs.push({ role: noEmoji(c.role), period: fmtPeriod(c.period) });
     else looseGov.push(c);
   });
@@ -2587,7 +2677,8 @@ export default function App() {
             <Sub>{titleText(["service"], "Reviewing", /^reviewing\s*(&|and)\s*service$/i)}</Sub>
             <ul className="row-list">
               {reviewRows.map((r, i) => (
-                <Row key={i} date={r.periods.join(", ")} title={<>{r.role}{(r.orgNode || r.org) && <span className="font-normal"> — {r.orgNode || r.org}</span>}</>} />
+                // The venues field may hold [text](url) links (one per venue); unsafe targets become plain text.
+                <Row key={i} date={r.periods.join(", ")} title={<>{r.role}{(r.orgNode || r.org) && <span className="font-normal review-venues">: {r.orgNode || rich(r.org)}</span>}</>} />
               ))}
             </ul>
           </>

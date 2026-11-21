@@ -315,6 +315,7 @@ function seo_live_files(SeoGen $g, array $content, array $build, array $env): ar
         if (!$headChanged && !$draft && $own !== null && isset($files[$rel]) && ($builtPosts[$slug] ?? null) === js_json($p)) continue; // prerendered and unchanged
         $html = shell_set_main($own ?? $blogShell, app_post_view($p));
         if ($html === null) continue;
+        $html = app_cover_preload($html, $p);
         $html = $g->shareImage($html);
         $title = js_string(js_get($p, 'title') ?? '') . ' | ' . $owner;
         $sum = js_get($p, 'summary');

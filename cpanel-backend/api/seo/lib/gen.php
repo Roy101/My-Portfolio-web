@@ -181,6 +181,18 @@ final class SeoGen
     {
         return jreplace('/\]\((\/[^)\s]*)\)/', fn($m) => '](' . $this->SITE . $m[1] . ')', str($s));
     }
+    // Markdown kept as markdown (llms-full.txt): [text](url) stays a link only for web, mail, same-site
+    // (made absolute) and "#" targets; any other target (javascript: etc.) becomes its plain text.
+    private function mdSafeLinks($s): string
+    {
+        return $this->mdAbsLinks(jreplace('/\[([^\]]+)\]\(([^)\s]+)\)/', fn($m) => jtest('/^(https?:|mailto:|\/(?![\/\\\\])|#)/i', $m[2]) ? $m[0] : $m[1], str($s)));
+    }
+    // Sub-roles / bullet points of an Experience row (about.experience[].highlights): non-empty strings.
+    private static function expBullets($e): array
+    {
+        $h = js_get($e, 'highlights');
+        return js_filter(array_map(fn($x) => self::stripEmoji($x), js_filter(js_is_array($h) ? $h : [], fn($x) => is_string($x))), fn($x) => $x !== '');
+    }
     private static function plainFromMd($s): string
     {
         $t = jreplace('/\[([^\]]+)\]\([^)]+\)/', '$1', str($s));
@@ -1656,11 +1668,11 @@ final class SeoGen
             if (!js_truthy($e) || !js_truthy(js_get($e, 'role')) || !jtest($TEACH, str(js_get($e, 'category')))) continue;
             $parts = js_filter(array_map('js_trim', explode('|', self::stripEmoji(js_get($e, 'place')))), fn($t) => $t !== '');
             $rows[] = ['role' => self::stripEmoji(js_get($e, 'role')), 'org' => count($parts) > 1 ? implode(', ', array_slice($parts, 0, -1)) : self::stripEmoji(js_or(js_get($e, 'organization'), $parts[0] ?? null, '')),
-                'period' => self::fmtPeriod(count($parts) > 1 ? $parts[count($parts) - 1] : js_get($e, 'period')), 'description' => self::stripEmoji(js_get($e, 'description')), 'details' => self::stripEmoji(js_get($e, 'details')), 'date' => js_get($e, 'date'), 'order' => self::orderNum(js_get($e, 'order'))];
+                'period' => self::fmtPeriod(count($parts) > 1 ? $parts[count($parts) - 1] : js_get($e, 'period')), 'description' => self::stripEmoji(js_get($e, 'description')), 'details' => self::stripEmoji(js_get($e, 'details')), 'date' => js_get($e, 'date'), 'order' => self::orderNum(js_get($e, 'order')), 'bullets' => self::expBullets($e)];
         }
         foreach ($this->serviceItems as $x) {
             if (!jtest('/^(supervision|mentoring|mentorship|teaching)$/i', str(js_get($x, 'category')))) continue;
-            $rows[] = ['role' => self::stripEmoji(js_get($x, 'role')), 'org' => self::roleOrg($x), 'period' => self::fmtPeriod(js_get($x, 'period')), 'description' => self::stripEmoji(js_get($x, 'description')), 'details' => self::stripEmoji(js_get($x, 'details')), 'date' => js_get($x, 'date'), 'order' => self::orderNum(js_get($x, 'order'))];
+            $rows[] = ['role' => self::stripEmoji(js_get($x, 'role')), 'org' => self::roleOrg($x), 'period' => self::fmtPeriod(js_get($x, 'period')), 'description' => self::stripEmoji(js_get($x, 'description')), 'details' => self::stripEmoji(js_get($x, 'details')), 'date' => js_get($x, 'date'), 'order' => self::orderNum(js_get($x, 'order')), 'bullets' => []];
         }
         $this->teachRows = js_sort($rows, function ($a, $b) {
             $d = $a['order'] - $b['order'];
@@ -1680,11 +1692,12 @@ final class SeoGen
         $this->serviceRows = [];
         foreach ($this->serviceItems as $x) {
             if (jtest('/^(talk|review|reviewing|supervision|mentoring|mentorship|teaching)$/i', str(js_get($x, 'category')))) continue;
-            $this->serviceRows[] = ['role' => self::stripEmoji(js_get($x, 'role')), 'org' => self::roleOrg($x), 'period' => self::fmtPeriod(js_get($x, 'period')), 'description' => implode(' ', js_filter([self::stripEmoji(js_get($x, 'description')), self::stripEmoji(js_get($x, 'details'))], fn($v) => $v !== ''))];
+            $this->serviceRows[] = ['role' => self::stripEmoji(js_get($x, 'role')), 'org' => self::roleOrg($x), 'period' => self::fmtPeriod(js_get($x, 'period')), 'description' => implode(' ', js_filter([self::stripEmoji(js_get($x, 'description')), self::stripEmoji(js_get($x, 'details'))], fn($v) => $v !== '')), 'url' => $this->safeUrl(js_or(js_get($x, 'link'), js_get($x, 'url')))];
         }
         $this->reviewer = js_find($this->serviceItems, fn($x) => jtest('/^(review|reviewing)$/i', str(js_get($x, 'category'))) && str(js_get($x, 'venues')) !== '');
         $r = $this->reviewer;
-        $this->reviewerLine = $r ? js_or(self::stripEmoji(js_get($r, 'role')), 'Reviewer') . ': ' . self::stripEmoji(js_get($r, 'venues')) . (str(js_get($r, 'period')) !== '' ? ' (' . self::fmtPeriod(js_get($r, 'period')) . ')' : '') : '';
+        // The venues may be [text](url) links: kept as safe markdown links in llms-full.txt, as links on /about/.
+        $this->reviewerLine = $r ? js_or(self::stripEmoji(js_get($r, 'role')), 'Reviewer') . ': ' . $this->mdSafeLinks(self::stripEmoji(js_get($r, 'venues'))) . (str(js_get($r, 'period')) !== '' ? ' (' . self::fmtPeriod(js_get($r, 'period')) . ')' : '') : '';
         $arts = js_sort(js_filter($this->IN_THE_NEWS, fn($n) => $n['kind'] === 'article'), fn($a, $b) => js_locale_compare($b['date'], $a['date']));
         $this->newsRows = array_merge($arts, js_filter($this->IN_THE_NEWS, fn($n) => $n['kind'] === 'profile'));
     }
@@ -1709,18 +1722,26 @@ final class SeoGen
         $refNote = js_filter([self::stripEmoji(js_get($refs, 'subtitle')), self::stripEmoji(js_get($refs, 'note'))], fn($x) => $x !== '');
         $roleRow = fn($period, $what) => '<li><span class="d">' . self::esc($period) . '</span><span>' . $what . '</span></li>';
         $e = fn($s) => self::esc($s);
+        // A leadership role with its description and impact bullets (a list needs a block, not a span).
+        $leadRow = function ($l) use ($roleRow, $e) {
+            $what = $e(self::stripEmoji(js_get($l, 'role'))) . ', ' . ($this->safeUrl(js_get($l, 'link')) !== '' ? '<a href="' . $e(js_get($l, 'link')) . '">' . $e(self::stripEmoji(js_get($l, 'organization'))) . '</a>' : $e(self::stripEmoji(js_get($l, 'organization')))) . (str(js_get($l, 'place')) !== '' ? ', ' . $e(self::placeText(js_get($l, 'place'))) : '')
+                . (str(js_get($l, 'description')) !== '' ? '<br><span class="small">' . $this->inlineMd(self::stripEmoji(js_get($l, 'description'))) . '</span>' : '');
+            $h = js_get($l, 'highlights');
+            $hl = js_filter(array_map(fn($x) => self::stripEmoji($x), js_filter(js_is_array($h) ? $h : [], fn($x) => is_string($x))), fn($x) => $x !== '');
+            return $hl ? '<li><span class="d">' . $e(implode(', ', $l['periods'])) . '</span><div>' . $what . '<ul>' . implode('', array_map(fn($x) => '<li>' . $this->inlineMd($x) . '</li>', $hl)) . '</ul></div></li>' : $roleRow(implode(', ', $l['periods']), $what);
+        };
         $body = '<h1>' . $e($this->NAME) . "</h1>\n<p class=\"meta\">" . $e($this->NAME_LINE) . "</p>\n<p class=\"small\">" . ($this->PUBLISHED_AS !== '' ? 'Published as ' . $e($this->PUBLISHED_AS) . ' · ' : '') . "<a href=\"https://orcid.org/{$this->ORCID}\">ORCID {$this->ORCID}</a></p>\n"
             . implode("\n", array_map(fn($p) => '<p>' . $this->inlineMd($p) . '</p>', $paras)) . "\n"
             . ($this->galleryItems ? '<p><a href="/photos/">Photos</a></p>' : '') . "\n<h2>Research</h2>\n" . $this->themeCardsHtml() . "\n"
             . '<p><a href="/publications/">All publications</a>' . ($this->faqItems ? ' · <a href="/faq/">Research FAQ</a>' : '') . "</p>\n"
             . ($edu ? "<h2>Education</h2>\n<ul class=\"plain\">" . implode('', array_map(function ($x) use ($e) { $th = $this->thesisFor($x); return '<li>' . $e(self::stripEmoji(js_get($x, 'degree'))) . ', ' . $e($this->eduPlace($x)) . ($th ? '<br><span class="small">Thesis: ' . ($th['url'] !== '' ? '<a href="' . $e($th['url']) . '">' . $e($th['title']) . '</a>' : $e($th['title'])) . '</span>' : '') . '</li>'; }, $edu)) . '</ul>' : '') . "\n"
-            . ($this->teachRows ? "<h2>Teaching and mentoring</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($t) => $roleRow($t['period'], $e($t['role']) . ($t['org'] !== '' ? ', ' . $e($t['org']) : '') . ($t['description'] !== '' || $t['details'] !== '' ? '<br><span class="small">' . $e(implode(' ', js_filter([$t['description'], $t['details']], fn($v) => $v !== ''))) . '</span>' : '')), $this->teachRows)) . '</ul>' : '') . "\n"
-            . ($this->researchRows ? "<h2>Research positions</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($x) => '<li>' . $e(self::stripEmoji(js_get($x, 'role'))) . ', ' . $e(self::placeFmt(js_get($x, 'place'))) . '</li>', $this->researchRows)) . '</ul>' : '') . "\n"
+            . ($this->teachRows ? "<h2>Teaching and mentoring</h2>\n<ul class=\"roles\">" . implode('', array_map(function ($t) use ($roleRow, $e) { $what = $e($t['role']) . ($t['org'] !== '' ? ', ' . $e($t['org']) : '') . ($t['description'] !== '' || $t['details'] !== '' ? '<br><span class="small">' . $e(implode(' ', js_filter([$t['description'], $t['details']], fn($v) => $v !== ''))) . '</span>' : ''); return $t['bullets'] ? '<li><span class="d">' . $e($t['period']) . '</span><div>' . $what . '<ul>' . implode('', array_map(fn($h) => '<li>' . $this->inlineMd($h) . '</li>', $t['bullets'])) . '</ul></div></li>' : $roleRow($t['period'], $what); }, $this->teachRows)) . '</ul>' : '') . "\n"
+            . ($this->researchRows ? "<h2>Research positions</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($x) => '<li>' . $e(self::stripEmoji(js_get($x, 'role'))) . ', ' . $e(self::placeFmt(js_get($x, 'place'))) . (self::expBullets($x) ? '<ul>' . implode('', array_map(fn($h) => '<li>' . $this->inlineMd($h) . '</li>', self::expBullets($x))) . '</ul>' : '') . '</li>', $this->researchRows)) . '</ul>' : '') . "\n"
             . ($this->talks ? "<h2>Invited talks</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($t) => $roleRow($t['period'], ($t['url'] !== '' ? '<a href="' . $e($t['url']) . '">' . $e($t['title']) . '</a>' : $e($t['title'])) . ($t['venue'] !== '' ? ', ' . $e($t['venue']) : '') . (self::talkRole($t) !== '' ? ' <span class="small">(' . $e(self::talkRole($t)) . ')</span>' : '')), $this->talks)) . '</ul>' : '') . "\n"
-            . ($lead ? "<h2>Leadership</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($l) => $roleRow(implode(', ', $l['periods']), $e(self::stripEmoji(js_get($l, 'role'))) . ', ' . ($this->safeUrl(js_get($l, 'link')) !== '' ? '<a href="' . $e(js_get($l, 'link')) . '">' . $e(self::stripEmoji(js_get($l, 'organization'))) . '</a>' : $e(self::stripEmoji(js_get($l, 'organization')))) . (str(js_get($l, 'place')) !== '' ? ', ' . $e(self::placeText(js_get($l, 'place'))) : '')), $lead)) . '</ul>' : '') . "\n"
+            . ($lead ? "<h2>Leadership</h2>\n<ul class=\"roles\">" . implode('', array_map($leadRow, $lead)) . '</ul>' : '') . "\n"
             . ($this->awards ? "<h2>Awards</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($a) => '<li>' . $e($a) . '</li>', $this->awards)) . '</ul>' : '') . "\n"
-            . ($this->serviceRows || $this->reviewerLine !== '' ? "<h2>Service</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($r) => $roleRow($r['period'], $e($r['role']) . ($r['org'] !== '' ? ', ' . $e($r['org']) : '') . ($r['description'] !== '' ? '<br><span class="small">' . $e($r['description']) . '</span>' : '')), $this->serviceRows))
-                . ($this->reviewerLine !== '' ? $roleRow(self::fmtPeriod(js_get($this->reviewer, 'period')), $e(js_or(self::stripEmoji(js_get($this->reviewer, 'role')), 'Reviewer') . ': ' . self::stripEmoji(js_get($this->reviewer, 'venues')))) : '') . '</ul>' : '') . "\n"
+            . ($this->serviceRows || $this->reviewerLine !== '' ? "<h2>Service</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($r) => $roleRow($r['period'], ($r['url'] !== '' ? '<a href="' . $e($r['url']) . '">' . $e($r['role']) . '</a>' : $e($r['role'])) . ($r['org'] !== '' ? ', ' . $e($r['org']) : '') . ($r['description'] !== '' ? '<br><span class="small">' . $this->inlineMd($r['description']) . '</span>' : '')), $this->serviceRows))
+                . ($this->reviewerLine !== '' ? $roleRow(self::fmtPeriod(js_get($this->reviewer, 'period')), $e(js_or(self::stripEmoji(js_get($this->reviewer, 'role')), 'Reviewer')) . ': ' . $this->inlineMd(self::stripEmoji(js_get($this->reviewer, 'venues')))) : '') . '</ul>' : '') . "\n"
             . ($this->nominations ? "<h2>Nominations</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($n) => '<li>' . $e(js_or(self::stripEmoji(js_get($n, 'description')), self::stripEmoji(js_get($n, 'title')))) . (str(js_get($n, 'organization')) !== '' ? ' <span class="small">(' . $e(self::stripEmoji(js_get($n, 'organization'))) . ')</span>' : '') . '</li>', $this->nominations)) . '</ul>' : '') . "\n"
             . ($this->newsRows ? "<h2>In the news</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($n) => $roleRow($n['kind'] === 'profile' ? 'Profile' : self::newsDate($n['date']), '<a href="' . $e($n['url']) . '">' . $e($n['title']) . '</a>' . ($n['publisher'] !== '' ? ', ' . $e($n['publisher']) : '')), $this->newsRows)) . '</ul>' : '') . "\n"
             . ($refNote ? '<h2>' . $e(js_or(self::stripEmoji(js_get($refs, 'title')), 'References')) . "</h2>\n" . implode("\n", array_map(fn($r) => '<p>' . $this->inlineMd($r) . '</p>', $refNote)) : '') . "\n"
@@ -1841,7 +1862,7 @@ final class SeoGen
         $mt = js_get($this->settings, 'maintenance');
         $MT = self::esc(js_or(self::stripEmoji(js_is_object($mt) ? js_get($mt, 'title') : ''), 'Back soon'));
         $EM = self::esc($this->EMAIL);
-        $this->write('maintenance.html', "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>$MT | $N</title>\n<meta name=\"robots\" content=\"noindex\">\n<meta name=\"description\" content=\"The website of $N is undergoing maintenance.\">\n<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n<script>" . $this->S['THEME_JS'] . "</script>\n<style>" . $this->S['CSS'] . "\n.maint{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding-top:48px;padding-bottom:48px}\n.maint .until:empty{display:none}\n.maint ul.prof a{color:var(--muted);display:inline-flex;align-items:center;gap:6px;min-height:40px}\n.maint ul.prof a:hover{color:var(--accent)}</style>\n</head>\n<body>\n<main id=\"main\" class=\"wrap maint\">\n<h1>$N</h1>\n<p class=\"meta\">" . self::esc($this->NAME_LINE) . "</p>\n<p><!--MAINT-MESSAGE-->The site is undergoing maintenance — back soon.<!--/MAINT-MESSAGE--></p>\n<p class=\"small until\"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>\n<ul class=\"prof\" aria-label=\"Contact and profiles\"><li><a href=\"mailto:$EM\">" . $this->icon('email') . "<span>$EM</span></a></li><li>" . $this->profileLink($scholar) . '</li><li>' . $this->profileLink($orcid) . "</li></ul>\n</main>\n</body>\n</html>\n");
+        $this->write('maintenance.html', "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>$MT | $N</title>\n<meta name=\"robots\" content=\"noindex\">\n<meta name=\"description\" content=\"The website of $N is undergoing maintenance.\">\n<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n<script>" . $this->S['THEME_JS'] . "</script>\n<style>" . $this->S['CSS'] . "\n.maint{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding-top:48px;padding-bottom:48px}\n.maint .until:empty{display:none}\n.maint ul.prof a{color:var(--muted);display:inline-flex;align-items:center;gap:6px;min-height:40px}\n.maint ul.prof a:hover{color:var(--accent)}</style>\n</head>\n<body>\n<main id=\"main\" class=\"wrap maint\">\n<h1>$N</h1>\n<p class=\"meta\">" . self::esc($this->NAME_LINE) . "</p>\n<p><!--MAINT-MESSAGE-->The site is undergoing maintenance. It will be back soon.<!--/MAINT-MESSAGE--></p>\n<p class=\"small until\"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>\n<ul class=\"prof\" aria-label=\"Contact and profiles\"><li><a href=\"mailto:$EM\">" . $this->icon('email') . "<span>$EM</span></a></li><li>" . $this->profileLink($scholar) . '</li><li>' . $this->profileLink($orcid) . "</li></ul>\n</main>\n</body>\n</html>\n");
     }
 
     // ---------------------------------------------------------------- 404
@@ -1951,7 +1972,7 @@ final class SeoGen
         $llms = "# $N\n\n$intro\n\n$prose\n\n" . implode("\n\n", $sections) . "\n"
             . ($this->software ? "\n## $TOOLS_HEADING\n\n" . implode("\n", array_map($swLine, $this->software)) . "\n" : '')
             . ($this->awards ? "\n## Awards\n\n$awardLines\n" : '')
-            . ($this->teachRows ? "\n## Teaching and mentoring\n\n" . implode("\n", array_map(fn($t) => self::teachLine($t), $this->teachRows)) . "\n" : '')
+            . ($this->teachRows ? "\n## Teaching and mentoring\n\n" . implode("\n", array_map(fn($t) => self::teachLine($t) . implode('', array_map(fn($h) => "\n  - " . $this->mdSafeLinks($h), $t['bullets'] ?? [])), $this->teachRows)) . "\n" : '')
             . ($this->talks ? "\n## Invited talks\n\n" . implode("\n", array_map(fn($t) => self::talkLine($t), $this->talks)) . "\n" : '')
             . ($this->blogPosts ? "\n## Blog\n\n" . implode("\n", array_map(fn($b) => $this->blogLine($b), $this->blogPosts)) . "\n" : '')
             . ($this->faqItems ? "\n## Research questions\n\n- [Questions this research addresses]($SITE/faq.md): $faqQs\n" : '')
@@ -1972,15 +1993,15 @@ final class SeoGen
             $leadLines[] = '- ' . self::stripEmoji(js_get($l, 'role')) . ', ' . self::stripEmoji(js_get($l, 'organization')) . (str(js_get($l, 'place')) !== '' ? ', ' . self::placeText(js_get($l, 'place')) : '') . ($l['periods'] ? ' (' . implode(', ', $l['periods']) . ')' : '')
                 . (str(js_get($l, 'description')) !== '' ? ': ' . jreplace('/[.\s]+$/', '', self::stripEmoji(js_get($l, 'description')), false) . '.' : '.') . implode('', array_map(fn($h) => "\n  - " . self::stripEmoji($h), js_is_array($hl) ? $hl : []));
         }
-        foreach ($this->serviceRows as $r) $leadLines[] = '- ' . $r['role'] . ($r['org'] !== '' ? ', ' . $r['org'] : '') . ($r['period'] !== '' ? ' (' . $r['period'] . ')' : '') . ($r['description'] !== '' ? ': ' . jreplace('/[.\s]+$/', '', $r['description'], false) . '.' : '.');
+        foreach ($this->serviceRows as $r) $leadLines[] = '- ' . ($r['url'] !== '' ? '[' . $r['role'] . '](' . $this->abs($r['url']) . ')' : $r['role']) . ($r['org'] !== '' ? ', ' . $r['org'] : '') . ($r['period'] !== '' ? ' (' . $r['period'] . ')' : '') . ($r['description'] !== '' ? ': ' . jreplace('/[.\s]+$/', '', $this->mdSafeLinks($r['description']), false) . '.' : '.');
         if ($this->reviewerLine !== '') $leadLines[] = '- ' . $this->reviewerLine . '.';
         $full = "# $N\n\n$intro\n\n$prose\n" . ($bio !== '' ? "\n## Biography\n\n$bio\n" : '') . ($this->EDU ? "\n## Education\n\n$eduLines\n" : '')
             . "\n## Publications\n\n" . implode("\n", array_map(fn($p) => $this->paperMd($p, $this->bibtexFor($p), 3), $this->pubs)) . "\n"
             . ($this->software ? "\n## $TOOLS_HEADING\n\n" . implode("\n", array_map(fn($s) => '- ' . $s['name'] . ': ' . ($s['desc'] !== '' ? $s['desc'] . '. ' : '') . $this->swKind($s) . ' paper: ' . $s['paper']['title'] . ', ' . $s['paper']['venueShort'] . ' (' . $s['paper']['url'] . '). Links: ' . implode('; ', array_map(fn($l) => $l[0] . ' ' . $l[1], $s['links'])) . '.', $this->software)) . "\n" : '')
             . ($this->awards ? "\n## Awards\n\n$awardLines\n" : '')
-            . ($this->teachRows ? "\n## Teaching and mentoring\n\n" . implode("\n", array_map(fn($t) => self::teachLine($t), $this->teachRows)) . "\n" : '')
+            . ($this->teachRows ? "\n## Teaching and mentoring\n\n" . implode("\n", array_map(fn($t) => self::teachLine($t) . implode('', array_map(fn($h) => "\n  - " . $this->mdSafeLinks($h), $t['bullets'] ?? [])), $this->teachRows)) . "\n" : '')
             . ($this->talks ? "\n## Invited talks\n\n" . implode("\n", array_map(fn($t) => self::talkLine($t), $this->talks)) . "\n" : '')
-            . ($this->researchRows ? "\n## Research and professional positions\n\n" . implode("\n", array_map(fn($e) => '- ' . self::stripEmoji(js_get($e, 'role')) . ', ' . self::placeFmt(js_get($e, 'place')) . (str(js_get($e, 'description')) !== '' ? ': ' . jreplace('/[.\s]+$/', '', self::stripEmoji(js_get($e, 'description')), false) . '.' : '.'), $this->researchRows)) . "\n" : '')
+            . ($this->researchRows ? "\n## Research and professional positions\n\n" . implode("\n", array_map(fn($e) => '- ' . self::stripEmoji(js_get($e, 'role')) . ', ' . self::placeFmt(js_get($e, 'place')) . (str(js_get($e, 'description')) !== '' ? ': ' . jreplace('/[.\s]+$/', '', self::stripEmoji(js_get($e, 'description')), false) . '.' : '.') . implode('', array_map(fn($h) => "\n  - " . $this->mdSafeLinks($h), self::expBullets($e))), $this->researchRows)) . "\n" : '')
             . ($this->leadership || $this->serviceRows || $this->reviewerLine !== '' ? "\n## Leadership and service\n\n" . implode("\n", $leadLines) . "\n" : '')
             . ($this->nominations ? "\n## Nominations\n\n" . implode("\n", array_map(fn($n) => '- ' . self::stripEmoji(js_get($n, 'title')) . ': ' . self::stripEmoji(js_get($n, 'description')), $this->nominations)) . "\n" : '')
             . ($this->blogPosts ? "\n## Blog\n\n" . implode("\n", array_map(fn($b) => $this->blogLine($b), $this->blogPosts)) . "\n" : '')

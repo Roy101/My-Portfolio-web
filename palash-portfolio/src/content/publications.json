@@ -67,7 +67,8 @@
         "Code Language Models"
       ],
       "my_role": "Led the study; designed and ran all experiments; drafted the paper.",
-      "venue_rank": "CORE A*"
+      "venue_rank": "CORE A*",
+      "slides_url": "/slides/cross-domain-clone-detection-model-merging-slides.pdf"
     },
     {
       "title": "MergeSE: Post-Hoc Model Merging for Software Engineering Tasks without Retraining",
@@ -137,7 +138,8 @@
         "Hugging Face Tooling"
       ],
       "my_role": "Designed and implemented the tool.",
-      "venue_rank": "CORE A*"
+      "venue_rank": "CORE A*",
+      "slides_url": "/slides/mergese-slides.pdf"
     },
     {
       "title": "Carbon-Taxed Transformers: A Green Compression Pipeline for Overgrown Language Models",
@@ -335,7 +337,8 @@
         "Code Language Models"
       ],
       "my_role": "Validation; expert interviews; writing.",
-      "venue_rank": "CORE A"
+      "venue_rank": "CORE A",
+      "slides_url": "/slides/classical-clone-detectors-ai-era-slides.pdf"
     },
     {
       "title": "Towards Just-In-Time, Inclusive Clone Refactoring",
@@ -390,7 +393,8 @@
       ],
       "my_role": "Sole author.",
       "venue_rank": "CORE A",
-      "award": "Best Doctoral Proposal Award"
+      "award": "Best Doctoral Proposal Award",
+      "slides_url": "/slides/jit-inclusive-clone-refactoring-slides.pdf"
     },
     {
       "title": "An Exploratory Study on the Roles of LLMs in Code Similarity Detection and Generation",
@@ -436,7 +440,8 @@
       "ml_topics": [
         "Large Language Models",
         "LLM-Generated Code"
-      ]
+      ],
+      "slides_url": "/slides/msc-thesis-llms-code-similarity-slides.pdf"
     },
     {
       "title": "Are Large Language Models a Threat to Programming Platforms? An Exploratory Study",
@@ -565,7 +570,8 @@
         "Prompting"
       ],
       "my_role": "Co-led (equal contribution): conception, methodology, validation, supervision of four undergraduates, writing.",
-      "venue_rank": "CORE A"
+      "venue_rank": "CORE A",
+      "slides_url": "/slides/gptclonebench-slides.pdf"
     },
     {
       "title": "Unveiling the Potential of Large Language Models in Generating Semantic and Cross-Language Clones",
@@ -630,7 +636,8 @@
         "LLM-Generated Code",
         "Prompting (Few-Shot)"
       ],
-      "my_role": "Co-led (equal contribution): conception, methodology, validation, writing."
+      "my_role": "Co-led (equal contribution): conception, methodology, validation, writing.",
+      "slides_url": "/slides/llm-clone-generation-iwsc-slides.pdf"
     },
     {
       "title": "A Study on Paper and Author Ranking",

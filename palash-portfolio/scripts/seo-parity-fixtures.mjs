@@ -101,6 +101,25 @@ export const FIXTURES = [
     items(c, "highlights").push({ title: HOSTILE + " (2025)", organization: "<Org>" });
     c.headings.blog = { title: "Blog " + HOSTILE, subtitle: HOSTILE };
   } },
+  { name: "exp-bullets", note: "sub-role bullets on Experience rows: links, unsafe links, hostile text, loose types", apply: (c) => {
+    const ex = (c.about.experience = Array.isArray(c.about.experience) ? c.about.experience : []);
+    ex.push({ role: "Lab Tech 🙂", place: "Some Lab | 2025 - Present", description: "Does things.", category: "research",
+      highlights: ["Manager, [Lab A](https://a.example.org/) and [Lab B](https://b.example.org/x?y=1&z=2): runs (e.g. tool.example.org) things.", "[same-site](/publications/) [hash](#top) [mail](mailto:a@b.c)",
+        "[js](javascript:alert(1)) [JS](JaVaScRiPt:alert(1)) [proto](//evil.example/x) [bs](/\\evil.example/x) [data](data:text/html,x)", HOSTILE, "  ", "", 5, null, { x: 1 }, "🙂", LONG] });
+    ex.push({ role: "String Bullets", place: "Elsewhere", category: "research", highlights: "not an array" });
+    ex.push({ role: "Teaching Bullets", place: "U | 2024", category: "teaching", highlights: ["[t](https://t.example.org/)"] });
+  } },
+  { name: "review-venues", note: "Reviewing venues as [text](url) links (safe, unsafe, hostile), linked service rows, leadership descriptions and bullets", apply: (c) => {
+    const sv = items(c, "service").filter((x) => !/^(review|reviewing)$/i.test(String(x.category || "")));
+    sv.push({ period: "2022-Present", role: "Reviewer 🙂", category: "reviewing",
+      venues: "[IEEE TSE](https://www.computer.org/csdl/journal/ts) · [JSS](https://www.sciencedirect.com/journal/journal-of-systems-and-software?a=1&b=2) · [Same](/publications/) · [js](javascript:alert(1)) · [proto](//evil.example/x) · [bs](/\\evil.example/x) · Plain <b>MSR</b> & \"SCAM\" · [HUGS (ICSE 2027)](https://conf.researchr.org/home/icse-2027/hugs-2027)" });
+    sv.push({ period: "2026", role: "Linked committee <x>", category: "governance", link: "https://example.org/c?d=1&e=2", description: "See [site](https://example.org/s) and [bad](javascript:x)." });
+    sv.push({ period: "2025", role: "Unsafe link row", category: "organizing", link: "javascript:alert(1)", url: "/about/", details: "[d](/faq/)" });
+    c.service = { items: sv };
+    const l = items(c, "leadership");
+    l.push({ period: "2020", role: "Chair 🙂", organization: "Club <A>", link: "https://club.example.org", description: "Led [it](https://x.example.org) & more.", highlights: ["One [a](https://a.example.org)", 5, "", HOSTILE, "[js](javascript:alert(1))"] });
+    l.push({ period: "2019", role: "Member", organization: "Club B", highlights: "not a list", description: "" });
+  } },
   { name: "unicode", apply: (c) => {
     const p = items(c, "publications");
     p[1].title = LONG; p[1].problem = LONG + LONG; p[2].abstract = "Über café. Naïve résumé! " + LONG;

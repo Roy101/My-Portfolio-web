@@ -14,7 +14,7 @@
     "Publications: your role on seven papers (\"Role: ...\"), CORE rankings (ASE 2026, FSE 2026: CORE A*; ICSME 2025, ICSME 2025 DS, ICSME 2023: CORE A), and the Best Doctoral Proposal Award on the ICSME 2025 Doctoral Symposium paper. These fill empty fields only.",
     "News: acceptance-dated items replace the publication-date ones (Jun 2026: two papers accepted at ASE 2026, pinned, with one link per paper; Jun 2026: Carbon-Taxed Transformers accepted at FSE 2026; Jul 2025: Doctoral Symposium paper accepted at ICSME 2025; Jun 2025: research paper accepted at ICSME 2025). The CARA talk stays.",
     "Awards: adds the Best Doctoral Proposal Award (ICSME 2025 Doctoral Symposium); the 75th Anniversary Scholarship becomes \"CGPS 75th Anniversary Award (2024-2026)\" under Scholarships.",
-    "Experience: B.Sc. in Computer Science and Engineering, 2018-2022 (thesis and supervisor), supervisors on the M.Sc. and Ph.D. rows; Teaching & Mentoring adds the Advanced Software Engineering course co-redesign and renames the TA row to Lead Graduate Teaching Assistant; Research Technician (Software Engineer & Systems Analyst), 2024-Present; Assistant Lab Manager; Assistant Program Coordinator (NSERC SOAR CREATE); Leadership & Service: GSA President (May 2025 - Apr 2026) with four impact bullets, the SOAR Symposium organizing committee and the campus EDI workshop; Reviewing as one line (IEEE TSE, ACM TOSEM, JSS, ICSME, ASE, SANER, MSR, SCAM).",
+    "Experience: B.Sc. in Computer Science and Engineering (CSE), 2018-2022 (thesis and supervisor), supervisors on the M.Sc. and Ph.D. rows; Teaching & Mentoring adds the Advanced Software Engineering course redesign and renames the TA row to Lead Graduate Teaching Assistant; Research Technician (Software Engineer & Systems Analyst), 2024-Present, as one row with two linked bullets under it: Assistant Lab Manager (SRLab and iSE Lab websites) and Assistant Program Coordinator (NSERC CREATE SOAR website); Leadership & Service: GSA President (May 2025 - Apr 2026) with four impact bullets, the SOAR Symposium organizing committee and the campus EDI workshop; Reviewing as one line (IEEE TSE, ACM TOSEM, JSS, ICSME, ASE, SANER, MSR, SCAM).",
     "Skills & Methods: adds \"Research systems & web deployment\".",
     "Headings \"Tools & Benchmarks\", \"Skills & Methods\", \"Latest\" and \"Leadership & Service\"; social links reordered to Google Scholar, LinkedIn, GitHub first (the hero shows these); FAQ answers mention the co-first authorship, and one new question on model merging and out-of-distribution generalization."
   ],
@@ -1887,7 +1887,7 @@
           "set": {
             "note": {
               "from": "Completed",
-              "to": "Degree conferred June 2025"
+              "to": "Degree awarded June 2025"
             },
             "supervisor": {
               "from": null,
@@ -1906,7 +1906,7 @@
           "set": {
             "degree": {
               "from": "B.Sc. in Computer Science",
-              "to": "B.Sc. in Computer Science and Engineering"
+              "to": "B.Sc. in Computer Science and Engineering (CSE)"
             },
             "place": {
               "from": "BRAC University | 2018 - 2021",
@@ -1929,7 +1929,7 @@
         "paragraphs": [
           "Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028.",
           "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.",
-          "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, representing more than 4,500 graduate students. He has served on the University Senate, the Provost Search Committee, and several College of Graduate and Postdoctoral Studies and award committees.",
+          "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.",
           "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."
         ],
         "glance": [
@@ -1973,12 +1973,12 @@
           {
             "degree": "M.Sc. in Computer Science",
             "place": "University of Saskatchewan | 2022 - 2024",
-            "note": "Degree conferred June 2025",
+            "note": "Degree awarded June 2025",
             "thesis_slug": "msc-thesis-llms-code-similarity",
             "supervisor": "Dr. Kevin Schneider and Dr. Banani Roy"
           },
           {
-            "degree": "B.Sc. in Computer Science and Engineering",
+            "degree": "B.Sc. in Computer Science and Engineering (CSE)",
             "place": "BRAC University | 2018 - 2022",
             "note": "Completed",
             "thesis_title": "A Study on Paper and Author Ranking",
@@ -1988,9 +1988,9 @@
         "expNote": "",
         "experience": [
           {
-            "role": "Course co-redesign and guest lecturing, Advanced Software Engineering",
-            "place": "University of Saskatchewan",
-            "description": "Co-redesigned the syllabus with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI; lectures in the course.",
+            "role": "Course redesign and guest lecturing, Advanced Software Engineering",
+            "place": "University of Saskatchewan | Winter 2025",
+            "description": "Redesigned the course with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI, and gave some of the lectures.",
             "category": "teaching",
             "order": 1
           },
@@ -2018,23 +2018,13 @@
           {
             "role": "Research Technician (Software Engineer & Systems Analyst)",
             "place": "Department of Computer Science, University of Saskatchewan | 2024 - Present",
-            "description": "Research systems, lab support, grant-writing support and SOAR CREATE coordination.",
+            "description": "Research systems, lab support and grant-writing support.",
+            "highlights": [
+              "Assistant Lab Manager, [Software Research Lab (SRLab)](https://srlab.usask.ca/) and [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/): maintains the CFI-funded SOAR research computing facility and hosts lab research prototypes as web services (e.g. mergese.usask.ca).",
+              "Assistant Program Coordinator, [NSERC CREATE SOAR training program](https://soar.usask.ca)."
+            ],
             "category": "research",
             "order": 1
-          },
-          {
-            "role": "Assistant Lab Manager",
-            "place": "Software Research Lab (SRLab) and Interactive Software Engineering and Analytics (iSE) Lab, University of Saskatchewan",
-            "description": "Maintains the CFI-funded SOAR research computing facility, hosts lab research prototypes as web services (e.g. mergese.usask.ca) and supports grant writing.",
-            "category": "research",
-            "order": 2
-          },
-          {
-            "role": "Assistant Program Coordinator",
-            "place": "NSERC SOAR CREATE training program, University of Saskatchewan",
-            "description": "",
-            "category": "research",
-            "order": 3
           },
           {
             "role": "Visiting Research Student",
@@ -2106,7 +2096,14 @@
           "set": {
             "description": {
               "from": "Supports the labs' web-based systems, maintains CFI-funded equipment and supports the NSERC CREATE SOAR program.",
-              "to": "Research systems, lab support, grant-writing support and SOAR CREATE coordination."
+              "to": "Research systems, lab support and grant-writing support."
+            },
+            "highlights": {
+              "from": null,
+              "to": [
+                "Assistant Lab Manager, [Software Research Lab (SRLab)](https://srlab.usask.ca/) and [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/): maintains the CFI-funded SOAR research computing facility and hosts lab research prototypes as web services (e.g. mergese.usask.ca).",
+                "Assistant Program Coordinator, [NSERC CREATE SOAR training program](https://soar.usask.ca)."
+              ]
             },
             "order": {
               "from": null,
@@ -2128,9 +2125,9 @@
         {
           "index": 0,
           "item": {
-            "role": "Course co-redesign and guest lecturing, Advanced Software Engineering",
-            "place": "University of Saskatchewan",
-            "description": "Co-redesigned the syllabus with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI; lectures in the course.",
+            "role": "Course redesign and guest lecturing, Advanced Software Engineering",
+            "place": "University of Saskatchewan | Winter 2025",
+            "description": "Redesigned the course with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI, and gave some of the lectures.",
             "category": "teaching",
             "order": 1
           }
@@ -2144,33 +2141,13 @@
             "category": "teaching",
             "order": 2
           }
-        },
-        {
-          "index": 5,
-          "item": {
-            "role": "Assistant Lab Manager",
-            "place": "Software Research Lab (SRLab) and Interactive Software Engineering and Analytics (iSE) Lab, University of Saskatchewan",
-            "description": "Maintains the CFI-funded SOAR research computing facility, hosts lab research prototypes as web services (e.g. mergese.usask.ca) and supports grant writing.",
-            "category": "research",
-            "order": 2
-          }
-        },
-        {
-          "index": 6,
-          "item": {
-            "role": "Assistant Program Coordinator",
-            "place": "NSERC SOAR CREATE training program, University of Saskatchewan",
-            "description": "",
-            "category": "research",
-            "order": 3
-          }
         }
       ],
       "base_if_missing": {
         "paragraphs": [
           "Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028.",
           "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.",
-          "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, representing more than 4,500 graduate students. He has served on the University Senate, the Provost Search Committee, and several College of Graduate and Postdoctoral Studies and award committees.",
+          "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.",
           "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."
         ],
         "glance": [
@@ -2214,12 +2191,12 @@
           {
             "degree": "M.Sc. in Computer Science",
             "place": "University of Saskatchewan | 2022 - 2024",
-            "note": "Degree conferred June 2025",
+            "note": "Degree awarded June 2025",
             "thesis_slug": "msc-thesis-llms-code-similarity",
             "supervisor": "Dr. Kevin Schneider and Dr. Banani Roy"
           },
           {
-            "degree": "B.Sc. in Computer Science and Engineering",
+            "degree": "B.Sc. in Computer Science and Engineering (CSE)",
             "place": "BRAC University | 2018 - 2022",
             "note": "Completed",
             "thesis_title": "A Study on Paper and Author Ranking",
@@ -2229,9 +2206,9 @@
         "expNote": "",
         "experience": [
           {
-            "role": "Course co-redesign and guest lecturing, Advanced Software Engineering",
-            "place": "University of Saskatchewan",
-            "description": "Co-redesigned the syllabus with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI; lectures in the course.",
+            "role": "Course redesign and guest lecturing, Advanced Software Engineering",
+            "place": "University of Saskatchewan | Winter 2025",
+            "description": "Redesigned the course with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI, and gave some of the lectures.",
             "category": "teaching",
             "order": 1
           },
@@ -2259,23 +2236,13 @@
           {
             "role": "Research Technician (Software Engineer & Systems Analyst)",
             "place": "Department of Computer Science, University of Saskatchewan | 2024 - Present",
-            "description": "Research systems, lab support, grant-writing support and SOAR CREATE coordination.",
+            "description": "Research systems, lab support and grant-writing support.",
+            "highlights": [
+              "Assistant Lab Manager, [Software Research Lab (SRLab)](https://srlab.usask.ca/) and [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/): maintains the CFI-funded SOAR research computing facility and hosts lab research prototypes as web services (e.g. mergese.usask.ca).",
+              "Assistant Program Coordinator, [NSERC CREATE SOAR training program](https://soar.usask.ca)."
+            ],
             "category": "research",
             "order": 1
-          },
-          {
-            "role": "Assistant Lab Manager",
-            "place": "Software Research Lab (SRLab) and Interactive Software Engineering and Analytics (iSE) Lab, University of Saskatchewan",
-            "description": "Maintains the CFI-funded SOAR research computing facility, hosts lab research prototypes as web services (e.g. mergese.usask.ca) and supports grant writing.",
-            "category": "research",
-            "order": 2
-          },
-          {
-            "role": "Assistant Program Coordinator",
-            "place": "NSERC SOAR CREATE training program, University of Saskatchewan",
-            "description": "",
-            "category": "research",
-            "order": 3
           },
           {
             "role": "Visiting Research Student",
@@ -2294,13 +2261,13 @@
           "from": [
             "Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider.",
             "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.",
-            "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, representing more than 4,500 graduate students. He has served on the University Senate, the Provost Search Committee, and several College of Graduate and Postdoctoral Studies and award committees.",
+            "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.",
             "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."
           ],
           "to": [
             "Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028.",
             "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.",
-            "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, representing more than 4,500 graduate students. He has served on the University Senate, the Provost Search Committee, and several College of Graduate and Postdoctoral Studies and award committees.",
+            "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.",
             "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."
           ]
         }
@@ -2309,7 +2276,7 @@
         "paragraphs": [
           "Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028.",
           "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.",
-          "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, representing more than 4,500 graduate students. He has served on the University Senate, the Provost Search Committee, and several College of Graduate and Postdoctoral Studies and award committees.",
+          "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.",
           "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."
         ],
         "glance": [
@@ -2353,12 +2320,12 @@
           {
             "degree": "M.Sc. in Computer Science",
             "place": "University of Saskatchewan | 2022 - 2024",
-            "note": "Degree conferred June 2025",
+            "note": "Degree awarded June 2025",
             "thesis_slug": "msc-thesis-llms-code-similarity",
             "supervisor": "Dr. Kevin Schneider and Dr. Banani Roy"
           },
           {
-            "degree": "B.Sc. in Computer Science and Engineering",
+            "degree": "B.Sc. in Computer Science and Engineering (CSE)",
             "place": "BRAC University | 2018 - 2022",
             "note": "Completed",
             "thesis_title": "A Study on Paper and Author Ranking",
@@ -2368,9 +2335,9 @@
         "expNote": "",
         "experience": [
           {
-            "role": "Course co-redesign and guest lecturing, Advanced Software Engineering",
-            "place": "University of Saskatchewan",
-            "description": "Co-redesigned the syllabus with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI; lectures in the course.",
+            "role": "Course redesign and guest lecturing, Advanced Software Engineering",
+            "place": "University of Saskatchewan | Winter 2025",
+            "description": "Redesigned the course with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI, and gave some of the lectures.",
             "category": "teaching",
             "order": 1
           },
@@ -2398,23 +2365,13 @@
           {
             "role": "Research Technician (Software Engineer & Systems Analyst)",
             "place": "Department of Computer Science, University of Saskatchewan | 2024 - Present",
-            "description": "Research systems, lab support, grant-writing support and SOAR CREATE coordination.",
+            "description": "Research systems, lab support and grant-writing support.",
+            "highlights": [
+              "Assistant Lab Manager, [Software Research Lab (SRLab)](https://srlab.usask.ca/) and [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/): maintains the CFI-funded SOAR research computing facility and hosts lab research prototypes as web services (e.g. mergese.usask.ca).",
+              "Assistant Program Coordinator, [NSERC CREATE SOAR training program](https://soar.usask.ca)."
+            ],
             "category": "research",
             "order": 1
-          },
-          {
-            "role": "Assistant Lab Manager",
-            "place": "Software Research Lab (SRLab) and Interactive Software Engineering and Analytics (iSE) Lab, University of Saskatchewan",
-            "description": "Maintains the CFI-funded SOAR research computing facility, hosts lab research prototypes as web services (e.g. mergese.usask.ca) and supports grant writing.",
-            "category": "research",
-            "order": 2
-          },
-          {
-            "role": "Assistant Program Coordinator",
-            "place": "NSERC SOAR CREATE training program, University of Saskatchewan",
-            "description": "",
-            "category": "research",
-            "order": 3
           },
           {
             "role": "Visiting Research Student",
@@ -2495,7 +2452,7 @@
           ]
         },
         {
-          "label": "Peer Reviewer → Reviewer (one line: role — venues)",
+          "label": "Peer Reviewer → Reviewer (all venues on one line)",
           "match_any": [
             {
               "role": "Peer Reviewer",
@@ -2519,7 +2476,7 @@
             "date": "2026-02-11",
             "role": "Invited Talk (Guest Speaker)",
             "description": "Practical AI for Research Administration: Using AI Effectively, Responsibly, and with Human Oversight",
-            "venue": "Canadian Association of Research Administrators (CARA) — Let's Talk AI Club (online)",
+            "venue": "Canadian Association of Research Administrators (CARA), Let's Talk AI Club (online)",
             "category": "talk",
             "link": "https://cara-acaar.ca/"
           },
@@ -2625,7 +2582,7 @@
           "date": "2026-02-11",
           "role": "Invited Talk (Guest Speaker)",
           "description": "Practical AI for Research Administration: Using AI Effectively, Responsibly, and with Human Oversight",
-          "venue": "Canadian Association of Research Administrators (CARA) — Let's Talk AI Club (online)",
+          "venue": "Canadian Association of Research Administrators (CARA), Let's Talk AI Club (online)",
           "category": "talk",
           "link": "https://cara-acaar.ca/"
         },
@@ -2898,7 +2855,7 @@
           "item": {
             "date": "2026-02-11",
             "icon": "",
-            "title": "Invited guest speaker, CARA Let's Talk AI Club — Practical AI for Research Administration",
+            "title": "Invited guest speaker at the CARA Let's Talk AI Club: Practical AI for Research Administration",
             "description": "A non-technical session for research administrators across Canada on where AI helps, its limits, and why human oversight must stay central.",
             "tag": "Talk",
             "links": [
@@ -2965,7 +2922,7 @@
         {
           "date": "2026-02-11",
           "icon": "",
-          "title": "Invited guest speaker, CARA Let's Talk AI Club — Practical AI for Research Administration",
+          "title": "Invited guest speaker at the CARA Let's Talk AI Club: Practical AI for Research Administration",
           "description": "A non-technical session for research administrators across Canada on where AI helps, its limits, and why human oversight must stay central.",
           "tag": "Talk",
           "links": [
@@ -3085,7 +3042,7 @@
           "badge": "",
           "title": "References",
           "subtitle": "References are available on request.",
-          "note": "Colleagues and mentors include [Dr. Kevin Schneider](https://artsandscience.usask.ca/profile/KSchneider), [Dr. Chanchal Roy](https://clones.usask.ca/), [Dr. Farouq Al-Omari](https://www.tru.ca/science/departments/engineering/Faculty.html), [Dr. Banani Roy](https://www.cs.usask.ca/people/faculty%20profiles/banani-roy.php) and [Dr. Cody Phillips](https://www.qut.edu.au/about/our-people/academic-profiles/cody.phillips).",
+          "note": "Colleagues and mentors include [Dr. Kevin Schneider](https://artsandscience.usask.ca/profile/KSchneider), [Dr. Chanchal Roy](https://clones.usask.ca/), [Dr. Julita Vassileva](https://artsandscience.usask.ca/profile/JVassileva), [Dr. Farouq Al-Omari](https://www.tru.ca/science/departments/engineering/Faculty.html), [Dr. Banani Roy](https://www.cs.usask.ca/people/faculty%20profiles/banani-roy.php), [Dr. Takfarinas Saber](https://research.universityofgalway.ie/en/persons/takfarinas-saber/) and [Dr. Cody Phillips](https://www.qut.edu.au/about/our-people/academic-profiles/cody.phillips).",
           "mentors": ""
         },
         "contact": {
@@ -3681,7 +3638,7 @@
           "set": {
             "description": {
               "from": null,
-              "to": "Elected; represented more than 4,500 graduate students."
+              "to": "Elected; represented more than 4,000 graduate students."
             },
             "highlights": {
               "from": null,
@@ -3709,7 +3666,7 @@
           "place": "University of Saskatchewan",
           "link": "https://gsa.usask.ca",
           "id": "gsa",
-          "description": "Elected; represented more than 4,500 graduate students.",
+          "description": "Elected; represented more than 4,000 graduate students.",
           "highlights": [
             "Restored the Association's non-profit status and put its reserves on a sustainable footing",
             "Advocated successfully for raising the PhD funding floor from $20,000 to $25,000 and expanded need-based bursaries",
