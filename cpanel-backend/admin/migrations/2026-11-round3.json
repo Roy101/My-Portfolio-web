@@ -2520,7 +2520,8 @@
             "role": "Invited Talk (Guest Speaker)",
             "description": "Practical AI for Research Administration: Using AI Effectively, Responsibly, and with Human Oversight",
             "venue": "Canadian Association of Research Administrators (CARA) — Let's Talk AI Club (online)",
-            "category": "talk"
+            "category": "talk",
+            "link": "https://cara-acaar.ca/"
           },
           "before": {
             "category": "talk"
@@ -2625,7 +2626,8 @@
           "role": "Invited Talk (Guest Speaker)",
           "description": "Practical AI for Research Administration: Using AI Effectively, Responsibly, and with Human Oversight",
           "venue": "Canadian Association of Research Administrators (CARA) — Let's Talk AI Club (online)",
-          "category": "talk"
+          "category": "talk",
+          "link": "https://cara-acaar.ca/"
         },
         {
           "period": "2025",
@@ -2898,7 +2900,14 @@
             "icon": "",
             "title": "Invited guest speaker, CARA Let's Talk AI Club — Practical AI for Research Administration",
             "description": "A non-technical session for research administrators across Canada on where AI helps, its limits, and why human oversight must stay central.",
-            "tag": "Talk"
+            "tag": "Talk",
+            "links": [
+              {
+                "text": "CARA",
+                "url": "https://cara-acaar.ca/",
+                "label": "Canadian Association of Research Administrators (CARA)"
+              }
+            ]
           }
         },
         {
@@ -2958,7 +2967,14 @@
           "icon": "",
           "title": "Invited guest speaker, CARA Let's Talk AI Club — Practical AI for Research Administration",
           "description": "A non-technical session for research administrators across Canada on where AI helps, its limits, and why human oversight must stay central.",
-          "tag": "Talk"
+          "tag": "Talk",
+          "links": [
+            {
+              "text": "CARA",
+              "url": "https://cara-acaar.ca/",
+              "label": "Canadian Association of Research Administrators (CARA)"
+            }
+          ]
         },
         {
           "date": "2025-07-11",

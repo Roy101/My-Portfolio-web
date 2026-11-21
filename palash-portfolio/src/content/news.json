@@ -33,7 +33,14 @@
       "icon": "",
       "title": "Invited guest speaker, CARA Let's Talk AI Club — Practical AI for Research Administration",
       "description": "A non-technical session for research administrators across Canada on where AI helps, its limits, and why human oversight must stay central.",
-      "tag": "Talk"
+      "tag": "Talk",
+      "links": [
+        {
+          "text": "CARA",
+          "url": "https://cara-acaar.ca/",
+          "label": "Canadian Association of Research Administrators (CARA)"
+        }
+      ]
     },
     {
       "date": "2025-07-11",
