@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://images.unsplash.com https://news.usask.ca https://www.google-analytics.com https://*.google-analytics.com https://*.googletagmanager.com https://*.analytics.google.com https://*.g.doubleclick.net https://www.google.com https://www.google.ca data:; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://www.google.ca https://*.g.doubleclick.net; font-src 'self' data:; frame-src 'self' https://www.youtube-nocookie.com;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://images.unsplash.com https://news.usask.ca https://www.google-analytics.com https://*.google-analytics.com https://*.googletagmanager.com https://*.analytics.google.com https://*.g.doubleclick.net https://www.google.com https://www.google.ca https://*.clarity.ms https://c.bing.com data:; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://*.clarity.ms https://c.bing.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://www.google.ca https://*.g.doubleclick.net https://*.clarity.ms https://c.bing.com; font-src 'self' data:; frame-src 'self' https://www.youtube-nocookie.com;" />
 
   <!-- Theme before first paint (no flash): saved choice, else the OS preference.
        Allowed by script-src 'unsafe-inline' above. Do not add a script hash to that
@@ -64,7 +64,7 @@
   <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" as="image" type="image/webp" fetchpriority="high" imagesrcset="/images/palash_roy_headshot-200w.webp 200w, /images/palash_roy_headshot-240w.webp 240w, /images/palash_roy_headshot-480w.webp 480w, /images/palash_roy_headshot.webp 640w" imagesizes="(min-width: 768px) 200px, 96px" />
 
-  <!-- Google Analytics, loaded lazily (first interaction, or 3s after load) -->
+  <!-- Google Analytics and Microsoft Clarity, loaded lazily (first interaction, or 3s after load) -->
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
@@ -81,6 +81,12 @@
         s.async = true;
         s.src = 'https://www.googletagmanager.com/gtag/js?id=G-D2999Q8H3Z';
         document.head.appendChild(s);
+        // Microsoft Clarity (project zhrpt9zcl8, from Bing Webmaster Tools); the contact form is masked.
+        (function (c, l, a, r, i, t, y) {
+          c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments); };
+          t = l.createElement(r); t.async = 1; t.src = 'https://www.clarity.ms/tag/' + i + '?ref=bwt';
+          y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
+        })(window, document, 'clarity', 'script', 'zhrpt9zcl8');
       }
       ['scroll', 'mousemove', 'touchstart', 'keydown', 'click'].forEach(function (evt) {
         window.addEventListener(evt, loadGA, { once: true, passive: true });

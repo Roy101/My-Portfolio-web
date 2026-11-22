@@ -1846,11 +1846,13 @@ final class SeoGen
     public const LAND_DEFAULT = 'I live and work on Treaty 6 Territory and the Homeland of the Métis.';
     public const PRIVACY_DATE = '2026-11-22';
     public const PRIVACY_DEFAULT = [
-        'This page explains what this website collects when you visit, and why. It never sells your information. The only outside company that receives data is Google, through Google Analytics and YouTube videos, as explained below.',
+        'This page explains what this website collects when you visit, and why. It never sells your information. The only outside companies that receive data are Google (Google Analytics and YouTube videos) and Microsoft (Clarity), as explained below.',
         '## Visit counts',
         'The site counts visits by country, to see roughly where readers come from. The country comes from the time zone your browser reports, not from your IP address. This counter sets no cookies and keeps no IP addresses in its statistics. To count each network only once a day, it keeps a scrambled (hashed) short form of the network address for that day only, then deletes it. If your browser sends Do Not Track or Global Privacy Control, you are not counted.',
         '## Google Analytics',
         'The homepage and the blog also use Google Analytics, which shows which pages people read. Google Analytics sets cookies and sends Google your IP address and browser details. Google signals and advertising features are turned off. If your browser sends Do Not Track or Global Privacy Control, Google Analytics does not load at all. The other pages do not use it.',
+        '## Microsoft Clarity',
+        'The homepage and the blog also use Microsoft Clarity, which shows how visitors use the page, for example where they click and how far they scroll, and can replay a visit. What you type into the contact form is hidden from it. Clarity sets cookies and sends Microsoft your IP address and browser details. Like Google Analytics, it does not load if your browser sends Do Not Track or Global Privacy Control.',
         '## Contact form',
         'If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address.',
         '## Server logs',

@@ -1601,7 +1601,7 @@ function ContactForm({ successText }: { successText?: string }) {
   const a11y = (n: string) => (fieldErr[n] ? { "aria-invalid": true as const, "aria-describedby": `cf-${n}-err` } : {});
   const Err = ({ n }: { n: string }) => (fieldErr[n] ? <p id={`cf-${n}-err`} className="field-error">{fieldErr[n]}</p> : null);
   return (
-    <form onSubmit={submit} aria-label="Contact form" noValidate>
+    <form onSubmit={submit} aria-label="Contact form" noValidate data-clarity-mask="True">
       {/* honeypot: hidden from people, tempting to bots */}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

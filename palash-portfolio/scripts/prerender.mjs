@@ -90,7 +90,7 @@ async function snap(route, outFile, canonical, robots) {
   // Strip any analytics tags injected by the lazy-loader during prerender.
   await page.evaluate(() => {
     document.querySelectorAll('[aria-current="location"]').forEach((el) => el.removeAttribute("aria-current"));
-    document.querySelectorAll('script[src*="googletagmanager.com"], script[src*="google-analytics.com"]').forEach((s) => s.remove());
+    document.querySelectorAll('script[src*="googletagmanager.com"], script[src*="google-analytics.com"], script[src*="clarity.ms"], script[src*="c.bing.com"]').forEach((s) => s.remove());
     // Don't bake the headless browser's theme into the HTML; the inline script in
     // <head> sets data-theme per visitor (saved choice, else the OS preference).
     document.documentElement.removeAttribute("data-theme");
