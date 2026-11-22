@@ -476,7 +476,7 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 .post-item { display: flex; gap: 20px; padding: 20px 0; border-top: 1px solid var(--c-border); }
 .post-item:first-child { border-top: 0; }
 .post-thumb { width: 120px; height: 75px; object-fit: cover; flex: none; border-radius: 4px; border: 1px solid var(--c-border); }
-@media (max-width: 479px) { .post-thumb { display: none; } }
+@media (max-width: 479px) { .post-item { gap: 14px; } .post-thumb { width: 88px; height: 55px; margin-top: 4px; } }
 .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; color: var(--c-muted); }
 .post-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .post-title { font-size: 20px; font-weight: 600; line-height: 1.35; margin: 4px 0; }

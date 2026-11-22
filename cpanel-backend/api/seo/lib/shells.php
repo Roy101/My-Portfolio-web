@@ -251,7 +251,7 @@ function app_post_list(array $posts): string
     $o = '<ul class="row-list">';
     foreach ($posts as $p) {
         $cover = js_get($p, 'cover');
-        $o .= '<li class="post-item">' . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt=""' . app_cover_srcset($p, '120px') . ' loading="lazy" decoding="async" width="160" height="100" class="post-thumb">' : '')
+        $o .= '<li class="post-item">' . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt="' . dom_attr(app_cover_alt($p)) . '"' . app_cover_srcset($p, '120px') . ' loading="lazy" decoding="async" width="160" height="100" class="post-thumb">' : '')
             . '<div class="min-w-0">' . app_post_meta($p) . '<h2 class="post-title"><a href="' . dom_attr('/blog/' . app_eslug($p) . '/') . '">' . dom_text(app_no_emoji(js_get($p, 'title'))) . '</a></h2>'
             . (js_truthy(js_get($p, 'summary')) ? '<p class="muted small m-0" style="max-width: 68ch;">' . dom_text(app_no_emoji(js_get($p, 'summary'))) . '</p>' : '') . '</div></li>';
     }
@@ -272,6 +272,12 @@ function app_blog_index_body(array $posts, $head): string
     return $o . app_post_list($posts);
 }
 /** App.tsx coverSize(): ' width="…" height="…"' when coverWidth / coverHeight are whole numbers (1-20000). */
+// Alt text of a blog cover (same rule as coverAlt in App.tsx).
+function app_cover_alt($post): string
+{
+    $a = js_get($post, 'coverAlt');
+    return (is_string($a) && $a !== '') ? app_no_emoji($a) : 'Cover image for ' . app_no_emoji(js_get($post, 'title'));
+}
 function app_cover_size($post): string
 {
     $num = function ($v) {
@@ -319,7 +325,7 @@ function app_post_view($post): string
         . '<h1 class="page-title">' . dom_text(app_no_emoji(js_get($post, 'title'))) . '</h1>'
         . (js_truthy($sum) ? '<p class="muted mt-3 mb-0 text-[19px]">' . dom_text(app_no_emoji($sum)) . '</p>' : '')
         . '<div class="mt-4">' . app_post_meta($post, true) . '</div></header>'
-        . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt=""' . app_cover_srcset($post, '(min-width: 768px) 720px, calc(100vw - 32px)') . app_cover_size($post) . ' decoding="async" fetchpriority="high" class="post-cover">' : '')
+        . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt="' . dom_attr(app_cover_alt($post)) . '"' . app_cover_srcset($post, '(min-width: 768px) 720px, calc(100vw - 32px)') . app_cover_size($post) . ' decoding="async" fetchpriority="high" class="post-cover">' : '')
         . (count($toc) >= 4 ? '<details class="post-toc"><summary>In this post</summary><ol>' . implode('', array_map(fn($h) => '<li><a href="' . dom_attr('#' . $h['id']) . '">' . dom_text(app_md_plain_text($h['text'])) . '</a></li>', $toc)) . '</ol></details>' : '')
         . app_render_markdown(js_get($post, 'body') ?? '')
         . '<p class="mt-12 pt-6 border-t border-[var(--c-border)]"><a href="/blog/">All posts</a></p></article>';

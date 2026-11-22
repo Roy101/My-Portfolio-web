@@ -81,7 +81,7 @@ type Publication = {
 type LeadershipRole = { period: string; role: string; organization: string; place?: string; link?: string };
 type ServiceItem = { period: string; role: string; description?: string; venue?: string; venues?: string };
 type HighlightItem = { title: string; organization?: string; description?: string; link?: string; image?: string; year?: string; date?: string; kind?: string; paper_slug?: string; pinned?: any };
-type BlogPost = { title: string; slug: string; date?: string; summary?: string; cover?: string; coverWidth?: any; coverHeight?: any; tags?: string; body?: string; draft?: any };
+type BlogPost = { title: string; slug: string; date?: string; summary?: string; cover?: string; coverWidth?: any; coverHeight?: any; tags?: string; body?: string; draft?: any; coverAlt?: string };
 type Theme = "light" | "dark";
 
 const defaultPublications: Publication[] = (publicationsDataRaw as any).items as Publication[];
@@ -1945,7 +1945,7 @@ function PostList({ posts, headingLevel = 2 }: { posts: BlogPost[]; headingLevel
     <ul className="row-list">
       {posts.map((p) => (
         <li key={eslug(p)} className="post-item">
-          {p.cover && <img src={p.cover} alt="" {...coverSrcset(p, "120px")} loading="lazy" decoding="async" width={160} height={100} className="post-thumb" />}
+          {p.cover && <img src={p.cover} alt={coverAlt(p)} {...coverSrcset(p, "120px")} loading="lazy" decoding="async" width={160} height={100} className="post-thumb" />}
           <div className="min-w-0">
             <PostMeta post={p} />
             <H className="post-title"><a href={`/blog/${eslug(p)}/`}>{noEmoji(p.title)}</a></H>
@@ -1984,6 +1984,11 @@ function BlogIndex({ posts, head, seo }: { posts: BlogPost[]; head?: any; seo?: 
 }
 // Cover size (blog item coverWidth / coverHeight, filled in by the admin on upload): reserves the
 // image's space before it loads (no layout shift).
+// Alt text of a blog cover: the post's coverAlt when set, else "Cover image for <title>".
+// Same rule in api/seo/lib/shells.php (app_cover_alt).
+function coverAlt(post: any): string {
+  return typeof post.coverAlt === "string" && post.coverAlt ? noEmoji(post.coverAlt) : "Cover image for " + noEmoji(post.title);
+}
 function coverSize(post: any): { width?: number; height?: number } {
   const num = (v: any) => { const t = typeof v === "number" ? String(v) : typeof v === "string" ? v.trim() : ""; const n = /^[0-9]+(\.0+)?$/.test(t) ? parseInt(t, 10) : 0; return n > 0 && n <= 20000 ? n : 0; };
   const w = num(post?.coverWidth), h = num(post?.coverHeight);
@@ -2019,7 +2024,7 @@ function BlogPostView({ post }: { post: BlogPost }) {
         {post.summary && <p className="muted mt-3 mb-0 text-[19px]">{noEmoji(post.summary)}</p>}
         <div className="mt-4"><PostMeta post={post} readTime /></div>
       </header>
-      {post.cover && <img src={post.cover} alt="" {...coverSrcset(post, "(min-width: 768px) 720px, calc(100vw - 32px)")} {...coverSize(post)} decoding="async" fetchPriority="high" className="post-cover" />}
+      {post.cover && <img src={post.cover} alt={coverAlt(post)} {...coverSrcset(post, "(min-width: 768px) 720px, calc(100vw - 32px)")} {...coverSize(post)} decoding="async" fetchPriority="high" className="post-cover" />}
       {toc.length >= 4 && (
         <details className="post-toc">
           <summary>In this post</summary>

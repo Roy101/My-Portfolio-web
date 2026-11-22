@@ -27,7 +27,7 @@ function require_csrf(string $token): void
 {
     if (!hash_equals($_SESSION['csrf'] ?? '', $token)) {
         http_response_code(403);
-        echo json_encode(['error' => 'Bad CSRF token — reload the page.']);
+        echo json_encode(['error' => 'Bad CSRF token. Reload the page.']);
         exit;
     }
 }
@@ -603,7 +603,7 @@ $schemas = [
     'leadership'   => ['period'=>'text','date'=>'text','role'=>'text','organization'=>'text','place'=>'text','link'=>'text','description'=>'area','highlights'=>'lines','order'=>'text','id'=>'text','aboutOnly'=>'bool','pinned'=>'bool'],
     'service'      => ['period'=>'text','date'=>'text','role'=>'text','description'=>'area','details'=>'area','venue'=>'text','venues'=>'text','category'=>'select','under'=>'text','link'=>'text','order'=>'text','pinned'=>'bool'],
     'references'   => ['name'=>'text','title'=>'text','image'=>'image','text'=>'area'],
-    'blog'         => ['title'=>'text','slug'=>'text','date'=>'text','tags'=>'text','summary'=>'area','cover'=>'image','coverWidth'=>'text','coverHeight'=>'text','coverSrcset'=>'text','body'=>'area','draft'=>'bool'],
+    'blog'         => ['title'=>'text','slug'=>'text','date'=>'text','tags'=>'text','summary'=>'area','cover'=>'image','coverAlt'=>'text','coverWidth'=>'text','coverHeight'=>'text','coverSrcset'=>'text','body'=>'area','draft'=>'bool'],
     'faq'          => ['q'=>'text','a'=>'area'], // q = question, a = answer (same keys as src/content/faq.json)
 ];
 // Server upload limits (cPanel > MultiPHP INI Editor), shown next to the upload buttons.
@@ -612,77 +612,204 @@ $uploadLimits = ['upload_max_filesize' => (string)ini_get('upload_max_filesize')
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>Content Admin · palashroy.me</title>
 <style>
-:root{color-scheme:dark}
+:root{color-scheme:dark;--bg:#0d0f17;--panel:#151824;--panel2:#1a1e2c;--line:#272c40;--line2:#323852;--text:#eceef5;--muted:#a9adc2;--faint:#7a7f98;--accent:#7ec8e3;--accent2:#35c7ff;--ok:#8fe3a0;--warn:#e0b867;--bad:#ff8a8a}
 *{box-sizing:border-box}
-body{font-family:system-ui,sans-serif;background:#0c0d16;color:#e8e8ef;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);margin:0;font-size:15px;line-height:1.5}
+a{color:var(--accent)}
 .shell{display:flex;min-height:100vh}
 /* Sidebar */
-.sidebar{width:250px;flex-shrink:0;background:#12131c;border-right:1px solid #23263a;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
-.brand{padding:18px 20px;font-weight:700;font-size:16px;color:#7ec8e3;border-bottom:1px solid #23263a;display:flex;align-items:center;gap:8px}
-.brand small{display:block;color:#6b6f85;font-weight:400;font-size:11px;margin-top:2px}
-.side-scroll{flex:1;overflow-y:auto;padding:10px 0}
-.grp{padding:14px 20px 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#5b6079}
-.navlink{display:flex;align-items:center;gap:10px;padding:9px 20px;color:#c7cad8;text-decoration:none;font-size:14px;cursor:pointer;border-left:3px solid transparent}
-.navlink:hover{background:#181a26}
-.navlink.active{background:#181a26;border-left-color:#35c7ff;color:#fff;font-weight:600}
-.navlink .ic{width:20px;text-align:center}
-.side-foot{border-top:1px solid #23263a;padding:12px 20px}
-.side-foot .who{font-size:12px;color:#6b6f85;margin-bottom:8px}
-.logout{display:block;text-align:center;padding:9px;background:#181a22;border:1px solid #2d324b;border-radius:8px;color:#e8e8ef;text-decoration:none;font-size:13px}
-.logout:hover{border-color:#ff6b6b;color:#ff6b6b}
+.sidebar{width:272px;flex-shrink:0;background:#11131d;border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.brand{padding:16px 18px;font-weight:700;font-size:16px;color:var(--accent);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.brand small{display:block;color:var(--faint);font-weight:400;font-size:12px;margin-top:2px}
+.brand .closeside{display:none;background:transparent;border:1px solid var(--line2);padding:4px 10px}
+.side-scroll{flex:1;overflow-y:auto;padding:10px 0 24px}
+.navfind{padding:4px 14px 8px}
+.navfind input{font-size:14px;padding:8px 10px}
+#navfind-res:empty{display:none}
+#navfind-res{margin:0 14px 8px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.grp{padding:12px 18px 4px;font-size:12px;letter-spacing:.04em;color:#8a8fa8;font-weight:600}
+.navlink{display:block;padding:6px 16px 6px 15px;color:#cdd0de;text-decoration:none;font-size:14px;cursor:pointer;border-left:3px solid transparent;line-height:1.35}
+.navlink:hover{background:#191c29;color:#fff}
+.navlink:focus-visible{outline:2px solid var(--accent2);outline-offset:-2px}
+.navlink.active{background:#1c2133;border-left-color:var(--accent2);color:#fff;font-weight:600}
+.navlink.open-parent{color:#fff}
+.navlink.sub{padding-left:34px;font-size:13px;color:#b5b9cb}
+.navlink.sub.active{color:#fff}
+.navlink.sub.collapsed{display:none}
+.navfold{margin-top:6px}
+.navfold>summary{cursor:pointer;list-style:none}
+.navfold>summary::-webkit-details-marker{display:none}
+.navfold>summary::before{content:'▸ ';color:var(--faint)}
+.navfold[open]>summary::before{content:'▾ '}
 /* Main */
 main{flex:1;min-width:0}
-.topbar{position:sticky;top:0;z-index:5;background:#0c0d16;border-bottom:1px solid #23263a;padding:16px 28px;display:flex;align-items:center;gap:12px}
-.topbar h1{font-size:19px;margin:0}
-.topbar .hint{color:#6b6f85;font-size:13px;margin-left:auto}
-.wrap{max-width:860px;margin:0 auto;padding:22px 28px 90px}
-.menu-btn{display:none;background:#181a22;border:1px solid #2d324b;color:#fff;padding:7px 10px;border-radius:8px;cursor:pointer}
+.topbar{position:sticky;top:0;z-index:5;background:rgba(13,15,23,.96);border-bottom:1px solid var(--line);padding:12px 28px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.topbar h1{font-size:18px;margin:0;font-weight:650}
+.topbar .hint{color:var(--faint);font-size:13px}
+.topbar .tright{margin-left:auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px}
+.topbar .who{color:var(--faint)}
+.topbar .viewsite,.topbar .logout{display:inline-block;padding:6px 12px;border:1px solid var(--line2);border-radius:8px;color:var(--text);text-decoration:none;background:var(--panel)}
+.topbar .viewsite:hover{border-color:var(--accent2)}
+.topbar .logout:hover{border-color:#ff6b6b;color:#ff6b6b}
+.wrap{max-width:880px;margin:0 auto;padding:26px 28px 110px}
+.menu-btn{display:none;background:var(--panel);border:1px solid var(--line2);color:#fff;padding:7px 12px;border-radius:8px;cursor:pointer;font-size:15px}
+.scrim{display:none}
+/* Page header */
+#app>h2{font-size:24px;margin:0 0 6px;font-weight:700;letter-spacing:-.01em}
+.pagehead{margin:0 0 18px}
+.pagehead .what{font-size:15.5px;color:#d6d9e6;margin:0 0 4px}
+.pagehead .where{font-size:14px;color:var(--muted);margin:0 0 6px}
+.pagehead .viewlink{font-size:14px;text-decoration:none}
+.pagehead .viewlink:hover{text-decoration:underline}
+details.howto{margin:0 0 18px;background:transparent;border:1px solid var(--line);border-radius:10px;padding:8px 14px;color:var(--muted);font-size:14px}
+details.howto>summary{cursor:pointer;color:var(--accent);font-weight:600}
+details.howto[open]>summary{margin-bottom:6px}
+.headbox{background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:10px 16px;margin:0 0 18px}
+.headbox>summary{cursor:pointer;color:#d6d9e6;font-size:14.5px}
+.headbox>summary .chg{color:var(--accent);margin-left:6px}
+.headbox[open]>summary{margin-bottom:6px}
+.setcard{background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:14px 16px;margin:0 0 16px}
+.setcard h3{margin:0 0 6px;font-size:15px;color:var(--accent)}
+.ticks label{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--text);margin:6px 0}
+.ticks input{width:auto}
+.otherline{margin-top:22px;color:var(--faint);font-size:13.5px}
 /* Cards + fields */
-.item{background:#181a22;border:1px solid #2d324b;border-radius:10px;padding:16px;margin-bottom:14px}
-h2{font-size:16px;margin:0 0 4px}
-.lead{color:#a2a5b9;font-size:13px;margin:0 0 16px}
-label{display:block;font-size:12px;color:#a2a5b9;margin:10px 0 4px;text-transform:capitalize}
-input,textarea,select{width:100%;padding:8px;background:#0c0d16;border:1px solid #2d324b;border-radius:6px;color:#fff;font-family:inherit;font-size:14px}
-[data-doc] label,[data-sw] label,[data-sk] label,[data-mm] label,[data-r] label,[data-vis] label{text-transform:none}
-textarea{min-height:70px;resize:vertical}
+.item{background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:16px 18px;margin-bottom:14px}
+h2{font-size:17px;margin:0 0 6px}
+h3{font-size:15px}
+.lead{color:var(--muted);font-size:14px;margin:0 0 16px}
+label{display:block;font-size:13.5px;color:#c3c6d6;margin:12px 0 5px}
+label .hint,.hint{display:block;color:var(--faint);font-size:12.5px;font-weight:400;margin-top:2px}
+input,textarea,select{width:100%;padding:9px 10px;background:#0b0d14;border:1px solid var(--line2);border-radius:7px;color:#fff;font-family:inherit;font-size:14.5px}
+input:focus,textarea:focus,select:focus{outline:2px solid #2b7fa3;outline-offset:0;border-color:#2b7fa3}
+textarea{min-height:74px;resize:vertical;line-height:1.45}
 .row{display:flex;gap:6px;margin-bottom:8px}
 .item-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:8px}
-.item-head b{font-size:13px;color:#7ec8e3}
-.acts{display:flex;gap:6px;flex-shrink:0}
-.mv{background:#2d324b;padding:4px 10px;font-size:15px;line-height:1}
-button{background:#2d324b;border:0;color:#fff;padding:8px 14px;border-radius:8px;cursor:pointer;font-size:13px}
-button.primary{background:linear-gradient(90deg,#35c7ff,#ff4081);font-weight:600}
-button.del{background:#3a1420;color:#ff6b6b}
-button.up{background:#1c2b3a;color:#7ec8e3;white-space:nowrap}
-.bar{display:flex;gap:10px;margin:18px 0 6px;position:sticky;bottom:0;background:#0c0d16;padding:12px 0}
-.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#181a22;border:1px solid #2d324b;padding:10px 18px;border-radius:8px;opacity:0;transition:.3s;z-index:50;pointer-events:none}
+.item-head b{font-size:14px;color:var(--accent);font-weight:600;min-width:0;overflow-wrap:anywhere}
+.item.coll>.item-head{cursor:pointer}
+.item.coll>.item-head b::before{content:'▾ ';color:var(--faint)}
+.item.coll.closed>.item-head b::before{content:'▸ '}
+.item.closed>:not(.item-head){display:none!important}
+.item.closed{padding-top:12px;padding-bottom:12px}
+.item.closed>.item-head{margin-bottom:0}
+.acts{display:flex;gap:6px;flex-shrink:0;align-items:center}
+.mv{background:#2a2f45;padding:4px 10px;font-size:15px;line-height:1}
+button{background:#2a2f45;border:0;color:#fff;padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px;font-family:inherit}
+button:hover{background:#343a55}
+button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+button.primary{background:linear-gradient(90deg,#35c7ff,#ff4081);font-weight:650;padding:10px 18px}
+button.primary.dirty::after{content:' \2022'}
+button.del{background:#3a1420;color:#ff8a8a}
+button.up{background:#1c2b3a;color:var(--accent);white-space:nowrap}
+.bar{display:flex;gap:10px;margin:20px 0 6px;position:sticky;bottom:0;background:var(--bg);padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap;z-index:3}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line2);padding:10px 18px;border-radius:8px;opacity:0;transition:.3s;z-index:50;pointer-events:none;max-width:92vw}
 .toast.show{opacity:1}
-img.thumb{max-height:70px;border-radius:6px;margin-top:8px;display:block;border:1px solid #2d324b}
-.uprow{display:flex;gap:6px}
-.uprow input[data-k]{flex:1}
-small{color:#6b6f85;display:block;margin-top:6px}
-code{background:#0c0d16;border:1px solid #2d324b;border-radius:4px;padding:1px 5px;font-size:12px;color:#8fd0ec}
+img.thumb{max-height:70px;border-radius:6px;margin-top:8px;display:block;border:1px solid var(--line2)}
+.uprow{display:flex;gap:6px;flex-wrap:wrap}
+.uprow input[data-k],.uprow input[data-df]{flex:1;min-width:180px}
+small{color:var(--faint);display:block;margin-top:6px;font-size:12.5px}
+code{background:#0b0d14;border:1px solid var(--line2);border-radius:4px;padding:1px 5px;font-size:12.5px;color:#8fd0ec}
 .imgfield{margin-top:2px}
+details.more,details.notused,details.tip{margin:14px 0 4px;border:1px dashed var(--line2);border-radius:8px;padding:6px 12px}
+details.more>summary,details.notused>summary,details.tip>summary{cursor:pointer;color:var(--muted);font-size:13.5px}
+details.notused>summary{color:var(--faint)}
+details.tip{margin:0 0 16px;font-size:13.5px;color:var(--muted)}
+.fgroup{margin-top:14px}
+.fgroup>h4{margin:14px 0 0;font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;font-weight:600}
+.fgroup:first-child>h4{margin-top:4px}
+.chip{display:inline-block;font-size:12px;border:1px solid var(--line2);border-radius:999px;padding:1px 9px;color:var(--muted);margin-left:6px;font-weight:500;vertical-align:1px}
+.chip.on{border-color:#2b7fa3;color:var(--accent)}
+.chip.warn{border-color:#6b5a2b;color:var(--warn)}
+.chip.bad{border-color:#7a2b36;color:var(--bad)}
+.offview{display:none!important}
+.filtered{display:none!important}
+.flash{animation:flash 1.2s ease-out}
+@keyframes flash{0%{box-shadow:0 0 0 3px rgba(53,199,255,.8)}100%{box-shadow:0 0 0 0 rgba(53,199,255,0)}}
+.listbar{display:flex;gap:8px;align-items:center;margin:0 0 12px;flex-wrap:wrap}
+.listbar input{flex:1;min-width:180px}
+.movenote{color:var(--warn);font-size:12.5px;margin-top:4px}
+.ro{color:var(--muted);font-size:14px;margin:12px 0}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent);cursor:pointer;font-size:inherit;text-decoration:underline}
+.linkbtn:hover{background:none;color:#fff}
+.hgroup{margin:26px 0 10px;font-size:13px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em}
+/* Start page */
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 22px}
+.chips .st{background:var(--panel);border:1px solid var(--line2);border-radius:999px;padding:5px 14px;font-size:13.5px;color:#d6d9e6}
+.chips .st.on{border-color:#2d5a3a;color:var(--ok)}
+.chips .st.bad{border-color:#7a2b36;color:var(--bad)}
+.sec-title{font-size:16px;margin:28px 0 10px;color:#d6d9e6}
+.tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+button.task{display:block;text-align:left;background:var(--panel);border:1px solid var(--line2);border-radius:10px;padding:14px 16px;font-size:15px;font-weight:600;color:#fff}
+button.task:hover{border-color:var(--accent2);background:var(--panel2)}
+button.task span{display:block;font-weight:400;font-size:13px;color:var(--muted);margin-top:3px}
+.bigfind{font-size:16px;padding:12px 14px}
+.findres{margin-top:8px;background:var(--panel);border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+.findres:empty{display:none}
+.findres button{display:block;width:100%;text-align:left;background:transparent;border-radius:0;border-bottom:1px solid var(--line);padding:9px 14px;font-size:14px}
+.findres button:last-child{border-bottom:0}
+.findres button:hover{background:#1f2436}
+.findres button small{display:inline;margin:0 0 0 6px}
+.findres .none{padding:9px 14px;color:var(--faint);font-size:13.5px}
+.outline{display:flex;flex-direction:column;gap:6px}
+.outline button{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:10px 14px;font-size:14.5px}
+.outline button:hover{border-color:var(--accent2)}
+.outline button small{margin:0;font-size:13px;color:var(--muted);text-align:right}
+.plist{list-style:none;margin:0;padding:0}
+.plist li{background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:9px 14px;margin-bottom:6px;font-size:14px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.overview li .acts a,.plist li a{font-size:13.5px}
+.note-old{background:#141a2a;border:1px solid #2b4a63;border-radius:10px;padding:12px 16px;margin:0 0 20px;font-size:14px;color:#cfe3ee;display:flex;gap:12px;align-items:flex-start}
+.note-old button{flex-shrink:0;padding:4px 10px}
+.plist li.rowlink{cursor:pointer}
+.plist li.rowlink:hover{border-color:var(--accent2)}
+.venues .vrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.venues .vrow input{flex:1;min-width:140px}
+.venues .vrow input[data-vn="name"]{flex:1 1 160px}
+.venues .vrow input[data-vn="url"]{flex:2 1 220px}
+.venues>button{margin-top:6px}
+.badlink{color:var(--bad);font-size:12.5px;margin-top:4px}
+input.isbad{border-color:var(--bad)!important}
+.tips{color:var(--warn);font-size:13px;margin:8px 0 0;padding:0 0 0 18px}
+.blogimg .capbox{margin-top:8px}
+textarea[data-k="body"]{min-height:320px}
+.layoutnote{display:block;font-weight:400;font-size:12.5px;color:var(--muted);margin-top:3px}
+@media(max-width:900px){
+  .wrap{padding:20px 16px 110px}
+  .topbar{padding:10px 16px}
+  .topbar .hint{display:none}
+}
 @media(max-width:760px){
-  .sidebar{position:fixed;left:-260px;z-index:40;transition:left .2s;box-shadow:0 0 40px rgba(0,0,0,.5)}
+  body{font-size:15.5px}
+  .sidebar{position:fixed;left:-290px;width:280px;z-index:40;transition:left .2s;box-shadow:0 0 40px rgba(0,0,0,.6)}
   .sidebar.open{left:0}
+  .sidebar.open~.scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:30}
+  .brand .closeside{display:inline-block}
   .menu-btn{display:inline-block}
+  .navlink{padding-top:9px;padding-bottom:9px;font-size:15px}
+  .navlink.sub{font-size:14px}
+  .topbar .who{display:none}
+  #app>h2{font-size:21px}
+  .row{flex-wrap:wrap}
+  .item-head{flex-wrap:wrap}
+  .wrap{padding-bottom:130px}
 }
 </style></head><body>
 <div class="shell">
-  <aside class="sidebar" id="sidebar">
-    <div class="brand">Content Admin<small>palashroy.me</small></div>
-    <div class="side-scroll"><nav id="nav"></nav></div>
-    <div class="side-foot">
-      <div class="who">Signed in as <b><?= htmlspecialchars($_SESSION['admin']) ?></b></div>
-      <a class="logout" href="index.php?action=logout">Log out</a>
+  <aside class="sidebar" id="sidebar" aria-label="Admin pages">
+    <div class="brand"><div>Content Admin<small>palashroy.me</small></div><button type="button" class="closeside" aria-label="Close menu" onclick="document.getElementById('sidebar').classList.remove('open')">✕</button></div>
+    <div class="side-scroll">
+      <div class="navfind"><input id="navfind" type="search" placeholder="Find a page or an item" autocomplete="off" aria-label="Find a page or an item" oninput="runFind(this.value,'navfind-res')"></div>
+      <div id="navfind-res" role="list"></div>
+      <nav id="nav"></nav>
     </div>
   </aside>
+  <div class="scrim" onclick="document.getElementById('sidebar').classList.remove('open')"></div>
   <main>
     <div class="topbar">
-      <button class="menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
-      <h1 id="pageTitle">Home</h1>
-      <span class="hint">Changes go live as soon as you save</span>
+      <button class="menu-btn" aria-label="Open menu" onclick="document.getElementById('sidebar').classList.toggle('open')">☰ Menu</button>
+      <h1 id="pageTitle">Start here</h1>
+      <span class="hint">Saved changes show on your site right away</span>
+      <span class="tright"><span class="who">Signed in as <b><?= htmlspecialchars($_SESSION['admin']) ?></b></span> <a class="viewsite" href="/" target="_blank" rel="noopener">View my site ↗</a> <a class="logout" href="index.php?action=logout">Log out</a></span>
     </div>
     <div class="wrap" id="app"></div>
   </main>
@@ -692,53 +819,129 @@ code{background:#0c0d16;border:1px solid #2d324b;border-radius:4px;padding:1px 5
 const CSRF = <?= json_encode(csrf()) ?>;
 const SCHEMAS = <?= json_encode($schemas) ?>;
 const DATA = <?= json_encode($content, JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;
-const LABELS = {publications:'Publications',highlights:'Awards & Honors',news:'News & Milestones',media:'In the News',gallery:'Photos',leadership:'Leadership',service:'Academic Service',references:'References',blog:'Blog Posts',faq:'FAQ'};
+const LABELS = {publications:'Publications',highlights:'Awards & Honors',news:'News',media:'Press articles',gallery:'Photos',leadership:'Leadership roles',service:'Service items',references:'References',blog:'Blog posts',faq:'FAQ'};
 const MIGRATIONS = <?= $migrationsJson ?>;
 const MAINT = <?= json_encode($maintState) ?>;
 const UPLOAD_LIMITS = <?= json_encode($uploadLimits) ?>; // PHP limits on this server // live state of the maintenance switch on the server
 
-// Sidebar navigation groups
+// ==== NAV & PAGES ====
+// Sidebar: the homepage from top to bottom, then the other pages, settings and the full (Advanced) editors.
+// Ids with a ':' are views of one editor (the part before ':'); they show only some of its parts.
 const NAV = [
-  {group:'Content', items:[
-    {id:'identity',label:'Identity (name, ORCID, email)'},
-    {id:'hero',label:'Home / Hero'},
-    {id:'about',label:'Biography'},
-    {id:'headings',label:'Sections & Headings'},
-    {id:'publications',label:'Publications'},
-    {id:'research',label:'Research Statement & Themes'},
-    {id:'documents',label:'Documents (CV, statements)'},
-    {id:'software',label:'Tools & Benchmarks'},
-    {id:'skills',label:'Skills & Methods'},
-    {id:'highlights',label:'Awards & Honors'},
-    {id:'news',label:'News & Milestones'},
-    {id:'media',label:'In the News'},
-    {id:'gallery',label:'Photos'},
-    {id:'leadership',label:'Leadership'},
-    {id:'service',label:'Academic Service'},
-    {id:'references',label:'References'},
-    {id:'consultation',label:'Collaboration'},
-    {id:'blog',label:'Blog Posts'},
-    {id:'faq',label:'FAQ'},
+  {group:'', items:[{id:'start', label:'Start here'}]},
+  {group:'Your homepage, top to bottom', items:[
+    {id:'hero', label:'Top of the page'},
+      {id:'identity:basic', label:'Name, email and ORCID', parent:'hero'},
+      {id:'settings:latest', label:'Latest list', parent:'hero'},
+    {id:'documents', label:'CV and documents'},
+    {id:'research', label:'Research'},
+    {id:'publications', label:'Publications'},
+      {id:'metrics', label:'Citation numbers', parent:'publications'},
+      {id:'settings:tags', label:'Topic tags', parent:'publications'},
+    {id:'software', label:'Tools & Benchmarks'},
+    {id:'exp', label:'Experience'},
+      {id:'about:edu', label:'Education', parent:'exp'},
+      {id:'about:teaching', label:'Teaching & Mentoring', parent:'exp'},
+      {id:'service:supervision', label:'Students you supervise', parent:'exp'},
+      {id:'about:jobs', label:'Research & Professional Positions', parent:'exp'},
+      {id:'leadership', label:'Leadership roles', parent:'exp'},
+      {id:'service:committees', label:'Committee seats and organizing', parent:'exp'},
+      {id:'service:reviewing', label:'Reviewing', parent:'exp'},
+      {id:'service:talk', label:'Invited Talks', parent:'exp'},
+      {id:'skills', label:'Skills & Methods', parent:'exp'},
+    {id:'highlights', label:'Awards & Honors'},
+    {id:'news', label:'News'},
+      {id:'media', label:'Press articles', parent:'news'},
+    {id:'blog', label:'Blog posts'},
+    {id:'consultation', label:'Contact'},
+      {id:'socials', label:'Profile links', parent:'consultation'},
+    {id:'footer', label:'Footer'},
   ]},
-  {group:'Site', items:[
-    {id:'layout',label:'Page Layout'},
-    {id:'custom',label:'Custom Sections'},
-    {id:'socials',label:'Social Links'},
-    {id:'footer',label:'Footer'},
-    {id:'settings',label:'Site Settings'},
-    {id:'seo',label:'Public pages & SEO'},
-    {id:'metrics',label:'Research Metrics'},
-    {id:'visitors',label:'Visitors'},
-    {id:'maintenance',label:'Maintenance Mode & Backup'},
+  {group:'Other pages', items:[
+    {id:'about:page', label:'About page'},
+    {id:'faq', label:'FAQ page'},
+    {id:'gallery', label:'Photos page'},
   ]},
-  {group:'Account', items:[
-    {id:'password',label:'Change Password'},
+  {group:'Site settings', items:[
+    {id:'layout', label:'Show or hide sections'},
+    {id:'settings:seo', label:'Search and sharing'},
+    {id:'visitors', label:'Visitors'},
+    {id:'maintenance', label:'Maintenance and backups'},
+    {id:'password', label:'Password'},
+  ]},
+  {group:'Advanced (rarely needed)', fold:true, items:[
+    {id:'identity', label:'Name and IDs for search engines'},
+    {id:'headings', label:'All headings in one list'},
+    {id:'settings', label:'All site settings'},
+    {id:'about', label:'Full biography editor'},
+    {id:'service', label:'All service items'},
+    {id:'custom', label:'Extra homepage sections'},
+    {id:'seo', label:'Public pages check'},
+    {id:'references', label:'Old references list'},
   ]},
 ];
 const TITLES = {};
 NAV.forEach(g=>g.items.forEach(i=>TITLES[i.id]=i.label));
+const NAV_ITEMS = NAV.flatMap(g=>g.items.map(i=>Object.assign({group:g.group, fold:!!g.fold}, i)));
+// Header text, views and save labels of every page (see the admin redesign spec).
+const PAGES = {
+  start:{title:'Start here', editor:null, what:'Pick what you want to change. Saved changes show on your site right away.', at:'/'},
+  hero:{title:'Top of the page', what:'Your title line, intro, highlights line, photo and the icons under your name.', where:'Homepage, the top block. The title line also shows on the About page.', at:'/#top', saveText:'Save top of the page', toast:'Top of the page', sets:['st_herolinks']},
+  'identity:basic':{title:'Name, email and ORCID', editor:'identity', what:'Your name, the "published as" line, your email and your ORCID.', where:'Every page: the header, the top of the homepage, Contact, the footer, the About page and paper pages.', at:'/#top', parts:['name','alt','pub','email','orcid'], saveText:'Save name and email', toast:'Name and email', other:['identity','More fields for search engines: open Name and IDs for search engines']},
+  'settings:latest':{title:'Latest list', editor:'settings', what:'The short dated list next to your photo, and how many items it shows.', where:'Homepage, next to your photo.', at:'/#latest-h', parts:['latest'], saveText:'Save Latest list', toast:'Latest list', heads:[['latest','title','Title of the list'],['latest','allLabel','Link after the list (goes to News)'],['latest','allAwardsLabel','Link after the list when there is no news (goes to Awards)']], headOpen:true},
+  documents:{title:'CV and documents', what:'Your CV and statements as PDF files.', where:'Buttons under your intro, the CV button in the top menu, Contact and the footer.', at:'/#hero-actions', toast:'Documents', heads:[['documents','title','Heading above your documents in Contact']]},
+  research:{title:'Research', what:'Your research statement, theme cards and the "Also" line.', where:'Homepage Research, the About page and the Publications page.', at:'/#research', toast:'Research', heads:[['about','title','Section heading'],['about','nav','Name in the top menu'],['about','themesTitle','Heading above the theme cards'],['about','alsoLabel','Label before the other papers']]},
+  publications:{title:'Publications', what:'Your published and accepted papers.', where:'Homepage Publications, the Publications page and one page for each paper.', at:'/#publications', addText:'+ Add paper', heads:[['portfolio','title','Section heading'],['portfolio','nav','Name in the top menu'],['portfolio','selectedTitle','Heading above the featured papers'],['portfolio','otherTitle','Heading above the other papers'],['portfolio','allTitle','Heading when no paper is featured'],['portfolio','allLinkText','Text of the link to all publications'],['portfolio','pageIntro','Intro paragraph of the Publications page']]},
+  metrics:{title:'Citation numbers', what:'The small line with your citations and h-index, under the Publications heading.', where:'Homepage Publications, under the heading.', at:'/#publications', toast:'Citation numbers'},
+  'settings:tags':{title:'Topic tags', editor:'settings', what:'The topic tags you can tick on each paper.', where:'The keyword chips on papers and the filter on the Publications page.', at:'/publications/', parts:['tags','mltags','topicorder'], saveText:'Save topic tags', toast:'Topic tags'},
+  software:{title:'Tools & Benchmarks', what:'Tools and datasets that come with one of your papers.', where:'Homepage Tools & Benchmarks, and the paper pages.', at:'/#tools', toast:'Tools & Benchmarks', heads:[['software','title','Section heading'],['software','nav','Name in the top menu']]},
+  exp:{title:'Experience', editor:null, what:'The heading of the Experience section, and the list of its parts.', where:'Homepage Experience.', at:'/#experience', toast:'Experience', heads:[['experience','title','Section heading'],['experience','nav','Name in the top menu']], headOpen:true},
+  'about:edu':{title:'Education', editor:'about', what:'Your degrees, thesis and supervisor.', where:'Homepage Experience, Education part, and the About page.', at:'/#experience', parts:['edu'], saveText:'Save education', toast:'Education', heads:[['experience','educationTitle','Heading of this part']]},
+  'about:teaching':{title:'Teaching & Mentoring', editor:'about', what:'Teaching jobs, such as teaching assistant or lab instructor.', where:'Homepage Experience, Teaching & Mentoring part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['teaching']}, preset:{category:'teaching'}, saveText:'Save teaching roles', toast:'Teaching & Mentoring', addText:'+ Add teaching role', heads:[['experience','teachingTitle','Heading of this part']]},
+  'service:supervision':{title:'Students you supervise', editor:'service', what:'Students and mentees you supervise.', where:'Homepage Experience, Teaching & Mentoring part (after your teaching roles), and the About page.', at:'/#experience', items:{keep:['supervision']}, preset:{category:'supervision'}, saveText:'Save students', toast:'Students', addText:'+ Add student', heads:[['experience','teachingTitle','Heading of this part']]},
+  'about:jobs':{title:'Research & Professional Positions', editor:'about', what:'Your research and work positions, with smaller roles as bullet points.', where:'Homepage Experience, Research & Professional Positions part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['research']}, preset:{category:'research'}, saveText:'Save positions', toast:'Positions', addText:'+ Add position', heads:[['experience','positionsTitle','Heading of this part']]},
+  leadership:{title:'Leadership roles', what:'Leadership roles such as GSA President.', where:'Homepage Experience, Leadership & Service part, and the About page.', at:'/#leadership', saveText:'Save leadership roles', addText:'+ Add leadership role', heads:[['leadership','title','Heading of this part (empty shows Leadership & Service)']]},
+  'service:committees':{title:'Committee seats and organizing', editor:'service', what:'Committees you sit on and events you help run. A seat can show under one of your leadership roles.', where:'Homepage Experience, Leadership & Service part, and the About page.', at:'/#leadership', items:{keep:['governance','organizing'], unknown:true}, preset:{category:'governance'}, saveText:'Save committee seats', toast:'Committee seats', addText:'+ Add committee seat', heads:[['leadership','title','Heading of this part (empty shows Leadership & Service)']]},
+  'service:reviewing':{title:'Reviewing', editor:'service', what:'The journals and conferences you review for.', where:'Homepage Experience, one "Reviewer" line, and the About page.', at:'/#service', items:{keep:['reviewing']}, preset:{category:'reviewing'}, saveText:'Save reviewing', toast:'Reviewing', addText:'+ Add a separate reviewing line', newName:'reviewing line', heads:[['service','title','Heading of this part (empty shows Reviewing)']]},
+  'service:talk':{title:'Invited Talks', editor:'service', what:'Talks you were invited to give.', where:'Homepage Experience, Invited Talks part, and the About page.', at:'/#experience', items:{keep:['talk']}, preset:{category:'talk'}, saveText:'Save talks', toast:'Invited Talks', addText:'+ Add talk', heads:[['experience','talksTitle','Heading of this part']]},
+  skills:{title:'Skills & Methods', what:'Up to 3 groups of skills, one line each.', where:'Homepage Experience, the last part.', at:'/#skills', toast:'Skills & Methods', heads:[['skills','title','Heading of this part']]},
+  highlights:{title:'Awards & Honors', what:'Awards, scholarships and nominations, one line each.', where:'Homepage Awards & Honors. Nominations show only on the About page.', at:'/#awards', addText:'+ Add award', heads:[['highlights','title','Section heading'],['highlights','nav','Name in the top menu'],['highlights','scholarshipsTitle','Heading above scholarships']]},
+  news:{title:'News', what:'Short dated updates, such as a paper accepted or a talk given.', where:'Homepage News: the newest 5, then "Older news".', at:'/#news', addText:'+ Add news item', sets:['st_newsawards'], heads:[['news','title','Section heading'],['news','nav','Name in the top menu'],['news','olderTitle','Label of the older news list']]},
+  media:{title:'Press articles', what:'Articles about you. One with the same link as an award becomes that award\'s "Press" link.', where:'Homepage News and Awards & Honors.', at:'/#news', addText:'+ Add article'},
+  blog:{title:'Blog posts', what:'Your blog posts. A post stays hidden while "Draft" is ticked.', where:'The Blog page, each post page, and "From the blog" on the homepage.', at:'/blog/', addText:'+ Write a new post', sets:['st_bloginnav'], heads:[['blog','teaserTitle','Heading on the homepage'],['blog','allPostsText','Link under the posts on the homepage'],['blog','nav','Name in the top menu'],['blog','title','Heading of the Blog page'],['blog','subtitle','Intro line of the Blog page'],['blog','emptyTitle','Blog page heading while there are no posts'],['blog','emptyText','Blog page text while there are no posts']]},
+  consultation:{title:'Contact', what:'The sentence under your email, and the headings of the Contact section.', where:'Homepage Contact.', at:'/#contact', saveText:'Save Contact', toast:'Contact', heads:[['contact','title','Section heading'],['contact','nav','Name in the top menu'],['contact','subtitle','Line under the heading (used only when the sentence below is empty)'],['contact','formTitle','Heading above the message form'],['contact','successText','Message after someone sends the form']]},
+  socials:{title:'Profile links', what:'Your Google Scholar, LinkedIn, GitHub and other profile links.', where:'Homepage Contact, the footer icons, and the icons under your name.', at:'/#contact', toast:'Profile links', heads:[['contact','profilesTitle','Heading above your profile links in Contact']]},
+  footer:{title:'Footer', what:'The copyright line, the CV link text and the footer icons switch.', where:'The bottom of every page.', at:'/#footer-onpage', toast:'Footer'},
+  'about:page':{title:'About page', editor:'about', what:'Your biography paragraphs, and other people\'s pages about you.', where:'The About page only.', at:'/about/', parts:['paras','news'], note:'The About page also shows your education, roles, service, talks, research themes and nominations. You edit those in Experience, Research and Awards &amp; Honors.', saveText:'Save About page', toast:'About page', heads:[['aboutPage','nav','Name of the About page in menus and links'],['aboutPage','title','Name in the page path (breadcrumb)'],['references','title','References heading'],['references','subtitle','References text'],['references','note','Extra note under References']]},
+  faq:{title:'FAQ page', what:'Questions and answers about your research.', where:'The FAQ page.', at:'/faq/', addText:'+ Add question', heads:[['faq','title','Page heading'],['faq','nav','Name in the footer and links'],['faq','subtitle','Intro line']]},
+  gallery:{title:'Photos page', what:'Photos with a caption.', where:'The Photos page only.', at:'/photos/', saveText:'Save Photos', addText:'+ Add photo', heads:[['photos','title','Page heading'],['photos','nav','Name in the footer and links'],['photos','subtitle','Intro line']]},
+  layout:{title:'Show or hide sections', what:'Which homepage sections show, and in what order.', where:'Homepage and the top menu.', at:'/', saveText:'Save', toast:'Layout'},
+  'settings:seo':{title:'Search and sharing', editor:'settings', what:'The title and description Google shows, and the text of link previews on social media.', where:'Search results and shared links. Not visible on your pages.', at:'/', parts:['seo'], saveText:'Save search and sharing', toast:'Search and sharing'},
+  visitors:{title:'Visitors', what:'How many people visit, by country, and the optional visitor line in the footer.', where:'This admin. The footer line only if you turn it on.', own:true},
+  maintenance:{title:'Maintenance and backups', what:'Take the site offline for a short while, download a backup, apply an update or restore.', where:'Visitors see a short "back soon" page while it is on.', own:true},
+  password:{title:'Password', what:'Change the password you use to sign in here.', where:'This admin only.', own:true},
+  identity:{title:'Name and IDs for search engines', what:'Every name and profile detail, including the ones only search engines and AI tools read.', where:'Every page, and the hidden data that search engines read.', at:'/about/', toast:'Identity'},
+  headings:{title:'All headings in one list', what:'Every heading and menu name on the site, on one page.', where:'Every section heading, the top menu and the footer links.', at:'/', saveText:'Save all headings', toast:'Headings'},
+  settings:{title:'All site settings', what:'Every site switch on one page.', where:'Many places; each part says where.', at:'/', toast:'Settings'},
+  about:{title:'Full biography editor', what:'Every part of the biography editor on one page, including old and backup fields.', where:'The About page and homepage Experience.', at:'/about/', toast:'Biography'},
+  service:{title:'All service items', what:'Committee seats, reviewing, talks and students in one list.', where:'Homepage Experience and the About page.', at:'/#experience', saveText:'Save service items', addText:'+ Add service item'},
+  custom:{title:'Extra homepage sections', what:'Sections you add yourself. They show before Contact.', where:'Homepage, before Contact.', at:'/', toast:'Custom sections'},
+  seo:{title:'Public pages check', what:'A technical check of the pages search engines read. Only needed when something looks wrong.', where:'(technical)', own:true},
+  references:{title:'Old references list', what:'Old list of references. The current site does not show it.', where:'Not shown on the site.', addText:'+ Add reference'},
+};
+// Old and friendly names in the address (#about, #/news, ...), so old bookmarks open something sensible.
+const ALIAS = {home:'hero', top:'hero', dashboard:'start', experience:'exp', education:'about:edu', teaching:'about:teaching',
+  students:'service:supervision', supervision:'service:supervision', jobs:'about:jobs', positions:'about:jobs', committees:'service:committees',
+  reviewing:'service:reviewing', talks:'service:talk', latest:'settings:latest', tags:'settings:tags', sharing:'settings:seo', 'seo-text':'settings:seo',
+  you:'identity:basic', name:'identity:basic', contact:'consultation', cv:'documents', awards:'highlights', press:'media', photos:'gallery',
+  aboutpage:'about:page', 'about-page':'about:page', notfound:'headings', '404':'headings'};
+const ALIAS_SCROLL = {notfound:'hdb_notFound', '404':'hdb_notFound'};
+// Pages whose own buttons save (no leave-page warning, no savePage).
+const OWN_SAVE = {visitors:1, maintenance:1, password:1, seo:1, start:1};
 
-let current = 'hero';
+let current = 'start';   // the editor id (the part before ':')
+let PAGE = 'start';      // the page id being shown, for example 'service:reviewing'
+let DIRTY = false;       // something on this page changed and is not saved
 
 // Page-layout (section order) editing
 // Homepage sections of the 2026-11 design, in their fixed order (the website uses this order
@@ -777,77 +980,125 @@ let layoutOrder = (()=>{
 const layoutForSave=()=>['v2', ...normLayout(layoutOrder)];
 let hiddenSet = new Set(Array.isArray(DATA.sectionsHidden) ? DATA.sectionsHidden.filter(knownSection) : []);
 
-// Sections whose headings/descriptions are editable, in page order
+// Sections whose headings/descriptions are editable (the saved key order follows this list).
 const HSECTIONS = [
-  {id:'about',label:'Research (homepage section)'},
+  {id:'about',label:'Research'},
   {id:'portfolio',label:'Publications'},
-  {id:'latest',label:'Latest (short list near the top; switch and count under Site Settings)'},
+  {id:'latest',label:'Latest list'},
   {id:'software',label:'Tools & Benchmarks'},
-  {id:'skills',label:'Skills & Methods (end of Experience)'},
-  {id:'experience',label:'Experience (education, teaching, research positions, service)'},
-  {id:'leadership',label:'University governance & leadership (inside Experience)'},
-  {id:'service',label:'Reviewing (inside Experience; the title of the Reviewing line. The older title "Reviewing & Service" shows as "Reviewing")'},
+  {id:'skills',label:'Skills & Methods (in Experience)'},
+  {id:'experience',label:'Experience'},
+  {id:'leadership',label:'Leadership & Service (in Experience)'},
+  {id:'service',label:'Reviewing (in Experience)'},
   {id:'highlights',label:'Awards & Honors'},
   {id:'news',label:'News'},
-  {id:'blog',label:'Blog (menu, /blog/ page and homepage teaser)'},
+  {id:'blog',label:'Blog'},
   {id:'contact',label:'Contact'},
-  {id:'documents',label:'Documents (title = the "Documents" heading in Contact)'},
-  {id:'photos',label:'Photos page (/photos/)'},
-  {id:'faq',label:'Research FAQ page (/faq/)'},
-  {id:'aboutPage',label:'About page (/about/)'},
-  {id:'notFound',label:'Page not found (the 404 page; its menu label and badge are not used)'},
-  {id:'media',label:'In the News (older design)'},
-  {id:'pictures',label:'Gallery (older design)'},
-  {id:'references',label:'References (/about/ shows the title and the note below; the individual references are not shown in the 2026-11 design)'},
-  {id:'consultation',label:'Collaboration (older design)'},
+  {id:'documents',label:'Documents (in Contact)'},
+  {id:'photos',label:'Photos page'},
+  {id:'faq',label:'FAQ page'},
+  {id:'aboutPage',label:'About page'},
+  {id:'notFound',label:'Page not found'},
+  {id:'media',label:'In the News (old design)'},
+  {id:'pictures',label:'Gallery (old design)'},
+  {id:'references',label:'References (on the About page)'},
+  {id:'consultation',label:'Collaboration (old design)'},
 ];
+// How the full headings page groups the blocks (homepage order first).
+const HS_GROUPS = [
+  ['Homepage sections',['about','portfolio','software','experience','highlights','news','blog','contact']],
+  ['Parts inside sections',['skills','leadership','service','documents','latest']],
+  ['Other pages',['aboutPage','references','faq','photos','notFound']],
+];
+const HS_UNUSED = ['media','pictures','consultation'];
+// Blocks whose menu name and description the site uses.
+const HS_NAV_USED = {about:1,portfolio:1,software:1,experience:1,highlights:1,news:1,blog:1,contact:1,photos:1,faq:1,aboutPage:1};
 // Where each section's "Description" (subtitle) appears; the other sections do not show one.
 const SUBTITLE_USE = {
-  blog:'Description (shown under the title on the /blog/ page)',
-  references:'Description (shown in the References note on /about/)',
-  contact:'Description (shown in Contact only when Collaboration → Description is empty)',
-  photos:'Description (intro line on /photos/; empty = the default line)',
-  faq:'Description (intro line on /faq/; empty = the default line)',
-  notFound:'Description (not used; see the fields below)',
+  blog:'Description (the intro line on the Blog page)',
+  references:'Description (the References text on the About page)',
+  contact:'Description (shown in Contact only when the sentence on the Contact page is empty)',
+  photos:'Description (the intro line on the Photos page; empty uses the built-in line)',
+  faq:'Description (the intro line on the FAQ page; empty uses the built-in line)',
 };
-// Extra heading fields some sections have.
+// Extra heading fields some sections have: [key, label, built-in text].
 const HEXTRA = {
-  about:[['themesTitle','Heading above the theme cards (empty = "Research themes")'],['alsoLabel','Label before the other papers under the cards (empty = "Also")']],
-  portfolio:[['selectedTitle','Heading above the featured papers'],['otherTitle','Heading above the other papers'],['allTitle','Heading when no paper is featured (empty = "All publications")'],['allLinkText','Link to /publications/ (empty = "All publications with abstracts and BibTeX")'],
-    ['pageIntro','Intro paragraph of /publications/ (empty = the built-in sentence; you can use {name}, {publishedAs} and {orcid}, and [links](/faq/))']],
-  experience:[['educationTitle','Education heading (empty = "Education")'],['teachingTitle','Teaching heading (empty = "Teaching & Mentoring")'],['positionsTitle','Positions heading (empty = "Research & Professional Positions")'],['talksTitle','Talks heading (empty = "Invited Talks")']],
-  highlights:[['scholarshipsTitle','Scholarships heading (empty = "Scholarships")']],
-  news:[['olderTitle','Label of the collapsed older items (empty = "Older news")']],
-  blog:[['teaserTitle','Heading of the homepage blog teaser'],['allPostsText','Link under the teaser (empty = "All posts")'],['emptyTitle','/blog/ heading while there are no posts (empty = "Posts coming soon")'],['emptyText','/blog/ text while there are no posts (empty = the built-in sentence; [links](/faq/) work)']],
-  contact:[['profilesTitle','Profiles heading (empty = "Profiles")'],['formTitle','Form heading (empty = "Send a message")'],['successText','Message after the form is sent (empty = "Thank you. Your message has been sent.")']],
-  latest:[['allLabel','Link text after the list (goes to News)'],['allAwardsLabel','Link text after the list when there is no news (goes to Awards; empty = "All awards")']],
-  notFound:[['description','Search description of the 404 page (empty = "This page does not exist.")'],['text','Text under the heading (empty = "There is no page at this address. It may have moved."; [links](/) work)']],
+  about:[['themesTitle','Heading above the theme cards','Research themes'],['alsoLabel','Label before the other papers under the cards','Also']],
+  portfolio:[['selectedTitle','Heading above the featured papers','Featured publications'],['otherTitle','Heading above the other papers','Other publications'],['allTitle','Heading when no paper is featured','All publications'],['allLinkText','Text of the link to all publications','All publications with abstracts and BibTeX'],
+    ['pageIntro','Intro paragraph of the Publications page. You can use {name}, {publishedAs} and {orcid}, and links like [text](/faq/).','The built-in sentence']],
+  experience:[['educationTitle','Education heading','Education'],['teachingTitle','Teaching heading','Teaching & Mentoring'],['positionsTitle','Positions heading','Research & Professional Positions'],['talksTitle','Talks heading','Invited Talks']],
+  highlights:[['scholarshipsTitle','Scholarships heading','Scholarships']],
+  news:[['olderTitle','Label of the older news list','Older news']],
+  blog:[['teaserTitle','Heading on the homepage','From the blog'],['allPostsText','Link under the posts on the homepage','All posts'],['emptyTitle','Blog page heading while there are no posts','Posts coming soon'],['emptyText','Blog page text while there are no posts. Links like [text](/faq/) work.','The built-in sentence']],
+  contact:[['profilesTitle','Heading above your profile links','Profiles'],['formTitle','Heading above the message form','Send a message'],['successText','Message after someone sends the form','Thank you. Your message has been sent.']],
+  latest:[['allLabel','Link after the list (goes to News)','All news'],['allAwardsLabel','Link after the list when there is no news (goes to Awards)','All awards']],
+  notFound:[['description','Description for search engines','This page does not exist.'],['text','Text under the heading. Links like [text](/) work.','There is no page at this address. It may have moved.']],
 };
-// Current live values — used to prefill the editor so a first save never blanks the site.
+const H_AREA = {subtitle:1,pageIntro:1,note:1,emptyText:1,mentors:1,text:1};
+// Current live values, used to prefill the editor so a first save never blanks the site.
 const DEFAULT_HEADINGS = {"about": {"nav": "Research", "badge": "", "title": "Research", "subtitle": ""}, "portfolio": {"nav": "Publications", "badge": "", "title": "Publications", "subtitle": "", "selectedTitle": "Featured publications", "otherTitle": "Other publications"}, "news": {"nav": "News", "badge": "", "title": "News", "subtitle": ""}, "leadership": {"nav": "Leadership", "badge": "", "title": "University Governance & Leadership", "subtitle": ""}, "service": {"nav": "Service", "badge": "", "title": "Reviewing & Service", "subtitle": ""}, "highlights": {"nav": "Awards", "badge": "", "title": "Awards & Honors", "subtitle": ""}, "media": {"nav": "Media", "badge": "", "title": "Media Coverage", "subtitle": ""}, "pictures": {"nav": "Gallery", "badge": "", "title": "Gallery", "subtitle": ""}, "references": {"nav": "References", "badge": "", "title": "References", "subtitle": "References are available on request.", "note": "Colleagues and mentors include [Dr. Kevin Schneider](https://artsandscience.usask.ca/profile/KSchneider), [Dr. Chanchal Roy](https://clones.usask.ca/), [Dr. Julita Vassileva](https://artsandscience.usask.ca/profile/JVassileva), [Dr. Farouq Al-Omari](https://www.tru.ca/science/departments/engineering/Faculty.html), [Dr. Banani Roy](https://www.cs.usask.ca/people/faculty%20profiles/banani-roy.php), [Dr. Takfarinas Saber](https://research.universityofgalway.ie/en/persons/takfarinas-saber/) and [Dr. Cody Phillips](https://www.qut.edu.au/about/our-people/academic-profiles/cody.phillips).", "mentors": ""}, "contact": {"nav": "Contact", "badge": "", "title": "Contact", "subtitle": ""}, "consultation": {"nav": "Collaborate", "badge": "", "title": "Collaboration", "subtitle": ""}, "blog": {"nav": "Blog", "badge": "", "title": "Blog", "subtitle": "Research notes and paper walkthroughs.", "teaserTitle": "From the blog"}, "experience": {"nav": "Experience", "badge": "", "title": "Experience", "subtitle": ""}, "software": {"nav": "Tools & Benchmarks", "badge": "", "title": "Tools & Benchmarks", "subtitle": ""}, "skills": {"nav": "Skills & Methods", "badge": "", "title": "Skills & Methods", "subtitle": ""}, "documents": {"nav": "Documents", "badge": "", "title": "Documents", "subtitle": ""}, "photos": {"nav": "Photos", "badge": "", "title": "Photos", "subtitle": ""}, "faq": {"nav": "Research FAQ", "badge": "", "title": "Research FAQ", "subtitle": ""}, "aboutPage": {"nav": "About", "badge": "", "title": "About", "subtitle": ""}, "latest": {"nav": "Latest", "badge": "", "title": "Latest", "subtitle": "", "allLabel": "All news"}, "notFound": {"nav": "", "badge": "", "title": "Page not found", "subtitle": ""}};
 
-const FMT_HINT = `<p class="lead" style="background:#12131c;border:1px solid #23263a;border-radius:8px;padding:10px 12px"><b style="color:#7ec8e3">Formatting:</b> link = <code>[text](https://link.com)</code> — put the URL in <b>(round brackets)</b>. Bold = <code>**word**</code>, italic = <code>*word*</code>. A bare address like <code>srlab.usask.ca</code> becomes a link automatically. Works in descriptions, paragraphs, hero text and section subtitles.</p>`;
-const GEN_NOTE = `<p class="lead" style="background:#12131c;border:1px solid #23263a;border-radius:8px;padding:10px 12px"><b style="color:#7ec8e3">When changes show:</b> right after you save. Every public page (the homepage, <code>/publications/</code> and each paper page, <code>/faq/</code>, <code>/photos/</code>, <code>/about/</code>, the blog) and <code>sitemap.xml</code>, <code>llms.txt</code>, <code>llms-full.txt</code>, the Markdown copies and the search data are rebuilt from the database automatically. No upload or rebuild is needed; only design or code changes need a new website build. Status and preview links: <b>Site → Public pages &amp; SEO</b>.</p>`;
+const FMT_HINT = `<details class="tip"><summary>How to add links and bold text</summary><p>Links: write <code>[text](https://address)</code>. Bold: <code>**word**</code>. Italic: <code>*word*</code>. A plain web address becomes a link by itself.</p></details>`;
+// Kept so older references still work; its text now lives on Start here, under Tips.
+const GEN_NOTE = '';
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200);}
 const escA = v => (v==null?'':String(v)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 function v(id){ const el=document.getElementById(id); return el?el.value.trim():''; }
 const app = ()=>document.getElementById('app');
 
+function navAttr(id){ return escA(id).replace(/'/g,'&#39;'); }
 function renderNav(){
-  document.getElementById('nav').innerHTML = NAV.map(g=>
-    `<div class="grp">${g.group}</div>` + g.items.map(i=>
-      `<a class="navlink ${i.id===current?'active':''}" onclick="switchTo('${i.id}')">${i.label}</a>`
-    ).join('')
-  ).join('');
+  const P=NAV_ITEMS.find(i=>i.id===PAGE);
+  const openParent=P ? (P.parent||P.id) : '';
+  let adv=false; try{ adv=localStorage.getItem('adm.adv')==='1'; }catch(_){}
+  const link=i=>{ const cls=['navlink']; if(i.parent){ cls.push('sub'); if(i.parent!==openParent) cls.push('collapsed'); }
+    if(i.id===PAGE) cls.push('active'); if(!i.parent && i.id===openParent && P && P.parent) cls.push('open-parent');
+    return `<a class="${cls.join(' ')}" href="#/${navAttr(i.id)}" data-s="${navAttr(i.id)}" onclick="return navClick(event,this.dataset.s)"${i.id===PAGE?' aria-current="page"':''}>${escA(i.label)}</a>`; };
+  document.getElementById('nav').innerHTML = NAV.map(g=>{
+    if(g.fold){ const open=g.items.some(i=>i.id===PAGE)||adv;
+      return `<details class="navfold" id="navadv"${open?' open':''} ontoggle="if(!(this.open && NAV_ITEMS.some(i=>i.fold && i.id===PAGE))){try{localStorage.setItem('adm.adv',this.open?'1':'0')}catch(_){}}"><summary class="grp">${escA(g.group)}</summary>${g.items.map(link).join('')}</details>`; }
+    return (g.group?`<div class="grp">${escA(g.group)}</div>`:'') + g.items.map(link).join('');
+  }).join('');
 }
-window.switchTo = s => {
-  current = s;
-  document.getElementById('pageTitle').textContent = TITLES[s] || s;
+// A link click: keep normal browser behaviour for new-tab clicks, otherwise open the page here.
+window.navClick=(e,id)=>{ if(e && (e.ctrlKey||e.metaKey||e.shiftKey||e.button===1)) return true; if(e) e.preventDefault(); navGo(id); return false; };
+// switchTo never asks anything (tests and internal calls use it); navGo warns about unsaved changes.
+window.switchTo = (s) => {
+  s = String(s || 'start');
+  if (ALIAS[s] && !PAGES[s]) s = ALIAS[s];
+  const P = PAGES[s];
+  PAGE = s;
+  current = (P && 'editor' in P) ? (P.editor || s) : s.split(':')[0];
+  DIRTY = false; KEEP=null; OPEN_ROWS = new Set();
+  document.getElementById('pageTitle').textContent = (P && P.title) || TITLES[s] || s;
+  document.title = ((P && P.title) || TITLES[s] || s) + ' · Content Admin';
   document.getElementById('sidebar').classList.remove('open');
-  renderNav(); renderSection();
+  HASH_SELF = true; try { history.replaceState(null, '', '#/' + s); } catch (_) {} HASH_SELF = false;
+  renderNav(); renderSection(); window.scrollTo(0, 0);
 };
-
-async function postSection(section,data,label){
+window.navGo = (s, then) => {
+  if (DIRTY && !confirm('You changed something on this page and did not save it.\n\nLeave this page anyway?')) return false;
+  switchTo(s); if (typeof then === 'function') { try { then(); } catch (e) { console.warn(e); } } return true;
+};
+let HASH_SELF=false;
+function hashPage(){
+  let h=''; try{ h=decodeURIComponent(String(location.hash||'').replace(/^#\/?/,'')); }catch(_){ h=''; }
+  if(!h) return null;
+  if(PAGES[h]) return h;
+  const k=h.toLowerCase();
+  if(PAGES[k]) return k;
+  if(ALIAS[k]) return ALIAS[k];
+  if(TITLES[h]) return h;
+  return null;
+}
+function hashScroll(){ let h=''; try{ h=decodeURIComponent(String(location.hash||'').replace(/^#\/?/,'')).toLowerCase(); }catch(_){}
+  const id=ALIAS_SCROLL[h]; if(id) setTimeout(()=>{ const el=document.getElementById(id); if(el){ el.scrollIntoView({block:'start'}); flash(el); } },50); }
+window.addEventListener('hashchange',()=>{ if(HASH_SELF) return; const p=hashPage()||'start'; if(p===PAGE) return; const sc=hashScroll; if(!navGo(p)){ HASH_SELF=true; try{ history.replaceState(null,'','#/'+PAGE); }catch(_){} HASH_SELF=false; } else sc(); });
+window.addEventListener('beforeunload', e => { if (DIRTY) { e.preventDefault(); e.returnValue = ''; } });
+// Typing in a page marks it as changed (the Save button gets a dot).
+function markDirty(){ if(OWN_SAVE[PAGE]) return; DIRTY=true; const b=mainSave(); if(b) b.classList.add('dirty'); }
+function mainSave(){ return app().querySelector('.bar button.primary'); }
+async function postSection(section,data,label,extra){
   try{
     const r=await fetch('index.php?action=save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:CSRF,section,data})}); const j=await r.json();
     if(!j.ok && Array.isArray(j.errors) && j.errors.length){
@@ -856,8 +1107,10 @@ async function postSection(section,data,label){
     }
     const w=Array.isArray(j.warnings)?j.warnings.length:0;
     // Blog notes (e.g. a short summary) are about this save only, so they are shown here.
-    const notes=section==='blog'&&w?' · Note: '+j.warnings.slice(0,2).join(' '):(w?' · '+w+' note'+(w>1?'s':'')+' under Public pages & SEO':'');
-    toast(j.ok?(label+' saved ✓'+(j.live===false?' (public pages: see Public pages & SEO)':'')+notes):('Error: '+(j.error||'failed')));
+    // Notes about other content are not shown here; papers show their tips on their own cards.
+    const tipsN=section==='publications'&&Array.isArray(data)?data.filter(p=>paperTips(p).length).length:0;
+    const notes=section==='blog'&&w?' Note: '+j.warnings.slice(0,2).join(' '):(tipsN?' '+(tipsN===1?'One paper has':tipsN+' papers have')+' a tip on its card.':'');
+    toast(j.ok?(label+' saved ✓'+(j.live===false?' The public pages did not update: open Public pages check and click Rebuild cache now.':'')+(notes?notes:'')+(extra||'')):('Error: '+(j.error||'failed')));
     if(j.ok && j.live) homeSnapshot();
     return j.ok;
   }catch(e){ toast('Network error'); return false; }
@@ -937,18 +1190,28 @@ async function uploadFileFull(file, kind, extra, cb){
 window.onPickBodyImage=(fi)=>{
   const f=fi.files[0]; if(!f) return;
   const box=fi.closest('.blogimg');
-  const cap=(box.querySelector('.bi_cap').value||'').trim();
   const ta=fi.closest('.item').querySelector('textarea[data-k="body"]');
   uploadFile(f,'image',url=>{
-    const md=`\n![${cap}](${url})\n`;
+    const md=`\n![](${url})\n`;
     const start=(ta.selectionStart!=null)?ta.selectionStart:ta.value.length;
     const end=(ta.selectionEnd!=null)?ta.selectionEnd:start;
     ta.value = ta.value.slice(0,start) + md + ta.value.slice(end);
-    ta.focus(); ta.selectionStart=ta.selectionEnd=start+md.length;
-    box.querySelector('.bi_cap').value='';
-    mark();
+    ta.selectionStart=ta.selectionEnd=start+md.length;
+    ta.dispatchEvent(new Event('input',{bubbles:true}));
+    // Show the caption box for this image; typing there writes the caption into the image line.
+    const cb=box.querySelector('.capbox'), cap=box.querySelector('.bi_cap');
+    cb.hidden=false; cap.value=''; cap.dataset.url=url; cap.dataset.prev=''; cap.focus();
   });
   fi.value='';
+};
+window.onBodyCaption=(inp)=>{
+  const url=inp.dataset.url; if(!url) return;
+  const ta=inp.closest('.item').querySelector('textarea[data-k="body"]'); if(!ta) return;
+  const next=String(inp.value||'').replace(/[\[\]\n]/g,' ');
+  const old='!['+(inp.dataset.prev||'')+']('+url+')';
+  const i=ta.value.lastIndexOf(old); if(i<0) return;
+  ta.value=ta.value.slice(0,i)+'!['+next+']('+url+')'+ta.value.slice(i+old.length);
+  inp.dataset.prev=next; markDirty();
 };
 window.onPickImage=(fi)=>{
   const f=fi.files[0]; if(!f) return;
@@ -1020,37 +1283,41 @@ function sectionOff(id){ return hiddenSet.has(id) || (SECTION_SOURCES[id] ? SECT
 function renderLayout(){
   layoutOrder=normLayout(layoutOrder);
   const movable=layoutOrder.filter(id=>id!=='contact');
+  // What hiding a section does to the Latest list next to your photo (same rule as the website).
+  const LNOTE={news:'Hiding News also takes its items out of the Latest list next to your photo.',
+    awards:'Awards you ticked for the Latest list stay there when this is hidden.',
+    experience:'Roles and talks you ticked for the Latest list stay there when this is hidden.'};
   const row=(id,label,acts,off)=>`<div class="item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;${off?'opacity:.5':''}">`+
-    `<b style="color:${off?'#6b6f85':'#7ec8e3'}">${escA(label)}${off?' <span style="font-weight:400;font-size:12px">(hidden)</span>':''}</b><span class="acts">${acts}</span></div>`;
+    `<b style="color:${off?'#6b6f85':'#7ec8e3'}">${escA(label)}${off?' <span style="font-weight:400;font-size:12px">(hidden)</span>':''}${LNOTE[id]?`<span class="layoutnote">${escA(LNOTE[id])}</span>`:''}</b><span class="acts">${acts}</span></div>`;
   const showBtn=(id,off)=>`<button class="mv" title="${off?'Show on website':'Hide from website'}" data-id="${escA(id)}" onclick="toggleHidden(this.dataset.id)">${off?'Show':'Hide'}</button>`;
-  app().innerHTML = `<h2>Page Layout</h2><p class="lead">Reorder and show/hide homepage sections. Use the arrows to move a section (built-in or custom) up or down; the top menu follows the same order. The hero is always first and Contact always last. Hidden sections keep their content, so you can bring them back anytime. A section with no content (for example News with no items) is left out automatically. The recommended order for academic and industry readers is Research · Publications · Tools &amp; Benchmarks · Experience · Awards · News · Blog.</p>`+
+  app().innerHTML = `<h2>Page Layout</h2><p class="lead">Pick which homepage sections show and their order. Contact always stays last.</p>`+
     `<div>`+
     movable.map((id,i)=>{ const isCustom=!SECTION_LABELS[id]; const off=isCustom?hiddenSet.has(id):sectionOff(id); return row(id,(isCustom?'Custom: ':'')+sectionLabel(id),showBtn(id,off)+
       `<button class="mv" title="Move up" aria-label="Move ${escA(sectionLabel(id))} up" data-id="${escA(id)}" onclick="moveSection(this.dataset.id,-1)" ${i===0?'disabled':''}>↑</button>`+
       `<button class="mv" title="Move down" aria-label="Move ${escA(sectionLabel(id))} down" data-id="${escA(id)}" onclick="moveSection(this.dataset.id,1)" ${i===movable.length-1?'disabled':''}>↓</button>`,off); }).join('')+
     (()=>{ const off=sectionOff('contact'); return row('contact',SECTION_LABELS.contact,showBtn('contact',off),off); })()+
     `</div>`+
-    `<p class="lead" style="margin-top:12px">Photos (gallery) are shown on the separate <b>/photos/</b> page, not on the homepage, so they have no switch here. The References note (Sections &amp; Headings → References) is shown on <b>/about/</b>; the individual references (testimonials) are not shown in the 2026-11 design.</p>`+
-    `<div class="bar"><button class="primary" onclick="saveLayout()">Save Layout</button> <button onclick="resetLayout()">Reset to recommended order</button></div>`;
+    `<div class="bar"><button class="primary" onclick="saveLayout()">Save</button> <button onclick="resetLayout()">Reset to recommended order</button></div>`;
+  decorate();
 }
 window.moveSection=(id,dir)=>{
   const list=normLayout(layoutOrder).filter(x=>x!=='contact');
   const i=list.indexOf(id), j=i+dir; if(i<0||j<0||j>=list.length) return;
   [list[i],list[j]]=[list[j],list[i]];
-  layoutOrder=normLayout(list); renderLayout();
+  layoutOrder=normLayout(list); renderLayout(); markDirty();
 };
 window.resetLayout=()=>{
-  if(!confirm('Put the built-in sections back in the recommended order? (Custom sections go after them; nothing is shown or hidden. Click Save Layout to keep it.)')) return;
-  layoutOrder=normLayout([...DEFAULT_ORDER, ...customSections.map(c=>c.id)]); renderLayout();
+  if(!confirm('Put the built-in sections back in the recommended order? Your own sections go after them, and nothing is shown or hidden. Click Save to keep it.')) return;
+  layoutOrder=normLayout([...DEFAULT_ORDER, ...customSections.map(c=>c.id)]); renderLayout(); markDirty();
 };
 window.toggleHidden=(id)=>{
-  if(!sectionOff(id)){ hiddenSet.add(id); renderLayout(); return; }
+  if(!sectionOff(id)){ hiddenSet.add(id); renderLayout(); markDirty(); return; }
   hiddenSet.delete(id);
   // Un-hide the older keys that still hide it, but never the shared "about" key for Experience
   // (that would also show Research); removing leadership/service is enough there.
   const src=(SECTION_SOURCES[id]||[]).filter(k=>!(id!=='research' && k==='about' && (SECTION_SOURCES[id]||[]).length>1));
   if(sectionOff(id)) src.forEach(k=>hiddenSet.delete(k));
-  renderLayout();
+  renderLayout(); markDirty();
 };
 window.saveLayout=async()=>{
   try{
@@ -1060,61 +1327,66 @@ window.saveLayout=async()=>{
     if(a.ok) DATA.sectionOrder=ord; if(b.ok) DATA.sectionsHidden=[...hiddenSet];
     toast((a.ok&&b.ok)?'Layout & visibility saved ✓':('Error: '+((a.error||b.error)||'failed')));
     if(a.live||b.live) homeSnapshot();
-  }catch(e){ toast('Network error'); }
+    return !!(a.ok&&b.ok);
+  }catch(e){ toast('Network error'); return false; }
 };
 
 // ---- Site settings ----
-const SLIDER_SECTIONS=[['portfolio','Publications'],['leadership','Leadership'],['service','Academic Service'],['highlights','Achievements'],['pictures','Pictures'],['references','References']];
+const SLIDER_SECTIONS=[['portfolio','Publications'],['leadership','Leadership'],['service','Service'],['highlights','Achievements'],['pictures','Pictures'],['references','References']];
 function chk(id,on,label,help){ return `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:10px"><input type="checkbox" id="${id}" style="width:auto" ${on?'checked':''}> ${label}</label>`+(help?`<small>${help}</small>`:''); }
+function heroLinksDefault(s){ s=s||DATA.settings||{}; return (Array.isArray(s.heroLinks)&&s.heroLinks.length?s.heroLinks:['scholar','linkedin','github','email']); }
+function newsAwardsOn(s){ s=s||DATA.settings||{}; return s.newsShowAwards==null || String(s.newsShowAwards).trim()==='' || isTrue(s.newsShowAwards); }
 function renderSettings(){
   const s = Object.assign({sliderSeconds:11,resumeUrl:'',sliderPerSection:{},themePrompt:true,blogInNav:true}, DATA.settings||{});
   const per = s.sliderPerSection||{};
-  app().innerHTML = `<h2>Site Settings</h2><p class="lead">Switches for the whole site. Maintenance mode is under <b>Maintenance Mode &amp; Backup</b>.</p>`+
-    `<div class="item"><div class="item-head"><b>Navigation and display</b></div>`+
-    chk('st_bloginnav', s.blogInNav!==false, 'Show "Blog" in the top menu', 'On by default. The /blog/ page shows "Posts coming soon" until you publish a post (a post is published when its draft box is unticked).')+
-    chk('st_themeprompt', s.themePrompt!==false, 'Ask first-time visitors to choose light or dark display', 'A small, dismissible prompt in the bottom corner. It never shows again once a visitor chooses or closes it; the menu toggle is always there.')+
+  app().innerHTML = `<h2>Site Settings</h2><p class="lead intro">Switches for the whole site. Most of them also sit on the page they belong to.</p>`+
+    `<div class="item" data-part="nav"><div class="item-head"><b>Top menu and display</b></div>`+
+    chk('st_bloginnav', s.blogInNav!==false, 'Show "Blog" in the top menu', 'On by default. The Blog page says "Posts coming soon" until you publish a post (untick Draft on a post).')+
+    chk('st_themeprompt', s.themePrompt!==false, 'Ask first-time visitors to choose light or dark display', 'A small prompt in the corner. It never shows again once a visitor picks or closes it. The menu switch is always there.')+
     `</div>`+
-    `<div class="item"><div class="item-head"><b>Hero links</b></div>`+
-    `<label for="st_herolinks">Profile links under your name, in order (comma-separated platform names from Social Links; "email" = your email)</label><input id="st_herolinks" value="${escA((Array.isArray(s.heroLinks)&&s.heroLinks.length?s.heroLinks:['scholar','linkedin','github','email']).join(', '))}" placeholder="scholar, linkedin, github, email">`+
-    `<small>Each link uses the URL and label from <b>Social Links</b> (hidden links are skipped). Known names: ${PLATFORMS.join(', ')}.</small>`+
+    `<div class="item" data-part="latest"><div class="item-head"><b>Latest list (next to your photo)</b></div>`+
+    chk('st_showlatest', s.showLatest!==false, 'Show the Latest list next to your photo', 'Only items with "Show in the Latest list" ticked appear here. You can tick it on News items, awards, leadership roles and service items. If nothing is ticked, the list is hidden.')+
+    `<label for="st_latestcount">How many items the Latest list shows (1 to 3)</label><input id="st_latestcount" type="number" min="1" max="3" value="${escA(Math.min(3,Math.max(1,parseInt(s.latestCount,10)||2)))}">`+
     `</div>`+
-    `<div class="item"><div class="item-head"><b>News</b></div>`+
-    chk('st_newsawards', s.newsShowAwards==null || String(s.newsShowAwards).trim()==='' || isTrue(s.newsShowAwards), 'Show awards and roles in News', 'On by default: every News item is listed, awards and roles too (an exact repeat, or a press article already linked from a News item, is shown once). Off: News leaves out awards, roles and items that the Awards section already shows.')+
+    `<div class="item" data-part="herolinks"><div class="item-head"><b>Icons under your name</b></div>`+
+    `<label for="st_herolinks">Icons under your name, in order. Use names from Profile links, separated by commas, and 'email' for your email.</label><input id="st_herolinks" value="${escA(heroLinksDefault(s).join(', '))}" placeholder="scholar, linkedin, github, email">`+
+    `<small>Each icon uses the link and label from Profile links. Hidden links are skipped. Names you can use: ${PLATFORMS.join(', ')}.</small>`+
     `</div>`+
-    `<div class="item"><div class="item-head"><b>Latest (short list near the top of the homepage)</b></div>`+
-    chk('st_showlatest', s.showLatest!==false, 'Show the "Latest" list', 'Dated one-line updates next to your photo (on phones: right after the hero links). Only pinned items appear at the top: tick "Pin to top (Latest)" on a News, Award, Leadership or Academic Service item. Leave all unpinned to hide the strip.')+
-    `<label for="st_latestcount">Maximum number of pinned items shown (1 to 3)</label><input id="st_latestcount" type="number" min="1" max="3" value="${escA(Math.min(3,Math.max(1,parseInt(s.latestCount,10)||2)))}">`+
+    `<div class="item" data-part="news"><div class="item-head"><b>News</b></div>`+
+    chk('st_newsawards', newsAwardsOn(s), 'Keep award and role news items in News', 'On: News items you wrote about an award or a new role stay in News (an exact repeat shows once). Off: News leaves them out, because Awards &amp; Honors and Experience already show them. Awards are never copied into News by themselves.')+
     `</div>`+
-    `<div class="item"><div class="item-head"><b>Research-area tags</b></div>`+
-    `<p class="lead" style="margin:4px 0">The tags you can tick on each publication. The short tag is shown on the website; the long label (optional) explains an abbreviation, e.g. AI4SE = AI for Software Engineering. Renaming a tag here does not rename it on papers that already use it.</p>`+
+    `<div class="item" data-part="tags"><div class="item-head"><b>Research topics</b></div>`+
+    `<p class="lead" style="margin:4px 0">The topics you can tick on each paper. The short tag shows on the site. The long name is optional and explains a short form, for example AI4SE means AI for Software Engineering. Renaming a tag here does not rename it on papers that already use it.</p>`+
     `<div id="st_tags">`+tagVocab().map(tagRow).join('')+`</div>`+
-    `<button onclick="document.getElementById('st_tags').insertAdjacentHTML('beforeend',tagRow({tag:'',label:''}))">+ Add tag</button>`+
+    `<button onclick="document.getElementById('st_tags').insertAdjacentHTML('beforeend',tagRow({tag:'',label:''}));markDirty()">+ Add tag</button>`+
     `</div>`+
-    `<div class="item"><div class="item-head"><b>AI/ML topics</b></div>`+
-    `<p class="lead" style="margin:4px 0">The second set of tags on each publication, so machine-learning readers find your papers. On the website they are merged with the research-area tags into one keyword row per paper; they are kept apart in the /publications/ filter, the search data (JSON-LD) and llms.txt. Same rules as the research-area tags.</p>`+
+    `<div class="item" data-part="mltags"><div class="item-head"><b>AI and ML topics</b></div>`+
+    `<p class="lead" style="margin:4px 0">A second set of topics on each paper, so readers from machine learning find your papers. On the site they join the research topics in one keyword row per paper. The Publications page filter keeps them apart. Same rules as above.</p>`+
     `<div id="st_mltags">`+mlVocab().map(tagRow).join('')+`</div>`+
-    `<button onclick="document.getElementById('st_mltags').insertAdjacentHTML('beforeend',tagRow({tag:'',label:''}))">+ Add topic</button>`+
+    `<button onclick="document.getElementById('st_mltags').insertAdjacentHTML('beforeend',tagRow({tag:'',label:''}));markDirty()">+ Add topic</button>`+
     `</div>`+
-    `<div class="item"><div class="item-head"><b>Topic order for search data and llms.txt</b></div>`+
-    `<label for="st_areatags">Research areas, in order (comma-separated tags from the research-area list)</label><input id="st_areatags" value="${escA((Array.isArray(s.areaTags)&&s.areaTags.length?s.areaTags:DEFAULT_AREA_TAGS).join(', '))}">`+
-    `<label for="st_mlareatags">AI/ML topics, in order (comma-separated topics from the AI/ML list)</label><input id="st_mlareatags" value="${escA((Array.isArray(s.mlAreaTags)&&s.mlAreaTags.length?s.mlAreaTags:DEFAULT_ML_AREA_TAGS).join(', '))}">`+
-    `<small>Not shown as rows on the homepage (the 2026-11 design has none). These lists set the order of the research areas and AI/ML topics used for the llms.txt groupings and your profile's "knowsAbout" search data; they update as soon as you save. Narrow tags (e.g. Benchmark, Tool) can stay off these lists and still work as tags and filters.</small>`+
-    `</div>`+
-    seoFieldsHtml(s.seo)+seoPagesHtml(s.seo)+
-    `<div class="item imgfield">`+
-    `<label>Resume / CV (PDF), older setting</label>`+
+    `<details class="more item" data-part="topicorder"><summary>Order of topics for search engines and AI tools (rarely needed)</summary>`+
+    `<label for="st_areatags">Research topics, in order (tags from the list above, separated by commas)</label><input id="st_areatags" value="${escA((Array.isArray(s.areaTags)&&s.areaTags.length?s.areaTags:DEFAULT_AREA_TAGS).join(', '))}">`+
+    `<label for="st_mlareatags">AI and ML topics, in order (topics from the list above, separated by commas)</label><input id="st_mlareatags" value="${escA((Array.isArray(s.mlAreaTags)&&s.mlAreaTags.length?s.mlAreaTags:DEFAULT_ML_AREA_TAGS).join(', '))}">`+
+    `<small>These lists are not shown on your pages. They set the order of your topics in the text that search engines and AI tools read. Narrow tags, such as Benchmark or Tool, can stay off these lists and still work as tags and filters.</small>`+
+    `</details>`+
+    `<div data-part="seo">`+seoFieldsHtml(s.seo)+seoPagesHtml(s.seo)+`</div>`+
+    `<details class="more item imgfield" data-part="resume"><summary>Old CV link, used only when CV and documents has no CV</summary>`+
+    `<label for="st_resume">CV file (PDF)</label>`+
     `<div class="uprow"><input data-k="resume" id="st_resume" value="${escA(s.resumeUrl)}" placeholder="/uploads/resume.pdf"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload PDF</button><input type="file" accept="application/pdf" hidden onchange="onPickResume(this)"></div>`+
-    (s.resumeUrl?`<small>Current: <a href="${escA(s.resumeUrl)}" target="_blank" rel="noopener" style="color:#7ec8e3">${escA(s.resumeUrl)}</a></small>`:'')+
-    `<small>Prefer <b>Documents (CV, statements)</b>. This link is used as the CV only when Documents has no CV link.</small>`+
-    `</div>`+
-    `<details class="item"><summary style="cursor:pointer;color:#a2a5b9">Older design settings (not used by the 2026-11 design)</summary>`+
-    `<label>Default slider speed — seconds between slides</label><input id="st_slider" type="number" min="2" max="60" value="${escA(s.sliderSeconds||11)}">`+
+    (s.resumeUrl?`<small>Current: <a href="${escA(s.resumeUrl)}" target="_blank" rel="noopener">${escA(s.resumeUrl)}</a></small>`:'')+
+    `<small>Use CV and documents instead. This link is used only when that page has no CV.</small>`+
+    `</details>`+
+    `<details class="notused item" data-part="older"><summary>Not used by the current site (kept for safety)</summary>`+
+    `<label for="st_slider">Default slider speed, in seconds</label><input id="st_slider" type="number" min="2" max="60" value="${escA(s.sliderSeconds||11)}">`+
     SLIDER_SECTIONS.map(([id,label])=>`<label>${label}</label><input class="st_per" data-sec="${id}" type="number" min="2" max="60" placeholder="default (${s.sliderSeconds||11})" value="${escA(per[id]||'')}">`).join('')+
     chk('st_yearchart', s.showYearChart!==false, 'Show the "Publications per year" bar chart')+
     chk('st_graph', s.showResearchGraph!==false, 'Show the "What I work on" research graph')+
     `</details>`+
     `<div class="bar"><button class="primary" onclick="saveSettings()">Save Settings</button></div>`;
 }
+// "scholar, LinkedIn, x" -> known platform names, lower case, no repeats.
+function parseHeroLinks(txt){ const seen={}; return String(txt||'').split(',').map(x=>x.trim().toLowerCase()).filter(x=>x && PLATFORMS.indexOf(x)>=0 && !seen[x] && (seen[x]=1)); }
 function readVocabRows(sel){ const seen={}; return [...document.querySelectorAll(sel+' [data-tg]')].map(r=>({tag:r.querySelector('[data-tgt]').value.trim(),label:r.querySelector('[data-tgl]').value.trim()})).filter(t=>t.tag && !seen[t.tag] && (seen[t.tag]=1)); }
 // "A, B (x, y), C" -> known names first (longest match), then plain comma split for the rest.
 function splitKnown(txt, known){
@@ -1125,35 +1397,47 @@ function splitKnown(txt, known){
 }
 function tagRow(t){ t=t||{}; return `<div class="row" data-tg style="align-items:center;gap:8px"><input data-tgt value="${escA(t.tag)}" placeholder="Tag, e.g. AI4SE" style="width:170px"><input data-tgl value="${escA(t.label)}" placeholder="Long label (optional)" style="flex:1"><button class="mv" title="Move up" onclick="moveEl(this,'[data-tg]',-1)">↑</button><button class="mv" title="Move down" onclick="moveEl(this,'[data-tg]',1)">↓</button><button class="del" onclick="if(confirm('Remove this tag from the list? Papers that use it keep it until you untick it.')) this.closest('[data-tg]').remove()">✕</button></div>`; }
 window.onPickResume=(fi)=>{ const f=fi.files[0]; if(!f) return; uploadFile(f,'resume',url=>{ document.getElementById('st_resume').value=url; },'cv'); fi.value=''; };
-window.saveSettings=()=>{
+// Saves the settings section. Every control that is on this page is read; anything not on this
+// page keeps its stored value, so a small copy of a switch on another page never changes the rest.
+window.saveSettings=(opts)=>{
+  opts=opts||{};
+  const el=id=>document.getElementById(id);
+  const chkOr=(id,old)=>el(id)?el(id).checked:old;
+  const valOr=(id,old)=>el(id)?el(id).value.trim():old;
   const per={};
   document.querySelectorAll('.st_per').forEach(i=>{ const n=parseInt(i.value); if(n>0) per[i.dataset.sec]=n; });
   // Merge into the stored settings so keys this page doesn't show (e.g. maintenance) are kept.
   const base=(DATA.settings && typeof DATA.settings==='object' && !Array.isArray(DATA.settings)) ? DATA.settings : {};
-  const data=Object.assign({}, base, {sliderSeconds:parseInt(document.getElementById('st_slider').value)||11,sliderPerSection:per,resumeUrl:v('st_resume'),
-    showYearChart:document.getElementById('st_yearchart').checked,showResearchGraph:document.getElementById('st_graph').checked,
-    blogInNav:document.getElementById('st_bloginnav').checked,themePrompt:document.getElementById('st_themeprompt').checked,
-    heroLinks:(()=>{ const seen={}; return v('st_herolinks').split(',').map(x=>x.trim().toLowerCase()).filter(x=>x && PLATFORMS.indexOf(x)>=0 && !seen[x] && (seen[x]=1)); })(),
-    showLatest:document.getElementById('st_showlatest').checked, newsShowAwards:document.getElementById('st_newsawards').checked,
-    latestCount:Math.min(3,Math.max(1,parseInt(document.getElementById('st_latestcount').value,10)||2)),
-    tagVocabulary:readVocabRows('#st_tags'), mlTopicVocabulary:readVocabRows('#st_mltags'),
+  const data=Object.assign({}, base, {
+    sliderSeconds: el('st_slider') ? (parseInt(el('st_slider').value)||11) : base.sliderSeconds,
+    sliderPerSection: document.querySelector('.st_per') ? per : base.sliderPerSection,
+    resumeUrl: valOr('st_resume', base.resumeUrl),
+    showYearChart: chkOr('st_yearchart', base.showYearChart), showResearchGraph: chkOr('st_graph', base.showResearchGraph),
+    blogInNav: chkOr('st_bloginnav', base.blogInNav), themePrompt: chkOr('st_themeprompt', base.themePrompt),
+    heroLinks: el('st_herolinks') ? parseHeroLinks(el('st_herolinks').value) : base.heroLinks,
+    showLatest: chkOr('st_showlatest', base.showLatest), newsShowAwards: chkOr('st_newsawards', base.newsShowAwards),
+    latestCount: el('st_latestcount') ? Math.min(3,Math.max(1,parseInt(el('st_latestcount').value,10)||2)) : base.latestCount,
+    tagVocabulary: el('st_tags') ? readVocabRows('#st_tags') : base.tagVocabulary,
+    mlTopicVocabulary: el('st_mltags') ? readVocabRows('#st_mltags') : base.mlTopicVocabulary,
     // A comma inside a tag (e.g. "Task Arithmetic (TIES, DARE)") is not split: entries are matched against the lists.
-    areaTags:splitKnown(v('st_areatags'), readVocabRows('#st_tags').map(t=>t.tag)),
-    mlAreaTags:splitKnown(v('st_mlareatags'), readVocabRows('#st_mltags').map(t=>t.tag)), seo:readSeoFields()});
-  if(!Object.keys(data.seo).length) delete data.seo;
-  DATA.settings=data; postSection('settings',data,'Settings');
+    areaTags: el('st_areatags') ? splitKnown(v('st_areatags'), readVocabRows('#st_tags').map(t=>t.tag)) : base.areaTags,
+    mlAreaTags: el('st_mlareatags') ? splitKnown(v('st_mlareatags'), readVocabRows('#st_mltags').map(t=>t.tag)) : base.mlAreaTags,
+    seo: el('st_seo') ? readSeoFields() : base.seo});
+  if(el('st_seo') && !Object.keys(data.seo).length) delete data.seo;
+  Object.keys(data).forEach(k=>{ if(data[k]===undefined) delete data[k]; });
+  DATA.settings=data; return postSection('settings',data,opts.label||pageToast('settings','Settings'));
 };
 
 // ---- Search & sharing (homepage <title>, description, social preview) ----
 const SEO_FIELDS=[['title','Homepage title (browser tab and search results; about 60 characters or fewer)',60],['description','Homepage description (search results; about 160 characters or fewer)',160],
-  ['ogTitle','Title when shared on social media (Open Graph)',90],['ogDescription','Description when shared on social media',200],['twitterTitle','Title on X / Twitter cards',70],['twitterDescription','Description on X / Twitter cards',200],
-  ['imageAlt','Description of the sharing image (alt text)',200]];
+  ['ogTitle','Title when shared on social media',90],['ogDescription','Description when shared on social media',200],['twitterTitle','Title when shared on X (Twitter)',70],['twitterDescription','Description when shared on X (Twitter)',200],
+  ['imageAlt','What the sharing image shows (read aloud to people who cannot see it)',200]];
 function seoFieldsHtml(seo){
   seo=(seo&&typeof seo==='object')?seo:{};
-  return `<div class="item" id="st_seo"><div class="item-head"><b>Search &amp; sharing (homepage)</b></div>`+
-    `<p class="lead" style="margin:4px 0">Leave a field empty to keep the built-in text. Changes show as soon as you save. Each paper page writes its own title from the paper.</p>`+
+  return `<div class="item" id="st_seo"><div class="item-head"><b>Homepage in search results and shared links</b></div>`+
+    `<p class="lead" style="margin:4px 0">Leave a box empty to keep the built-in text. Each paper page makes its own title from the paper.</p>`+
     SEO_FIELDS.map(([k,l,n])=>`<label for="seo_${k}">${l}</label><input id="seo_${k}" data-seo="${k}" maxlength="400" value="${escA(seo[k]||'')}" oninput="this.nextElementSibling.textContent=this.value.length+' / ${n}'"><small>${String(seo[k]||'').length} / ${n}</small>`).join('')+
-    `<div class="imgfield"><label for="seo_image">Sharing image (shown when any page is shared; empty = your profile photo from Home / Hero)</label><div class="uprow"><input id="seo_image" data-seo="image" value="${escA(seo.image||'')}" placeholder="/uploads/img-….jpg"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload image</button><input type="file" accept="image/*" hidden onchange="onPickSeoImage(this)"></div></div>`+
+    `<div class="imgfield"><label for="seo_image">Sharing image (shown when any page is shared; empty uses your photo from Top of the page)</label><div class="uprow"><input id="seo_image" data-seo="image" value="${escA(seo.image||'')}" placeholder="/uploads/img-….jpg"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload image</button><input type="file" accept="image/*" hidden onchange="onPickSeoImage(this)"></div></div>`+
     `</div>`;
 }
 const SEO_PAGES=[['publications','Publications page (/publications/)','Publications | your name','Publications by your name on … with BibTeX.'],['faq','Research FAQ page (/faq/)','Research FAQ: Code Clones and LLMs | your name','Answers on clone benchmarks, …'],
@@ -1161,14 +1445,14 @@ const SEO_PAGES=[['publications','Publications page (/publications/)','Publicati
 function seoPagesHtml(seo){
   seo=(seo&&typeof seo==='object')?seo:{}; const P=(seo.pages&&typeof seo.pages==='object')?seo.pages:{};
   const ka=Array.isArray(seo.knowsAbout)?seo.knowsAbout.join('\n'):String(seo.knowsAbout||'');
-  return `<div class="item" id="st_seop"><div class="item-head"><b>Search &amp; sharing (other pages and search data)</b></div>`+
-    `<p class="lead" style="margin:4px 0">Titles and descriptions of the generated pages in search results and sharing previews. Empty = the built-in text (shown as the grey example).</p>`+
+  return `<div class="item" id="st_seop"><div class="item-head"><b>Other pages in search results and shared links</b></div>`+
+    `<p class="lead" style="margin:4px 0">Titles and descriptions of your other pages. An empty box uses the built-in text (the grey example).</p>`+
     SEO_PAGES.map(([k,l,pt,pd])=>{ const x=(P[k]&&typeof P[k]==='object')?P[k]:{}; return `<fieldset style="border:1px solid #2d324b;border-radius:8px;margin:10px 0;padding:8px 12px"><legend style="color:#7ec8e3;font-size:13px">${l}</legend>`+
       `<label for="seop_${k}_title">Title (about 60 characters)</label><input id="seop_${k}_title" data-seop="${k}.title" maxlength="200" value="${escA(x.title||'')}" placeholder="${escA(pt)}">`+
-      (k!=='blog'?`<label for="seop_${k}_ogTitle">Title when shared (optional; empty = the title)</label><input id="seop_${k}_ogTitle" data-seop="${k}.ogTitle" maxlength="200" value="${escA(x.ogTitle||'')}">`:'')+
+      (k!=='blog'?`<label for="seop_${k}_ogTitle">Title when shared (optional; empty uses the title)</label><input id="seop_${k}_ogTitle" data-seop="${k}.ogTitle" maxlength="200" value="${escA(x.ogTitle||'')}">`:'')+
       `<label for="seop_${k}_description">Description (about 160 characters)</label><input id="seop_${k}_description" data-seop="${k}.description" maxlength="400" value="${escA(x.description||'')}" placeholder="${escA(pd)}"></fieldset>`; }).join('')+
-    `<label for="seo_websiteDescription">Website description (search data "WebSite"; empty = "Research website of your name: publications, software and contact.")</label><input id="seo_websiteDescription" data-seo="websiteDescription" maxlength="300" value="${escA(seo.websiteDescription||'')}">`+
-    `<label for="seo_knows">Topics you work on, one per line (search data "knowsAbout"; the research areas of your papers are added automatically; empty = the built-in list)</label><textarea id="seo_knows" style="min-height:120px" placeholder="Code clones&#10;Code clone detection&#10;…">${escA(ka)}</textarea>`+
+    `<label for="seo_websiteDescription">Short description of the whole website for search engines (empty uses "Research website of your name: publications, software and contact.")</label><input id="seo_websiteDescription" data-seo="websiteDescription" maxlength="300" value="${escA(seo.websiteDescription||'')}">`+
+    `<label for="seo_knows">Topics you work on, one per line, for search engines. The topics of your papers are added by themselves. Empty uses the built-in list.</label><textarea id="seo_knows" style="min-height:120px" placeholder="Code clones&#10;Code clone detection&#10;…">${escA(ka)}</textarea>`+
     `</div>`;
 }
 window.onPickSeoImage=(fi)=>{ const f=fi.files[0]; if(!f) return; uploadFile(f,'image',url=>{ document.getElementById('seo_image').value=url; }); fi.value=''; };
@@ -1189,15 +1473,15 @@ async function seoCall(action,extra){
 }
 function renderSeo(){
   const d=SEOP.data&&SEOP.data.status;
-  const when=t=>t?new Date(t*1000).toLocaleString():'—';
+  const when=t=>t?new Date(t*1000).toLocaleString():'not yet';
   const links=['/sitemap.xml','/llms.txt','/llms-full.txt','/publications/','/publications.md','/faq/','/faq.md','/about/','/photos/','/blog/','/'];
-  let h=`<h2>Public pages &amp; SEO</h2><p class="lead">The public pages, <code>sitemap.xml</code>, <code>llms.txt</code>, <code>llms-full.txt</code>, the Markdown copies and the search data (JSON-LD) are made from the database on the server and kept ready in a cache, which is refreshed every time you save. A paper, post or photo you add gets its page and sitemap entry at once.</p>`;
+  let h=`<h2>Public pages check</h2><p class="lead intro">Your server builds every public page, and the files search engines and AI tools read, from what you save here. A paper, post or photo you add gets its own page at once. This page only shows whether that is working.</p>`;
   if(SEOP.err) h+=`<p class="lead" style="color:#ff6b6b">${escA(SEOP.err)}</p>`;
-  if(!d){ h+=`<p class="lead">Loading…</p>`; app().innerHTML=h; if(!SEOP.busy && !SEOP.err){ SEOP.busy=true; seoCall('seo_status').then(j=>{ SEOP.busy=false; if(j.ok) SEOP.data=j; else SEOP.err=j.error||'Could not read the status'; if(current==='seo') renderSeo(); }).catch(()=>{ SEOP.busy=false; SEOP.err='Network error'; if(current==='seo') renderSeo(); }); } return; }
+  if(!d){ h+=`<p class="lead">Loading…</p>`; app().innerHTML=h; decorate(); if(!SEOP.busy && !SEOP.err){ SEOP.busy=true; seoCall('seo_status').then(j=>{ SEOP.busy=false; if(j.ok) SEOP.data=j; else SEOP.err=j.error||'Could not read the status'; if(current==='seo') renderSeo(); }).catch(()=>{ SEOP.busy=false; SEOP.err='Network error'; if(current==='seo') renderSeo(); }); } return; }
   const ok=d.serveOn && d.build.ok;
   h+=`<div class="item"><div class="item-head"><b>Status</b></div>`+
     `<p class="lead" style="margin:4px 0;color:${ok?'#7ee3a1':'#e0b867'}">${d.staticSwitch?'Serving the build\'s static copies (emergency switch is on).':!d.build.ok?'Serving the build\'s static copies: '+escA(d.build.error||''):'Live: pages are made from the database.'}</p>`+
-    `<small>PHP ${escA(d.php||'?')}${d.phpOk===false?' <span style="color:#e0b867">(8.1 or newer recommended; 7.4 and 8.0 work)</span>':''}${d.cacheOk===false?' · <span style="color:#ff6b6b">no writable cache folder (api/cache/seo): static copies are served</span>':''} · Website build: ${escA(d.build.builtAt||'—')} · content version ${escA(d.fp||'—')} · cache built ${when(d.cacheBuiltAt)}${d.renderMs!=null?' in '+d.renderMs+' ms':''} · ${d.files} files${d.dbError?' · <span style="color:#ff6b6b">database unreachable at the last check (the last good version is served)</span>':''}${d.writable?'':' · <span style="color:#e0b867">web root not writable: 404.html and maintenance.html keep the build version</span>'}</small></div>`;
+    `<small>PHP ${escA(d.php||'?')}${d.phpOk===false?' <span style="color:#e0b867">(8.1 or newer recommended; 7.4 and 8.0 work)</span>':''}${d.cacheOk===false?' · <span style="color:#ff6b6b">no writable cache folder (api/cache/seo): static copies are served</span>':''} · Website build: ${escA(d.build.builtAt||'unknown')} · content version ${escA(d.fp||'unknown')} · cache built ${when(d.cacheBuiltAt)}${d.renderMs!=null?' in '+d.renderMs+' ms':''} · ${d.files} files${d.dbError?' · <span style="color:#ff6b6b">database unreachable at the last check (the last good version is served)</span>':''}${d.writable?'':' · <span style="color:#e0b867">web root not writable: 404.html and maintenance.html keep the build version</span>'}</small></div>`;
   const hm=d.home||{};
   const hmText={current:'up to date (React’s rendering of the current content)',stale:'from an earlier save: updating it now…',build:'from the website build (no save since the upload)',unknown:'unknown'}[hm.state]||'unknown';
   h+=`<div class="item"><div class="item-head"><b>Homepage text for search engines and readers without JavaScript</b></div><p class="lead" style="margin:4px 0;color:${hm.state==='current'||hm.state==='build'?'#7ee3a1':'#e0b867'}">${escA(hmText)}${hm.at?' · '+escA(new Date(hm.at).toLocaleString()):''}</p>`+
@@ -1205,48 +1489,85 @@ function renderSeo(){
     `<div style="margin-top:6px"><button onclick="seoHomeNow()">Update homepage text now</button></div></div>`;
   h+=`<div class="item"><div class="item-head"><b>Open the generated files</b></div><p style="display:flex;flex-wrap:wrap;gap:8px 16px;margin:6px 0">`+links.map(u=>`<a href="${u}" target="_blank" rel="noopener" style="color:#7ec8e3">${u}</a>`).join('')+`</p><small>Each paper and post also has a "View page ↗" link in its editor.</small></div>`;
   const w=d.warnings||[];
-  h+=`<div class="item"><div class="item-head"><b>Notes on the content (${w.length})</b></div>`+(w.length?`<ul style="margin:6px 0 0 18px;padding:0;font-size:13px;color:#c7cad8">`+w.slice(0,40).map(x=>`<li>${escA(x)}</li>`).join('')+`</ul>`:`<small>None.</small>`)+`<small>These do not block anything (for example a paper without an abstract). Papers that the website build would refuse (no title, year or venue, a duplicate slug, …) cannot be saved.</small></div>`;
-  if((d.errors||[]).length) h+=`<div class="item"><div class="item-head"><b>Recent server messages</b></div><pre style="white-space:pre-wrap;font-size:12px;color:#a2a5b9;margin:0">${escA(d.errors.join('\n'))}</pre></div>`;
+  h+=`<div class="item"><div class="item-head"><b>Notes on the content (${w.length})</b></div>`+(w.length?`<ul style="margin:6px 0 0 18px;padding:0;font-size:13px;color:#c7cad8">`+w.slice(0,40).map(x=>`<li>${escA(x)}</li>`).join('')+`</ul>`:`<small>None.</small>`)+`<small>These do not block anything (for example a paper without an abstract). A paper that would break the pages (no title, year or venue, or the same page address as another paper) cannot be saved.</small></div>`;
+  if((d.errors||[]).length) h+=`<details class="more item"><summary>Technical messages (only needed when something looks wrong)</summary><pre style="white-space:pre-wrap;font-size:12px;color:#a2a5b9;margin:8px 0 0">${escA(d.errors.join('\n'))}</pre></details>`;
   h+=`<div class="bar"><button class="primary" onclick="seoRebuild()" ${SEOP.busy?'disabled':''}>Rebuild cache now</button>`+
     `<button onclick="seoStatic(${!d.staticSwitch})" ${SEOP.busy?'disabled':''}>${d.staticSwitch?'Serve live pages again':'Serve build copies only (emergency)'}</button></div>`+
-    `<small>The emergency switch creates the empty file <code>/.seo-static</code>: the site then serves the pages from the last uploaded build, as before this feature, until you switch back.</small>`;
-  app().innerHTML=h;
+    `<small>The emergency switch makes the site show the pages from your last website upload, until you switch back. It creates the empty file <code>/.seo-static</code>.</small>`;
+  app().innerHTML=h; decorate();
 }
 window.seoRebuild=async()=>{ SEOP.busy=true; renderSeo(); try{ const j=await seoCall('seo_rebuild'); SEOP.busy=false; if(j.ok){ SEOP.data=j; toast(j.result&&j.result.ok?'Cache rebuilt ✓':'Rebuild failed: '+((j.result&&j.result.error)||'')); } else toast('Error: '+(j.error||'failed')); }catch(e){ SEOP.busy=false; toast('Network error'); } renderSeo(); };
 window.seoStatic=async(on)=>{ if(on && !confirm('Serve the pages from the last uploaded build (your saves will not show on them until you switch back)?')) return; SEOP.busy=true; renderSeo(); try{ const j=await seoCall('seo_static',{on}); SEOP.busy=false; if(j.ok){ SEOP.data=j; toast(on?'Static copies on':'Live pages on'); } else toast('Error: '+(j.error||'failed')); }catch(e){ SEOP.busy=false; toast('Network error'); } renderSeo(); };
 
-// ---- Sections & Headings ----
+// ---- Headings (full list, plus the small heading box on each page) ----
+function hMerged(id){ const H=(DATA.headings && typeof DATA.headings==='object' && !Array.isArray(DATA.headings)) ? DATA.headings : {}; return Object.assign({}, DEFAULT_HEADINGS[id]||{}, (H[id] && typeof H[id]==='object') ? H[id] : {}); }
+function hBuiltin(id,k){ const x=(HEXTRA[id]||[]).find(e=>e[0]===k); if(x && x[2]) return x[2]; const d=DEFAULT_HEADINGS[id]||{}; return d[k]||''; }
+function hField(id,k,label,val,hint,phOver){
+  const ph=phOver||hBuiltin(id,k), fid='hd_'+id+'_'+k;
+  const ctl=H_AREA[k] ? `<textarea id="${fid}" placeholder="${escA(ph)}">${escA(val)}</textarea>` : `<input id="${fid}" value="${escA(val)}" placeholder="${escA(ph)}">`;
+  return `<label for="${fid}">${escA(label)}${hint?`<span class="hint">${escA(hint)}</span>`:''}</label>${ctl}`;
+}
 function renderHeadings(){
-  const H = DATA.headings || {};
-  let html = `<h2>Sections & Headings</h2><p class="lead">Edit the title and description shown above each section, plus its <b>menu label</b>. The website uses the same menu labels on every page (homepage, blog, publications, FAQ, photos). The 2026-11 design does not show badges. Hide or reorder homepage sections under <b>Page Layout</b>; turn the Blog menu item on or off under <b>Site Settings</b>.</p>`+FMT_HINT+GEN_NOTE;
-  HSECTIONS.forEach(s=>{
-    const h = Object.assign({}, DEFAULT_HEADINGS[s.id]||{}, H[s.id]||{});
-    html += `<div class="item"><div class="item-head"><b>${s.label}</b></div>`+
-      `<label>Menu label (top navigation)</label><input id="hd_${s.id}_nav" value="${escA(h.nav)}">`+
-      `<label>Badge (small pill above the title)</label><input id="hd_${s.id}_badge" value="${escA(h.badge)}">`+
-      `<label>Title (big heading)</label><input id="hd_${s.id}_title" value="${escA(h.title)}">`+
-      `<label>${SUBTITLE_USE[s.id]||'Description (not shown in the 2026-11 design)'}</label><textarea id="hd_${s.id}_subtitle">${escA(h.subtitle)}</textarea>`;
-    (HEXTRA[s.id]||[]).forEach(([k,lab])=>{ html += `<label>${lab}</label><input id="hd_${s.id}_${k}" value="${escA(h[k])}">`; });
-    if(s.id==='references'){
-      html += `<label>Extra italic note</label><textarea id="hd_references_note">${escA(h.note)}</textarea>`+
-        `<label>Mentors line ("I have had the privilege to work with…")</label><textarea id="hd_references_mentors">${escA(h.mentors)}</textarea>`;
-    }
-    html += `</div>`;
-  });
-  html += `<div class="bar"><button class="primary" onclick="saveHeadings()">Save Sections & Headings</button></div>`;
+  const block=id=>{
+    const s=HSECTIONS.find(x=>x.id===id)||{id,label:id}; const h=hMerged(id);
+    const used=[], unused=[];
+    if(HS_NAV_USED[id]) used.push(hField(id,'nav','Name in the top menu',h.nav)); else unused.push(hField(id,'nav','Menu name',h.nav));
+    used.push(hField(id,'title','Heading',h.title));
+    if(SUBTITLE_USE[id]) used.push(hField(id,'subtitle',SUBTITLE_USE[id],h.subtitle)); else unused.push(hField(id,'subtitle','Description',h.subtitle));
+    (HEXTRA[id]||[]).forEach(([k,lab])=>used.push(hField(id,k,lab,h[k])));
+    if(id==='references'){ used.push(hField(id,'note','Extra note under References',h.note)); unused.push(hField(id,'mentors','Mentors line',h.mentors)); }
+    unused.unshift(hField(id,'badge','Badge',h.badge));
+    return `<div class="item" id="hdb_${id}"><div class="item-head"><b>${escA(s.label)}</b></div>`+used.join('')+
+      `<details class="notused"><summary>Not used by the current site (kept for safety)</summary>${unused.join('')}</details></div>`;
+  };
+  let html = `<h2>All headings</h2><p class="lead intro">Every heading and menu name on the site. Most pages of this admin also have a small heading box at the top for their own headings.</p>`+
+    `<p class="ro">Leave a box empty to use the built-in text (shown in grey).</p>`+FMT_HINT;
+  HS_GROUPS.forEach(([title,ids])=>{ html += `<h3 class="hgroup">${escA(title)}</h3>`+ids.map(block).join(''); });
+  html += `<details class="notused"><summary>Not used by the current site (kept for safety)</summary>`+HS_UNUSED.map(block).join('')+`</details>`;
+  html += `<div class="bar"><button class="primary" onclick="saveHeadings()">Save all headings</button></div>`;
   app().innerHTML = html;
 }
-window.saveHeadings=()=>{
-  // Start from the stored headings so keys this editor doesn't list are kept.
-  const out=Object.assign({}, (DATA.headings && typeof DATA.headings==='object' && !Array.isArray(DATA.headings)) ? DATA.headings : {});
+// Saves the headings section. A block with any of its boxes on this page is written in full (boxes
+// not on this page keep the stored or built-in text, exactly as a full save would write them);
+// a block with no box on this page is left exactly as stored.
+window.saveHeadings=(opts)=>{
+  opts=opts||{};
+  const stored=(DATA.headings && typeof DATA.headings==='object' && !Array.isArray(DATA.headings)) ? DATA.headings : {};
+  const out=JSON.parse(JSON.stringify(stored));
+  const pv=(elId,fallback)=>{ const el=document.getElementById(elId); return el ? el.value.trim() : String(fallback==null?'':fallback).trim(); };
   HSECTIONS.forEach(s=>{
-    const o=Object.assign({}, (out[s.id] && typeof out[s.id]==='object') ? out[s.id] : {}, {nav:v('hd_'+s.id+'_nav'),badge:v('hd_'+s.id+'_badge'),title:v('hd_'+s.id+'_title'),subtitle:v('hd_'+s.id+'_subtitle')});
-    (HEXTRA[s.id]||[]).forEach(([k])=>{ o[k]=v('hd_'+s.id+'_'+k); });
-    if(s.id==='references'){ o.note=v('hd_references_note'); o.mentors=v('hd_references_mentors'); }
-    out[s.id]=o;
+    const id=s.id;
+    if(!document.querySelector('[id^="hd_'+id+'_"]')) return;
+    const merged=hMerged(id);
+    const f={};
+    ['nav','badge','title','subtitle'].forEach(k=>{ f[k]=pv('hd_'+id+'_'+k, merged[k]); });
+    (HEXTRA[id]||[]).forEach(([k])=>{ f[k]=pv('hd_'+id+'_'+k, merged[k]); });
+    if(id==='references'){ f.note=pv('hd_references_note', merged.note); f.mentors=pv('hd_references_mentors', merged.mentors); }
+    out[id]=Object.assign({}, (stored[id] && typeof stored[id]==='object') ? stored[id] : {}, f);
   });
-  DATA.headings=out; postSection('headings',out,'Sections & Headings');
+  DATA.headings=out; return postSection('headings',out,opts.label||pageToast('headings','Headings'));
 };
+// What the site really shows for a heading (some old stored texts are ignored by the site).
+function hShown(id,k){
+  const val=String(hMerged(id)[k]||'').trim();
+  if(id==='leadership' && k==='title' && (!val || /^university governance\s*(&|and)\s*leadership$/i.test(val))) return 'Leadership & Service';
+  if(id==='service' && k==='title' && (!val || /^reviewing\s*(&|and)\s*service$/i.test(val))) return 'Reviewing';
+  if(id==='skills' && k==='title' && (!val || /^methods\s*(&|and)\s*tools$/i.test(val))) return 'Skills & Methods';
+  return val || hBuiltin(id,k);
+}
+// ==== Heading boxes ====
+function headBox(P){
+  if(!P || !P.heads || !P.heads.length) return '';
+  const [b0,f0]=P.heads[0];
+  const fields=P.heads.map(([b,f,lab])=>{
+    const val=hMerged(b)[f], shown=hShown(b,f);
+    // An old stored text the site ignores: show the box empty, with what the site shows as the placeholder.
+    const ignored = String(val||'').trim() && shown!==String(val||'').trim() && (f==='title');
+    return ignored ? hField(b,f,lab,'','Empty: the site shows "'+shown+'". Type a new heading to change it.',shown) : hField(b,f,lab,val,'');
+  }).join('');
+  return `<details class="headbox"${P.headOpen?' open':''}><summary>Heading on the site: <b>"${escA(hShown(b0,f0))}"</b><span class="chg">(change)</span></summary>`+
+    fields+`<small>Leave a box empty to use the built-in text. The heading is saved with the main Save button below.</small></details>`;
+}
 
 // ---- Research graph (any number of nodes) ----
 function rgNodes(){
@@ -1261,29 +1582,33 @@ function rtRow(t){ t=t||{}; const pl=Array.isArray(t.paper_slugs)&&t.paper_slugs
   const kw=Array.isArray(t.keywords)?t.keywords.join(', '):String(t.keywords||'');
   const known=['id','title','label','papers','paper_slugs','summary','keywords','key_result']; const extra={}; Object.keys(t).forEach(k=>{ if(known.indexOf(k)<0) extra[k]=t[k]; });
   return `<div class="item" data-rt data-id="${escA(t.id||'')}" data-extra="${escA(JSON.stringify(extra))}"><label>Theme (card title)</label><input data-rtt value="${escA(t.title||t.label||'')}" placeholder="e.g. Clone detection in the LLM era">`+
-    `<label>Summary: one sentence under the title (faithful to the papers' abstracts)</label><input data-rts value="${escA(t.summary||'')}" placeholder="e.g. Do clone detectors and benchmarks hold up when code is written by AI?">`+
+    `<label>Summary: one sentence under the title (true to the papers' abstracts)</label><input data-rts value="${escA(t.summary||'')}" placeholder="e.g. Do clone detectors and benchmarks hold up when code is written by AI?">`+
     `<label>Key result (optional, one line, numbers exactly as in the published abstract)</label><input data-rtr value="${escA(t.key_result||'')}" placeholder="e.g. Up to 81% lower CO2 emissions while keeping about 98% of clone-detection accuracy.">`+
-    `<label>Keyword chips: 3 or 4, comma-separated (plain text, not links)</label><input data-rtk value="${escA(kw)}" placeholder="e.g. Code Clones, Program Comprehension, LLM-Generated Code">`+
-    `<label>Paper slugs (comma-separated; each becomes a short venue link on the card, e.g. "ICSME '25")</label><input data-rtp value="${escA(ps)}" placeholder="e.g. gptclonebench, mergese">`+
+    `<label>Keyword chips: 3 or 4, separated by commas (plain text, not links)</label><input data-rtk value="${escA(kw)}" placeholder="e.g. Code Clones, Program Comprehension, LLM-Generated Code">`+
+    `<label>Papers in this theme (page addresses of the papers, separated by commas)<span class="hint">Each one shows as a short venue link on the card, like "ICSME '25". Use "Add a paper" to pick one.</span></label><input data-rtp value="${escA(ps)}" placeholder="e.g. gptclonebench, mergese">`+paperPick()+
     `<button class="del" onclick="this.closest('[data-rt]').remove()">Remove theme</button></div>`; }
 function renderResearch(){
   const R=DATA.research||{};
   const also=Array.isArray(R.also)?R.also.join(', '):'';
-  app().innerHTML = `<h2>Research statement</h2><p class="lead">Two or three sentences at the top of the homepage Research section: the questions you work on, your approach and why it matters. Don't repeat the hero introduction (labs and supervisor are named there).</p>`+FMT_HINT+
-    `<div class="item"><textarea id="rs_statement" style="min-height:110px">${escA(R.statement)}</textarea></div>`+
-    `<h2 style="margin-top:28px">Research themes</h2><p class="lead">Shown as theme cards in the Research section of the homepage (2 per row on wide screens) and on /about/, and in /publications/ ("By theme"). List each theme's papers by their slug (the "slug" field in Publications, e.g. <code>gptclonebench</code>). The /about/ and /publications/ pages update as soon as you save.</p>`+
+  app().innerHTML = `<h2>Research</h2>`+FMT_HINT+
+    `<div class="item"><label for="rs_statement" style="margin-top:0">Research statement<span class="hint">Two or three sentences at the top of the Research section: the questions you work on, how, and why it matters. Do not repeat your intro at the top of the page.</span></label><textarea id="rs_statement" style="min-height:110px">${escA(R.statement)}</textarea></div>`+
+    `<h3 style="margin-top:28px;font-size:17px">Research themes</h3><p class="lead">The theme cards in the Research section. They also show on the About page and the Publications page. Link each theme to its papers.</p>`+
     `<div id="rtRows">`+(Array.isArray(R.themes)?R.themes:[]).map(rtRow).join('')+`</div>`+
     `<button onclick="addRtRow()">+ Add theme</button>`+
-    `<label style="margin-top:16px">"Also" line: other papers (slugs, comma-separated)</label><input id="rs_also" value="${escA(also)}" placeholder="e.g. llms-threat-programming-platforms, paper-author-ranking">`+
-    `<div class="bar"><button class="primary" onclick="saveResearch()">Save Research</button></div>`+
-    `<details class="item" style="margin-top:20px"><summary style="cursor:pointer;color:#a2a5b9">Research graph (older design only)</summary>`+
-    `<p class="lead">A network diagram of your research. Add as many topics as you like. Tick <b>Main</b> for the big central circles (usually 1–3); the rest become smaller nodes that orbit and auto-connect to the nearest main topic. Keep labels short so they fit.</p>`+
+    `<label for="rs_also" style="margin-top:16px">"Also" line: other papers (page addresses, separated by commas)</label><input id="rs_also" value="${escA(also)}" placeholder="e.g. llms-threat-programming-platforms, paper-author-ranking">`+paperPick()+
+    `<details class="notused" style="margin-top:20px"><summary>Not used by the current site (kept for safety)</summary>`+
+    `<p class="lead">Research graph from the old design. Tick <b>Main</b> for the big circles. It is saved with the statement and themes.</p>`+
     `<div id="rgNodes">`+rgNodes().map(rgRow).join('')+`</div>`+
-    `<button onclick="addRgNode()">+ Add topic</button>`+
-    `<small>Saved together with the statement and themes.</small></details>`;
+    `<button onclick="addRgNode()">+ Add topic</button></details>`+
+    `<div class="bar"><button class="primary" onclick="saveResearch()">Save Research</button></div>`;
 }
-window.addRgNode=()=>{ document.getElementById('rgNodes').insertAdjacentHTML('beforeend', rgRow({})); };
-window.addRtRow=()=>{ document.getElementById('rtRows').insertAdjacentHTML('beforeend', rtRow({})); };
+// "Add a paper" picker: appends the paper's address to the comma list just before it.
+function paperPick(){ const ps=pubSlugs(); if(!ps.length) return '';
+  return `<select class="pick" aria-label="Add a paper" onchange="pickPaper(this)" style="margin-top:6px"><option value="">Add a paper…</option>`+ps.map(p=>`<option value="${escA(p.slug)}">${escA(p.title.slice(0,80))}</option>`).join('')+`</select>`; }
+window.pickPaper=(sel)=>{ const val=sel.value; sel.value=''; if(!val) return; let inp=sel.previousElementSibling; while(inp && inp.tagName!=='INPUT') inp=inp.previousElementSibling; if(!inp) return;
+  const cur=inp.value.split(/[,\n]/).map(x=>x.trim()).filter(Boolean); if(cur.indexOf(val)<0) cur.push(val); inp.value=cur.join(', '); markDirty(); };
+window.addRgNode=()=>{ document.getElementById('rgNodes').insertAdjacentHTML('beforeend', rgRow({})); markDirty(); };
+window.addRtRow=()=>{ document.getElementById('rtRows').insertAdjacentHTML('beforeend', rtRow({})); openLast('#rtRows','[data-rt]'); markDirty(); };
 window.saveResearch=()=>{
   const nodes=[...document.querySelectorAll('#rgNodes [data-rg]')].map(r=>({label:r.querySelector('[data-rgl]').value.trim(), main:r.querySelector('[data-rgm]').checked})).filter(n=>n.label);
   const themes=[...document.querySelectorAll('#rtRows [data-rt]')].map(r=>{
@@ -1299,7 +1624,7 @@ window.saveResearch=()=>{
   }).filter(t=>t.title);
   // Keep any other keys (older hubs/leaves) so nothing is lost.
   const also=v('rs_also').split(/[,\n]/).map(x=>x.trim()).filter(Boolean);
-  const data=Object.assign({}, DATA.research||{}, {nodes, themes, statement:v('rs_statement'), also}); DATA.research=data; postSection('research',data,'Research');
+  const data=Object.assign({}, DATA.research||{}, {nodes, themes, statement:v('rs_statement'), also}); DATA.research=data; return postSection('research',data,'Research');
 };
 
 // ---- Documents (CV, statements): {items:[{label,url,kind}]} ----
@@ -1316,17 +1641,20 @@ function docRow(d){
     `<label>Kind</label><select data-df="kind">${opts}</select>`+
     `<label>File link (leave empty to hide the button)</label>`+
     `<div class="uprow"><input data-df="url" data-k="url" value="${escA(d.url)}" placeholder="/uploads/… (upload a PDF) or https://…"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload PDF</button><input type="file" accept="application/pdf" hidden onchange="onPickDoc(this)"></div>`+
-    (d.url?`<small>Current: <a href="${escA(d.url)}" target="_blank" rel="noopener" style="color:#7ec8e3">${escA(d.url)}</a> · To replace it, click <b>Upload PDF</b> again (the new file gets a new address, so nobody sees the old copy) and save.</small>`:'<small>No file yet: this button is hidden on the website.</small>')+
-    `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:8px"><input type="checkbox" data-df="hidden" style="width:auto" ${hid?'checked':''} onchange="this.closest('[data-doc]').style.opacity=this.checked?'.6':''"> Hide this document from the website (keeps it in the list for later; anyone who already has the file's link can still open it, so delete the file from your host to remove it fully)</label>`+
+    (d.url?`<small>Current: <a href="${escA(d.url)}" target="_blank" rel="noopener">${escA(d.url)}</a>. To replace it, click <b>Upload PDF</b> again and save. The new file gets a new address, so nobody sees the old copy.</small>`:'<small>No file yet, so this button is hidden on the site.</small>')+
+    `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:8px"><input type="checkbox" data-df="hidden" style="width:auto" ${hid?'checked':''} onchange="this.closest('[data-doc]').style.opacity=this.checked?'.6':''"> Hide this document from the site</label><small>It stays in this list for later. Anyone who already has the file's link can still open it.</small>`+
     `</div>`;
 }
 function renderDocuments(){
-  app().innerHTML=`<h2>Documents</h2><p class="lead">Buttons for your CV and statements, in the order of this list (the first one is the solid button). They appear in the hero and Contact section and in llms.txt; the CV (or, without one, the Résumé) also appears in the top menu, the footer and every generated page. A button shows only when its file link is filled in and it is not hidden. Upload a PDF (max 20 MB${UPLOAD_LIMITS && UPLOAD_LIMITS.upload_max_filesize ? '; this server accepts uploads up to '+escA(UPLOAD_LIMITS.upload_max_filesize)+' per file and '+escA(UPLOAD_LIMITS.post_max_size)+' per request' : ''}) or paste a link. Use <b>Kind: Other</b> for anything else (e.g. "Portfolio"); the button label is free text.</p>`+
-    (DATA.documents?'':`<p class="lead" style="color:#e0b867">Documents are not in the database yet; the rows below are the defaults. Saving stores them.</p>`)+
+  const f=Object.assign({}, DEFAULT_FOOTER, DATA.footer||{});
+  app().innerHTML=`<h2>Documents</h2><p class="lead">Upload your CV and statements as PDF files. Tick Hide to keep a file off the site without deleting it.</p>`+
+    (DATA.documents?'':`<p class="lead" style="color:#e0b867">Documents are not saved yet; the rows below are the defaults. Saving stores them.</p>`)+
+    `<p class="ro">The first document is the main button. Files can be up to 20 MB${UPLOAD_LIMITS && UPLOAD_LIMITS.upload_max_filesize ? ' (your server accepts up to '+escA(UPLOAD_LIMITS.upload_max_filesize)+' per file)' : ''}.</p>`+
     `<div id="docList">`+listOf('documents','items',DEFAULT_DOCUMENTS).map(docRow).join('')+`</div>`+
-    `<button onclick="document.getElementById('docList').insertAdjacentHTML('beforeend',docRow())">+ Add document</button>`+
-    `<div class="bar"><button class="primary" onclick="saveDocuments()">Save Documents</button></div>`+
-    `<small>If no CV link is set here, the older <b>Site Settings → Resume / CV</b> link is used for the CV button.</small>`;
+    `<button onclick="document.getElementById('docList').insertAdjacentHTML('beforeend',docRow());openLast('#docList','[data-doc]');markDirty()">+ Add document</button>`+
+    `<p class="ro">The top menu button says "${escA(f.cvNavLabel||'CV')}" and the footer link says "${escA(f.cvLabel||'CV (PDF)')}". Change these words on <button type="button" class="linkbtn" onclick="navGo('footer')">Footer</button>.</p>`+
+    ((DATA.settings&&DATA.settings.resumeUrl)?`<p class="ro">An old CV link is also set in <button type="button" class="linkbtn" onclick="navGo('settings')">All site settings</button>. It is used only when this page has no CV.</p>`:'')+
+    `<div class="bar"><button class="primary" onclick="saveDocuments()">Save Documents</button></div>`;
 }
 window.onPickDoc=(fi)=>{
   const f=fi.files[0]; if(!f) return;
@@ -1345,9 +1673,9 @@ window.saveDocuments=()=>{
     return o;
   }).filter(d=>d.label||d.url);
   const bad=items.find(d=>d.url && !/^(\/|https:\/\/)/i.test(d.url));
-  if(bad){ toast('Links must start with / or https://'); return; }
+  if(bad){ toast('Links must start with / or https://'); return false; }
   const data=Object.assign({}, (DATA.documents && !Array.isArray(DATA.documents))?DATA.documents:{}, {items});
-  DATA.documents=data; postSection('documents',data,'Documents');
+  DATA.documents=data; return postSection('documents',data,'Documents');
 };
 
 // ---- Software & Data: {items:[{name,description,url,code_url,paper_slug,kind}]} ----
@@ -1366,20 +1694,21 @@ function swRow(x){
   return `<div class="item" data-sw>`+
     `<div class="item-head"><b>${escA(x.name||'New entry')}</b><span class="acts"><button class="mv" title="Move up" onclick="moveEl(this,'[data-sw]',-1)">↑</button><button class="mv" title="Move down" onclick="moveEl(this,'[data-sw]',1)">↓</button><button class="del" onclick="if(confirm('Remove this entry?')) this.closest('[data-sw]').remove()">Remove</button></span></div>`+
     `<label>Name</label><input data-wf="name" value="${escA(x.name)}">`+
-    `<label>Its own paper (required: only items that have their own tool/benchmark/dataset publication are shown)</label><select data-wf="paper_slug">${popts}</select>`+
+    `<label>Its own paper (required)<span class="hint">Only tools, benchmarks and datasets that have their own paper show on the site.</span></label><select data-wf="paper_slug">${popts}</select>`+
     `<label>Kind of paper</label><select data-wf="publication_kind">${kinds}</select>`+
     `<label>Description (one or two factual sentences)</label><textarea data-wf="description">${escA(x.description)}</textarea>`+
     `<label>Tool website (optional)</label><input data-wf="url" value="${escA(x.url)}" placeholder="https://…">`+
     `<label>Code repository (optional)</label><input data-wf="code_url" value="${escA(x.code_url)}" placeholder="https://github.com/…">`+
     `<label>Dataset (optional, e.g. a Zenodo DOI link)</label><input data-wf="dataset_url" value="${escA(x.dataset_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
-    `<label>Archived release / artifact (optional, e.g. a Zenodo DOI link)</label><input data-wf="artifact_url" value="${escA(x.artifact_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
+    `<label>Archived release (optional, e.g. a Zenodo DOI link)</label><input data-wf="artifact_url" value="${escA(x.artifact_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
     `</div>`;
 }
 function renderSoftware(){
-  app().innerHTML=`<h2>Tools &amp; Benchmarks</h2><p class="lead">The homepage <b>Tools &amp; Benchmarks</b> section. <b>Only add items that have their own tool/benchmark/dataset publication</b> (for example MergeSE, an ASE 2026 Tool Track paper, and GPTCloneBench, an ICSME 2023 benchmark paper). Code, replication packages and artifacts of other papers belong on the paper itself (Publications: code_url, artifact_url, dataset_url, tool_url). An item whose paper is not in Publications is not shown.</p>`+GEN_NOTE+
-    (DATA.software?'':`<p class="lead" style="color:#e0b867">Tools &amp; Benchmarks is not in the database yet. The rows below are the list built into the website; saving stores them.</p>`)+
+  app().innerHTML=`<h2>Tools &amp; Benchmarks</h2>`+
+    `<p class="ro">Only add a tool, benchmark or dataset that has its own paper, like MergeSE or GPTCloneBench. Code and replication packages of other papers go on that paper in Publications.</p>`+
+    (DATA.software?'':`<p class="lead" style="color:#e0b867">Tools &amp; Benchmarks is not saved yet. The rows below are the list built into the site; saving stores them.</p>`)+
     `<div id="swList">`+listOf('software','items',DEFAULT_SOFTWARE).map(swRow).join('')+`</div>`+
-    `<button onclick="document.getElementById('swList').insertAdjacentHTML('beforeend',swRow())">+ Add entry</button>`+
+    `<button onclick="document.getElementById('swList').insertAdjacentHTML('beforeend',swRow());openLast('#swList','[data-sw]');markDirty()">+ Add tool</button>`+
     `<div class="bar"><button class="primary" onclick="saveSoftware()">Save Tools &amp; Benchmarks</button></div>`;
 }
 window.saveSoftware=()=>{
@@ -1391,11 +1720,11 @@ window.saveSoftware=()=>{
     return o;
   }).filter(x=>x.name);
   const noPaper=items.find(x=>!x.paper_slug);
-  if(noPaper){ toast('Choose the paper for "'+noPaper.name+'" (required)'); return; }
+  if(noPaper){ toast('Choose the paper for "'+noPaper.name+'" (required)'); return false; }
   const badUrl=items.find(x=>['url','code_url','dataset_url','artifact_url'].some(k=>x[k] && !/^https?:\/\//i.test(x[k])));
-  if(badUrl){ toast('Links must start with https:// ("'+badUrl.name+'")'); return; }
+  if(badUrl){ toast('Links must start with https:// ("'+badUrl.name+'")'); return false; }
   const data=Object.assign({}, (DATA.software && !Array.isArray(DATA.software))?DATA.software:{}, {items});
-  DATA.software=data; postSection('software',data,'Tools & Benchmarks');
+  DATA.software=data; return postSection('software',data,'Tools & Benchmarks');
 };
 
 // ---- Methods & tools: {groups:[{group,items[]}]} ----
@@ -1408,10 +1737,11 @@ function skRow(g){
     `</div>`;
 }
 function renderSkills(){
-  app().innerHTML=`<h2>Skills &amp; Methods</h2><p class="lead">Shown as a small <b>Skills &amp; Methods</b> block at the end of <b>Experience</b> (the heading is editable under Sections &amp; Headings). List only methods and tools your papers and code repositories show you used; reviewers check. The homepage shows up to 3 groups.</p>`+
-    (DATA.skills?'':`<p class="lead" style="color:#e0b867">Skills &amp; Methods are not in the database yet. The groups below are the list built into the website; saving stores them.</p>`)+
+  app().innerHTML=`<h2>Skills &amp; Methods</h2>`+
+    `<p class="ro">List only methods and tools that your papers and code show you used. The homepage shows up to 3 groups.</p>`+
+    (DATA.skills?'':`<p class="lead" style="color:#e0b867">Skills &amp; Methods are not saved yet. The groups below are the list built into the site; saving stores them.</p>`)+
     `<div id="skList">`+listOf('skills','groups',DEFAULT_SKILLS).map(skRow).join('')+`</div>`+
-    `<button onclick="document.getElementById('skList').insertAdjacentHTML('beforeend',skRow())">+ Add group</button>`+
+    `<button onclick="document.getElementById('skList').insertAdjacentHTML('beforeend',skRow());openLast('#skList','[data-sk]');markDirty()">+ Add group</button>`+
     `<div class="bar"><button class="primary" onclick="saveSkills()">Save Skills &amp; Methods</button></div>`;
 }
 window.saveSkills=()=>{
@@ -1420,7 +1750,7 @@ window.saveSkills=()=>{
     items:el.querySelector('[data-kf="items"]').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)
   })).filter(g=>g.group && g.items.length);
   const data=Object.assign({}, (DATA.skills && !Array.isArray(DATA.skills))?DATA.skills:{}, {groups});
-  DATA.skills=data; postSection('skills',data,'Skills & Methods');
+  DATA.skills=data; return postSection('skills',data,'Skills & Methods');
 };
 
 // ---- Custom sections (user-added, block-based) ----
@@ -1474,26 +1804,27 @@ function blockEditor(b){
 function sectionEditor(s){
   return `<div class="item" data-cs data-id="${escA(s.id)}">`+
     `<div class="item-head"><b>Section</b><span class="acts"><button class="del" data-id="${escA(s.id)}" onclick="removeCustom(this.dataset.id)">Remove section</button></span></div>`+
-    `<label>Menu label (top nav)</label><input data-f="nav" value="${escA(s.nav)}">`+
-    `<label>Badge (small pill above title)</label><input data-f="badge" value="${escA(s.badge)}">`+
-    `<label>Title</label><input data-f="title" value="${escA(s.title)}">`+
-    `<label>Description (subtitle)</label><textarea data-f="subtitle">${escA(s.subtitle)}</textarea>`+
+    `<label>Name in the top menu (optional)</label><input data-f="nav" value="${escA(s.nav)}">`+
+    `<label>Heading</label><input data-f="title" value="${escA(s.title)}">`+
+    `<label>Description</label><textarea data-f="subtitle">${escA(s.subtitle)}</textarea>`+
+    `<details class="notused"><summary>Not used by the current site (kept for safety)</summary><label>Badge</label><input data-f="badge" value="${escA(s.badge)}"></details>`+
     `<h3 style="margin:14px 0 6px;color:#7ec8e3;font-size:14px">Content blocks</h3>`+
     `<div class="blocks">`+normBlocks(s).map(blockEditor).join('')+`</div>`+
     `<div style="display:flex;gap:8px;margin-top:8px"><button onclick="addBlock(this,'text')">+ Text</button><button onclick="addBlock(this,'image')">+ Image</button><button onclick="addBlock(this,'cards')">+ Cards</button></div>`+
     `</div>`;
 }
 function renderCustom(){
-  app().innerHTML = `<h2>Custom Sections</h2><p class="lead">Build your own sections (e.g. Teaching, Talks, Projects) by stacking <b>text</b>, <b>image</b> and <b>card</b> blocks in any order. They appear on the site and in <b>Page Layout</b>, where you can reorder or hide them like any built-in section.</p>`+FMT_HINT+
+  app().innerHTML = `<h2>Custom Sections</h2><p class="lead intro">Build your own sections.</p><p class="ro">Stack <b>text</b>, <b>image</b> and <b>card</b> blocks in any order. You can move or hide these sections on Show or hide sections, like any other section.</p>`+FMT_HINT+
     `<div style="margin-bottom:14px"><button onclick="addCustom()">+ Add section</button></div>`+
-    `<div id="customList">`+ (customSections.length ? customSections.map(sectionEditor).join('') : `<p class="lead">No custom sections yet — add one above.</p>`) +`</div>`+
+    `<div id="customList">`+ (customSections.length ? customSections.map(sectionEditor).join('') : `<p class="lead">No sections yet. Add one above.</p>`) +`</div>`+
     `<div class="bar"><button class="primary" onclick="saveCustom()">Save Custom Sections</button></div>`;
+  decorate();
 }
-window.addCard=(btn)=>{ btn.previousElementSibling.insertAdjacentHTML('beforeend', cardEditor({})); };
-window.addBlock=(btn,type)=>{ btn.closest('[data-cs]').querySelector('.blocks').insertAdjacentHTML('beforeend', blockEditor({type})); };
+window.addCard=(btn)=>{ btn.previousElementSibling.insertAdjacentHTML('beforeend', cardEditor({})); markDirty(); };
+window.addBlock=(btn,type)=>{ btn.closest('[data-cs]').querySelector('.blocks').insertAdjacentHTML('beforeend', blockEditor({type})); markDirty(); };
 window.moveBlock=(btn,dir)=>{ const bl=btn.closest('[data-block]'); if(dir<0){ const p=bl.previousElementSibling; if(p&&p.matches('[data-block]')) bl.parentNode.insertBefore(bl,p); } else { const n=bl.nextElementSibling; if(n&&n.matches('[data-block]')) bl.parentNode.insertBefore(n,bl); } };
-window.addCustom=()=>{ customSections=collectCustom(); const id='custom-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); customSections.push({id,nav:'',badge:'',title:'',subtitle:'',blocks:[{type:'text',text:''}]}); renderCustom(); };
-window.removeCustom=(id)=>{ customSections=collectCustom().filter(s=>s.id!==id); renderCustom(); };
+window.addCustom=()=>{ customSections=collectCustom(); const id='custom-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); customSections.push({id,nav:'',badge:'',title:'',subtitle:'',blocks:[{type:'text',text:''}]}); renderCustom(); markDirty(); };
+window.removeCustom=(id)=>{ customSections=collectCustom().filter(s=>s.id!==id); renderCustom(); markDirty(); };
 window.saveCustom=async()=>{
   customSections=collectCustom();
   layoutOrder=normLayout(layoutOrder);
@@ -1505,7 +1836,8 @@ window.saveCustom=async()=>{
     DATA.customSections=customSections; DATA.sectionOrder=layoutForSave();
     toast((a.ok&&b.ok&&c.ok)?'Custom sections saved ✓':('Error: '+((a.error||b.error||c.error)||'failed')));
     if(a.live||b.live||c.live) homeSnapshot();
-  }catch(e){ toast('Network error'); }
+    return !!(a.ok&&b.ok&&c.ok);
+  }catch(e){ toast('Network error'); return false; }
 };
 
 // ---- Social links (editable, add/hide/reorder) ----
@@ -1532,20 +1864,21 @@ function socialRow(l){
 const DEFAULT_SOCIALS=[{"platform": "scholar", "label": "Google Scholar", "url": "https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en", "hidden": false}, {"platform": "linkedin", "label": "LinkedIn", "url": "https://www.linkedin.com/in/palashranjanroy/", "hidden": false}, {"platform": "github", "label": "GitHub", "url": "https://github.com/Roy101", "hidden": false}, {"platform": "orcid", "label": "ORCID", "url": "https://orcid.org/0000-0001-9470-4233", "hidden": false}, {"platform": "dblp", "label": "dblp", "url": "https://dblp.org/pid/355/4465.html", "hidden": false}, {"platform": "researchgate", "label": "ResearchGate", "url": "https://www.researchgate.net/profile/Palash_Roy", "hidden": false}, {"platform": "x", "label": "X", "url": "https://x.com/Palash16355210", "hidden": false}, {"platform": "instagram", "label": "Instagram", "url": "https://www.instagram.com/checkoutroy/?hl=en", "hidden": true}, {"platform": "facebook", "label": "Facebook", "url": "https://www.facebook.com/pial.roy.3705/", "hidden": true}];
 function socLinks(){ return (DATA.socials && Array.isArray(DATA.socials.links)) ? DATA.socials.links : DEFAULT_SOCIALS; }
 function renderSocials(){
-  app().innerHTML = `<h2>Social Links</h2><p class="lead">Profile links with small monochrome logos in the Contact section, the footer, the blog and the generated pages. Pick a platform (sets the logo), add a label and URL. Reorder with the arrows, or <b>Hide</b> any link (hidden links appear nowhere, including search data). Facebook and Instagram show only when not hidden. The hero shows the links named under <b>Site Settings → Hero links</b> (by default Google Scholar, LinkedIn, GitHub and Email).</p>`+GEN_NOTE+
+  app().innerHTML = `<h2>Social Links</h2><p class="lead">Your profiles. They show in Contact, in the footer and, if ticked on Top of the page, under your name.</p>`+
+    `<p class="ro">Pick the site (it sets the small logo), add a label and the link. Use the arrows to reorder. A hidden link shows nowhere.</p>`+
     `<div id="socList">`+(socLinks().length?socLinks().map(socialRow).join(''):'')+`</div>`+
     `<button onclick="addSoc()">+ Add social link</button>`+
     `<div class="bar"><button class="primary" onclick="saveSocials()">Save Social Links</button></div>`;
 }
-window.addSoc=()=>{ document.getElementById('socList').insertAdjacentHTML('beforeend', socialRow({platform:'linkedin',label:'',url:'',hidden:false})); };
+window.addSoc=()=>{ document.getElementById('socList').insertAdjacentHTML('beforeend', socialRow({platform:'linkedin',label:'',url:'',hidden:false})); markDirty(); };
 window.moveSoc=(btn,dir)=>{ const el=btn.closest('[data-soc]'); if(dir<0){const p=el.previousElementSibling; if(p&&p.matches('[data-soc]')) el.parentNode.insertBefore(el,p);} else {const n=el.nextElementSibling; if(n&&n.matches('[data-soc]')) el.parentNode.insertBefore(n,el);} };
-window.toggleSoc=(btn)=>{ const el=btn.closest('[data-soc]'); const h=el.querySelector('[data-sf="hidden"]'); const now=h.value!=='1'; h.value=now?'1':''; el.style.opacity=now?'.55':''; btn.textContent=now?'Show':'Hide'; };
+window.toggleSoc=(btn)=>{ const el=btn.closest('[data-soc]'); const h=el.querySelector('[data-sf="hidden"]'); const now=h.value!=='1'; h.value=now?'1':''; el.style.opacity=now?'.55':''; btn.textContent=now?'Show':'Hide'; markDirty(); };
 window.saveSocials=()=>{
   const links=[...document.querySelectorAll('#socList [data-soc]')].map(el=>{
     const g=(k)=>{ const n=el.querySelector('[data-sf="'+k+'"]'); return n?n.value.trim():''; };
     return { platform:g('platform'), label:g('label'), url:g('url'), hidden: el.querySelector('[data-sf="hidden"]').value==='1' };
   }).filter(l=>l.url);
-  const data={links}; DATA.socials=data; postSection('socials',data,'Social links');
+  const data={links}; DATA.socials=data; return postSection('socials',data,pageToast('socials','Social links'));
 };
 
 // ---- Identity: name, name variants, ORCID, email, organisations, scholarly IDs ----
@@ -1563,10 +1896,10 @@ const ID_DEFAULTS = {name:'Palash Ranjan Roy', givenName:'Palash', additionalNam
   affiliation:[{id:'usask',type:'CollegeOrUniversity',name:'University of Saskatchewan',url:'https://www.usask.ca/',sameAs:'https://www.wikidata.org/wiki/Q1514848'}],
   memberOf:[{name:'Software Research Lab (SRLab)',url:'https://srlab.usask.ca/'},{name:'Interactive Software Engineering and Analytics (iSE) Lab',url:'https://ise.usask.ca/'}],
   alumniOf:[{id:'brac',name:'BRAC University',url:'https://www.bracu.ac.bd/',sameAs:'https://www.wikidata.org/wiki/Q4836325'},{name:'University of Saskatchewan'}]};
-const ID_ORG_FIELDS={identifiers:[['propertyID','Name (e.g. ORCID, dblp, Wikidata)'],['value','ID'],['url','Profile link (https://…)']],
+const ID_ORG_FIELDS={identifiers:[['propertyID','Site name (e.g. ORCID, dblp, Wikidata)'],['value','Your ID there'],['url','Profile link (https://…)']],
   affiliation:[['name','Organisation'],['url','Website'],['sameAs','Wikidata link (optional)']],
   memberOf:[['name','Lab or group'],['url','Website']],
-  alumniOf:[['name','School (same name as an affiliation = the same organisation)'],['url','Website'],['sameAs','Wikidata link (optional)']]};
+  alumniOf:[['name','School (use the same name as an affiliation for the same place)'],['url','Website'],['sameAs','Wikidata link (optional)']]};
 function idRow(kind,o){
   o=o||{}; const keep={}; Object.keys(o).forEach(k=>{ if(!ID_ORG_FIELDS[kind].some(([f])=>f===k)) keep[k]=o[k]; });
   return `<div class="row" data-idr="${kind}" data-keep="${escA(JSON.stringify(keep))}" style="flex-wrap:wrap">`+ID_ORG_FIELDS[kind].map(([f,ph])=>`<input data-f="${f}" value="${escA(o[f])}" placeholder="${escA(ph)}" aria-label="${escA(ph)}" style="flex:1;min-width:150px">`).join('')+
@@ -1574,31 +1907,35 @@ function idRow(kind,o){
 }
 function renderIdentity(){
   const d=Object.assign({}, ID_DEFAULTS, (DATA.identity && typeof DATA.identity==='object' && !Array.isArray(DATA.identity)) ? DATA.identity : {});
-  const t=(id,lab,val,extra)=>`<label for="${id}">${lab}</label><input id="${id}" value="${escA(val)}" ${extra||''}>`;
-  const list=(kind,title,help)=>`<div class="item"><div class="item-head"><b>${title}</b></div><p class="lead" style="margin:4px 0">${help}</p><div id="idl_${kind}">${(Array.isArray(d[kind])?d[kind]:[]).map(o=>idRow(kind,o)).join('')}</div><button onclick="document.getElementById('idl_${kind}').insertAdjacentHTML('beforeend',idRow('${kind}'))">+ Add</button></div>`;
-  app().innerHTML=`<h2>Identity</h2><p class="lead">Your name and the facts search engines and AI assistants use to recognise you. They appear in the header, the hero, <code>/about/</code>, every paper page, the footer, the sharing previews, the search data (JSON-LD) and <code>llms.txt</code>.</p>`+GEN_NOTE+
-    (DATA.identity?'':`<p class="lead" style="color:#e0b867">Identity is not in the database yet; the fields show the built-in values. Saving stores them (nothing on the site changes unless you edit a field).</p>`)+
-    `<div class="item"><div class="item-head"><b>Name</b></div>`+
-    t('id_name','Full name (header, hero heading, page titles, search data)',d.name)+
-    `<div class="row" style="flex-wrap:wrap"><div style="flex:1;min-width:140px">${t('id_given','Given name',d.givenName)}</div><div style="flex:1;min-width:140px">${t('id_additional','Middle name',d.additionalName)}</div><div style="flex:1;min-width:140px">${t('id_family','Family name',d.familyName)}</div></div>`+
-    `<label for="id_alt">Other spellings of your name, one per line (search data "alternateName"; also used to bold your name in author lists)</label><textarea id="id_alt" style="min-height:110px">${escA((Array.isArray(d.alternateNames)?d.alternateNames:[]).join('\n'))}</textarea>`+
-    t('id_pub','"Published as" line (hero, /about/, paper pages, /publications/)',d.publishedAs)+
-    `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:8px"><input type="checkbox" id="id_showpub" style="width:auto" ${d.showPublishedAs!==false?'checked':''}> Show the "Published as" line</label>`+
-    `<label for="id_pronoun">Pronoun used in generated sentences (llms.txt, /publications/, /photos/)</label><select id="id_pronoun">${[['he','he / his'],['she','she / her'],['they','they / their']].map(([k,l])=>`<option value="${k}" ${d.pronoun===k?'selected':''}>${l}</option>`).join('')}</select>`+
+  const t=(id,lab,val,extra,hint)=>`<label for="${id}">${lab}${hint?`<span class="hint">${hint}</span>`:''}</label><input id="${id}" value="${escA(val)}" ${extra||''}>`;
+  const part=(name,html)=>`<div data-part="${name}">${html}</div>`;
+  const list=(kind,title,help)=>`<div class="item" data-part="${kind}"><div class="item-head"><b>${title}</b></div>${help?`<p class="lead" style="margin:4px 0">${help}</p>`:''}<div id="idl_${kind}">${(Array.isArray(d[kind])?d[kind]:[]).map(o=>idRow(kind,o)).join('')}</div><button onclick="document.getElementById('idl_${kind}').insertAdjacentHTML('beforeend',idRow('${kind}'));markDirty()">+ Add</button></div>`;
+  app().innerHTML=`<h2>Identity</h2><p class="lead intro">Your name and profile details.</p>`+
+    (DATA.identity?'':`<p class="lead" style="color:#e0b867">Your name details are not saved yet; the boxes show the built-in values. Saving stores them. Nothing on the site changes unless you edit a box.</p>`)+
+    `<div class="item">`+
+    part('name',t('id_name','Full name',d.name,'','In the header, at the top of the homepage and in page titles.'))+
+    part('alt',`<label for="id_alt">Other spellings of your name, one per line<span class="hint">Used to bold your name in author lists.</span></label><textarea id="id_alt" style="min-height:110px">${escA((Array.isArray(d.alternateNames)?d.alternateNames:[]).join('\n'))}</textarea>`)+
+    part('pub',t('id_pub',"'Published as' line",d.publishedAs,'','Shown at the top of the homepage, on the About page and on paper pages.')+
+      `<label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#e8e8ef;margin-top:8px"><input type="checkbox" id="id_showpub" style="width:auto" ${d.showPublishedAs!==false?'checked':''}> Show the "Published as" line</label>`)+
+    part('email',t('id_email','Public email',d.email,'type="email"','In Contact, the footer and every page.'))+
+    part('orcid',t('id_orcid','ORCID iD (like 0000-0001-2345-678X)',d.orcid,'pattern="\\d{4}-\\d{4}-\\d{4}-\\d{3}[\\dX]"'))+
     `</div>`+
-    `<div class="item"><div class="item-head"><b>Contact and role</b></div>`+
-    t('id_email','Public email (footer, contact section, every page, llms.txt, search data)',d.email,'type="email"')+
-    t('id_orcid','ORCID iD (format 0000-0000-0000-0000)',d.orcid,'pattern="\\d{4}-\\d{4}-\\d{4}-\\d{3}[\\dX]"')+
-    t('id_job','Job title (search data "jobTitle", sharing title)',d.jobTitle)+
-    `<label for="id_summary">Summary: completes the sentence "${escA(d.name)} is a …" (search data description, llms.txt)</label><textarea id="id_summary">${escA(d.summary)}</textarea>`+
-    `<label for="id_labs">Labs and supervisor sentence (llms.txt)</label><textarea id="id_labs">${escA(d.labsLine)}</textarea>`+
-    `<label for="id_dis">Disambiguation sentence (llms.txt: tells AI assistants which person you are)</label><textarea id="id_dis">${escA(d.disambiguation)}</textarea>`+
-    t('id_fileslug','File-name prefix for uploaded documents (e.g. palash-ranjan-roy → palash-ranjan-roy-cv-….pdf)',d.fileSlug)+
-    `</div>`+
-    list('identifiers','Scholarly profiles and IDs','Shown on <code>/about/</code> under "Profiles and contact", in llms.txt and in the search data (identifier and sameAs). Your social links are added to sameAs automatically (Site → Social Links).')+
-    list('affiliation','Affiliation (where you work now)','The first one is used for the sharing title and as the parent of your labs.')+
+    list('identifiers','Your profile pages for search engines (Google Scholar, ORCID, DBLP and others)','Shown on the About page under "Profiles and contact". Search engines also read them. Your Profile links are added by themselves.')+
+    `<details class="more item" data-part="seofold"><summary>For search engines (rarely needed)</summary>`+
+    `<p class="lead" style="margin:8px 0 0">Only search engines and AI tools read these. They are not shown on your pages.</p>`+
+    part('names',`<div class="row" style="flex-wrap:wrap"><div style="flex:1;min-width:140px">${t('id_given','Given name',d.givenName)}</div><div style="flex:1;min-width:140px">${t('id_additional','Middle name',d.additionalName)}</div><div style="flex:1;min-width:140px">${t('id_family','Family name',d.familyName)}</div></div>`)+
+    part('pronoun',`<label for="id_pronoun">Pronoun used in sentences made for you</label><select id="id_pronoun">${[['he','he / his'],['she','she / her'],['they','they / their']].map(([k,l])=>`<option value="${k}" ${d.pronoun===k?'selected':''}>${l}</option>`).join('')}</select>`)+
+    part('job',t('id_job','Job title',d.jobTitle,'','Also used in the title of shared links.'))+
+    part('summary',`<label for="id_summary">Summary: finishes the sentence "${escA(d.name)} is a …"</label><textarea id="id_summary">${escA(d.summary)}</textarea>`)+
+    part('labs',`<label for="id_labs">Labs and supervisor sentence</label><textarea id="id_labs">${escA(d.labsLine)}</textarea>`)+
+    part('dis',`<label for="id_dis">Which person you are (tells AI tools you are not another person with the same name)</label><textarea id="id_dis">${escA(d.disambiguation)}</textarea>`)+
+    list('affiliation','Where you work now','The first one is used in the title of shared links.')+
     list('memberOf','Labs and research groups','')+
     list('alumniOf','Schools you studied at','')+
+    `</details>`+
+    `<details class="more item" data-part="techfold"><summary>Technical</summary>`+
+    part('fileslug',t('id_fileslug','Start of the file names of your uploads',d.fileSlug,'','For example palash-ranjan-roy gives palash-ranjan-roy-cv-….pdf.'))+
+    `</details>`+
     `<div class="bar"><button class="primary" onclick="saveIdentity()">Save Identity</button></div>`;
 }
 window.saveIdentity=()=>{
@@ -1608,17 +1945,17 @@ window.saveIdentity=()=>{
     return o;
   }).filter(o=>kind==='identifiers' ? (o.propertyID && o.value) : o.name);
   const bad=['identifiers','affiliation','memberOf','alumniOf'].some(k=>rows(k).some(o=>['url','sameAs'].some(f=>o[f] && !/^https?:\/\/\S+$/i.test(o[f]))));
-  if(bad){ toast('Links must start with https://'); return; }
+  if(bad){ toast('Not saved. A profile link must start with https://. Open Name and IDs for search engines to fix it.'); return false; }
   const email=v('id_email'), orcid=v('id_orcid');
-  if(email && !/^[^\s@<>"'&]+@[^\s@<>"'&]+\.[^\s@<>"'&]+$/.test(email)){ toast('Please enter a valid email address'); return; }
-  if(orcid && !/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(orcid)){ toast('ORCID must look like 0000-0001-2345-678X'); return; }
+  if(email && !/^[^\s@<>"'&]+@[^\s@<>"'&]+\.[^\s@<>"'&]+$/.test(email)){ toast('Please enter a valid email address'); return false; }
+  if(orcid && !/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/.test(orcid)){ toast('ORCID must look like 0000-0001-2345-678X'); return false; }
   const prev=(DATA.identity && typeof DATA.identity==='object' && !Array.isArray(DATA.identity)) ? DATA.identity : {};
   const data=Object.assign({}, prev, {name:v('id_name'), givenName:v('id_given'), additionalName:v('id_additional'), familyName:v('id_family'),
     alternateNames:document.getElementById('id_alt').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean), publishedAs:v('id_pub'), showPublishedAs:document.getElementById('id_showpub').checked,
     pronoun:document.getElementById('id_pronoun').value, email, orcid, jobTitle:v('id_job'), summary:v('id_summary'), labsLine:v('id_labs'), disambiguation:v('id_dis'), fileSlug:v('id_fileslug'),
     identifiers:rows('identifiers'), affiliation:rows('affiliation'), memberOf:rows('memberOf'), alumniOf:rows('alumniOf')});
-  if(!data.name){ toast('The name cannot be empty'); return; }
-  DATA.identity=data; postSection('identity',data,'Identity');
+  if(!data.name){ toast('The name cannot be empty'); return false; }
+  DATA.identity=data; return postSection('identity',data,pageToast('identity','Identity'));
 };
 
 // ---- Profile photo upload (Home / Hero and Biography): resized copies made on the server ----
@@ -1630,20 +1967,21 @@ window.onPickHeadshot=(fi,target)=>{
     document.getElementById(target+'_photo').value=j.url;
     const st=document.getElementById(target+'_photoset'); if(st) st.value=j.photoSet?JSON.stringify(j.photoSet):'';
     const msg=document.getElementById(target+'_photomsg');
-    if(msg) msg.innerHTML=(j.resized?`<span style="color:#8fe3a0">Resized: ${j.photoSet.srcset.length} WebP sizes + a ${j.photoSet.w} px JPEG for sharing previews.</span>`:'')+(j.warning?` <span style="color:#e0b867">${escA(j.warning)}</span>`:'')+' Click <b>Save</b> below to publish it.';
+    if(msg) msg.innerHTML=(j.resized?`<span style="color:#8fe3a0">Resized copies are ready (${j.photoSet.srcset.length} sizes, plus one for shared links).</span>`:'')+(j.warning?` <span style="color:#e0b867">${escA(j.warning)}</span>`:'')+' Click <b>Save</b> below to publish it.';
+    markDirty();
     const wrap=document.getElementById(target+'_photo').closest('.imgfield'); let th=wrap.querySelector('img.thumb');
     if(!th){ th=document.createElement('img'); th.className='thumb'; wrap.appendChild(th); } th.src=j.url;
   });
 };
 function headshotField(target,photo,set,alt){
   return `<div class="item imgfield"><div class="item-head"><b>Profile photo</b></div>`+
-    `<p class="lead" style="margin:4px 0">Upload a JPG, PNG or WebP photo (up to 15 MB). The server checks that it really is an image, crops it to a centred square and makes the small copies the homepage loads (200–640 px WebP) and a 1200 px JPEG for sharing previews (og:image). Each upload gets new file names, so visitors never see the old photo from their browser cache. Leave the link empty to use the built-in headshot.</p>`+
-    `<div class="uprow"><input data-k="image" id="${target}_photo" value="${escA(photo||'')}" placeholder="/uploads/headshot-….jpg (empty = built-in photo)" aria-label="Profile photo link"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload new profile photo</button><input type="file" accept="image/jpeg,image/png,image/webp" hidden onchange="onPickHeadshot(this,'${target}')"></div>`+
-    `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:8px"><input type="checkbox" id="${target}_crop" style="width:auto" checked> Crop to a square (centred) when uploading</label>`+
+    `<p class="lead" style="margin:4px 0">Use a clear photo, up to 15 MB. It is cropped to a square and resized for you. Leave the link empty to use the built-in photo.</p>`+
+    `<div class="uprow"><input data-k="image" id="${target}_photo" value="${escA(photo||'')}" placeholder="/uploads/headshot-….jpg (empty uses the built-in photo)" aria-label="Profile photo link"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload new profile photo</button><input type="file" accept="image/jpeg,image/png,image/webp" hidden onchange="onPickHeadshot(this,'${target}')"></div>`+
+    `<label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#e8e8ef;margin-top:8px"><input type="checkbox" id="${target}_crop" style="width:auto" checked> Crop to a square (centred) when uploading</label>`+
     `<input type="hidden" id="${target}_photoset" value="${escA(set?JSON.stringify(set):'')}">`+
-    (target==='h'?`<label for="h_photoalt">Photo description for screen readers (alt text; empty = your name)</label><input id="h_photoalt" value="${escA(alt||'')}">`:'')+
-    `<small id="${target}_photomsg">${set&&set.jpg===photo?'Resized copies are in use.':(photo?'Single size (uploaded before resizing was available, or pasted by hand). Upload again to get the resized copies.':'')}</small>`+
-    `<div><button type="button" onclick="document.getElementById('${target}_photo').value='';document.getElementById('${target}_photoset').value='';toast('Photo cleared: click Save to use the built-in photo')">Use the built-in photo</button></div>`+
+    (target==='h'?`<label for="h_photoalt">What the photo shows (read aloud to people who cannot see it; empty uses your name)</label><input id="h_photoalt" value="${escA(alt||'')}">`:'')+
+    `<small id="${target}_photomsg">${set&&set.jpg===photo?'Resized copies are in use.':(photo?'One size only. Upload the photo again to get the resized copies.':'')}</small>`+
+    `<div><button type="button" onclick="document.getElementById('${target}_photo').value='';document.getElementById('${target}_photoset').value='';markDirty();toast('Photo cleared: click Save to use the built-in photo')">Use the built-in photo</button></div>`+
     (photo?`<img class="thumb" src="${escA(photo)}" alt="">`:'')+`</div>`;
 }
 
@@ -1651,23 +1989,25 @@ function headshotField(target,photo,set,alt){
 const DEFAULT_FOOTER = {"name": "Palash Ranjan Roy", "tagline": "PhD Researcher in Computer Science · University of Saskatchewan", "email": "palash.roy@usask.ca", "showSocials": true, "copyright": "© {year} Palash Ranjan Roy · All rights reserved"};
 function renderFooter(){
   const f = Object.assign({}, DEFAULT_FOOTER, DATA.footer||{});
-  app().innerHTML = `<h2>Footer</h2><p class="lead">The footer at the bottom of every page.</p>`+
+  app().innerHTML = `<h2>Footer</h2><p class="lead intro">The footer at the bottom of every page.</p>`+
     `<div class="item">`+
-    `<label>Name (empty = your name from Identity)</label><input id="ft_name" value="${escA(f.name)}">`+
-    `<label>Tagline (not shown in the 2026-11 design)</label><input id="ft_tagline" value="${escA(f.tagline)}">`+
-    `<label>Email (used only when Identity has no email)</label><input id="ft_email" value="${escA(f.email)}">`+
-    `<label>Copyright line ({year} = the current year, so it never goes out of date; {name} = your name)</label><input id="ft_copyright" value="${escA(f.copyright)}" placeholder="© {year} {name} · All rights reserved">`+
-    `<label>CV link label in the footer and the phone menu (empty = "CV (PDF)" for a PDF, else "CV")</label><input id="ft_cvlabel" value="${escA(f.cvLabel||'')}">`+
-    `<label>CV button label in the top menu (empty = "CV")</label><input id="ft_cvnav" value="${escA(f.cvNavLabel||'')}">`+
-    `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:12px"><input type="checkbox" id="ft_showsoc" style="width:auto" ${f.showSocials!==false?'checked':''}> Show social icons in the footer</label>`+
+    `<label for="ft_copyright">Copyright line<span class="hint">Write {year} for the current year, so it never goes out of date. {name} is your name.</span></label><input id="ft_copyright" value="${escA(f.copyright)}" placeholder="© {year} {name} · All rights reserved">`+
+    `<label for="ft_cvlabel">CV link text in the footer and the phone menu (empty uses "CV (PDF)")</label><input id="ft_cvlabel" value="${escA(f.cvLabel||'')}">`+
+    `<label for="ft_cvnav">CV button text in the top menu (empty uses "CV")</label><input id="ft_cvnav" value="${escA(f.cvNavLabel||'')}">`+
+    `<label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#e8e8ef;margin-top:14px"><input type="checkbox" id="ft_showsoc" style="width:auto" ${f.showSocials!==false?'checked':''}> Show your profile icons in the footer</label>`+
+    `<details class="more"><summary>More details</summary>`+
+    `<label for="ft_name">Name in the footer, only if it should differ from your name</label><input id="ft_name" value="${escA(f.name)}">`+
+    `<label for="ft_email">Backup email, used only when Name, email and ORCID has no email</label><input id="ft_email" value="${escA(f.email)}">`+
+    `</details>`+
+    `<details class="notused"><summary>Not used by the current site (kept for safety)</summary><label for="ft_tagline">Tagline</label><input id="ft_tagline" value="${escA(f.tagline)}"></details>`+
     `</div>`+
-    `<div class="bar"><button class="primary" onclick="saveFooter()">Save Footer</button></div>`+
-    `<small>Edit the icons themselves under <b>Social Links</b>.</small>`;
+    `<p class="ro">The icons come from <button type="button" class="linkbtn" onclick="navGo('socials')">Profile links</button>.</p>`+
+    `<div class="bar"><button class="primary" onclick="saveFooter()">Save Footer</button></div>`;
 }
 window.saveFooter=()=>{
   const prev=(DATA.footer && typeof DATA.footer==='object' && !Array.isArray(DATA.footer)) ? DATA.footer : {};
   const data=Object.assign({}, prev, {name:v('ft_name'),tagline:v('ft_tagline'),email:v('ft_email'),copyright:v('ft_copyright'),cvLabel:v('ft_cvlabel'),cvNavLabel:v('ft_cvnav'),showSocials:document.getElementById('ft_showsoc').checked});
-  DATA.footer=data; postSection('footer',data,'Footer');
+  DATA.footer=data; return postSection('footer',data,'Footer');
 };
 
 // ---- Collaboration / consultation call-to-action ----
@@ -1675,22 +2015,29 @@ const DEFAULT_CONSULTATION = {"description": "The best way to reach me is by ema
 function renderConsultation(){
   const c = Object.assign({}, DEFAULT_CONSULTATION, DATA.consultation||{});
   if(!Array.isArray(c.points)) c.points = [];
-  app().innerHTML = `<h2>Collaboration</h2><p class="lead">In the 2026-11 design only the <b>Description</b> is shown: it is the one line under your email in the Contact section. Keep it neutral (no topic list). The booking link, button and bullet points are used only by the older design.</p>`+FMT_HINT+
+  const em=(DATA.identity && DATA.identity.email) || ID_DEFAULTS.email;
+  app().innerHTML = `<h2>Collaboration</h2><p class="lead intro">The sentence under your email in Contact.</p>`+FMT_HINT+
     `<div class="item">`+
-    `<label>Description</label><textarea id="cn_desc">${escA(c.description)}</textarea>`+
-    `<label>Booking link (Calendly / Cal.com / etc.)</label><input id="cn_url" value="${escA(c.bookingUrl)}" placeholder="https://calendly.com/…  (leave blank to use email)">`+
-    `<label>Email for requests <span style="color:#8a8a95;font-weight:400">— used when no booking link above; the button opens the visitor's email to this address</span></label><input id="cn_email" value="${escA(c.email)}" placeholder="palash.roy@usask.ca">`+
-    `<label>Button label</label><input id="cn_btn" value="${escA(c.buttonLabel)}">`+
-    `</div>`+
-    `<h3 style="margin:14px 0 6px;color:#7ec8e3;font-size:14px">What you offer (bullet points)</h3>`+
+    `<label for="cn_desc">The sentence under your email<span class="hint">One short, plain line. For example: The best way to reach me is by email.</span></label><textarea id="cn_desc">${escA(c.description)}</textarea>`+
+    `<p class="ro">Your email comes from <button type="button" class="linkbtn" onclick="navGo('identity:basic')">Name, email and ORCID</button>: ${escA(em)}.</p>`+
+    `<details class="more"><summary>More details</summary>`+
+    `<label for="cn_email">Backup email, used only when no other email is set</label><input id="cn_email" value="${escA(c.email)}" placeholder="palash.roy@usask.ca">`+
+    `</details>`+
+    `<details class="notused"><summary>Not used by the current site (kept for safety)</summary>`+
+    `<label for="cn_url">Booking link</label><input id="cn_url" value="${escA(c.bookingUrl)}" placeholder="https://calendly.com/…">`+
+    `<label for="cn_btn">Button text</label><input id="cn_btn" value="${escA(c.buttonLabel)}">`+
+    `<label>Bullet points</label>`+
     `<div id="cn_points">`+(c.points||[]).map(p=>`<div class="row" data-r><input value="${escA(p)}" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addCnPoint()">+ Add point</button>`+
+    `</details>`+
+    `</div>`+
+    `<p class="ro">Your profile links in Contact come from <button type="button" class="linkbtn" onclick="navGo('socials')">Profile links</button>, and your documents from <button type="button" class="linkbtn" onclick="navGo('documents')">CV and documents</button>.</p>`+
     `<div class="bar"><button class="primary" onclick="saveConsultation()">Save Collaboration</button></div>`;
 }
 window.addCnPoint=()=>{const d=document.getElementById('cn_points');const el=document.createElement('div');el.className='row';el.setAttribute('data-r','');el.innerHTML='<input style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button>';d.appendChild(el);};
 window.saveConsultation=()=>{
   const points=[...document.querySelectorAll('#cn_points [data-r] input')].map(i=>i.value.trim()).filter(Boolean);
   const data={description:v('cn_desc'),points,buttonLabel:v('cn_btn'),bookingUrl:v('cn_url'),email:v('cn_email').trim()};
-  DATA.consultation=data; postSection('consultation',data,'Collaboration');
+  DATA.consultation=data; return postSection('consultation',data,pageToast('consultation','Collaboration'));
 };
 
 // ---- Visitors (aggregate visitor countries; data from index.php?action=visitors) ----
@@ -1709,7 +2056,7 @@ async function visLoad(){
 function renderVisitors(){
   const d=VIS.data, L=visLine();
   const rg=d && d.ranges ? d.ranges[VIS.range] : null;
-  let html=`<h2>Visitors</h2><p class="lead">Roughly where your visitors come from, by country. Counted on the homepage and blog: one visit per network per day.</p>`;
+  let html=`<h2>Visitors</h2><p class="lead intro">Where your visitors come from.</p><p class="ro">Roughly where your visitors come from, by country. Counted on the homepage and blog, one visit per network per day.</p>`;
   html+=`<div class="item" data-vis><div class="item-head"><b>Countries</b><div class="acts" role="group" aria-label="Time range">`+
     VIS_RANGES.map(([k,l])=>`<button type="button" aria-pressed="${VIS.range===k}" style="${VIS.range===k?'background:#35c7ff;color:#0c0d16;font-weight:600':''}" onclick="visRange('${k}')">${l}</button>`).join('')+`</div></div>`;
   if(!d && !VIS.err) html+=`<p class="lead" role="status">Loading…</p>`;
@@ -1732,14 +2079,15 @@ function renderVisitors(){
     chk('vis_show', L.show, 'Show "visitors from N countries" on the website', 'One small line in the footer of the homepage and blog, with N = all-time number of countries. Off by default.')+
     `<label for="vis_min">Minimum number of countries before the line appears</label><input id="vis_min" type="number" min="1" max="250" value="${escA(L.min)}">`+
     `<label for="vis_text">Text ({n} is replaced by the number)</label><input id="vis_text" maxlength="80" value="${escA(L.text)}" placeholder="Visitors from {n} countries">`+
-    `<small>Visitors may see a change up to an hour later (the number is cached by browsers for one hour).</small>`+
+    `<small>Visitors may see a change up to an hour later.</small>`+
     `<div style="margin-top:14px"><button class="primary" onclick="visSave()">Save</button></div></div>`;
   html+=`<div class="item" data-vis><div class="item-head"><b>Privacy</b></div>`+
-    `<p class="lead" style="margin:4px 0">Only a date, a country and a count are stored. The country comes from the time zone the visitor's browser reports (for example America/Regina = Canada), not from the IP address, so VPN users or people abroad may be counted in another country. This counter uses no cookies, stores no IP addresses or browser details in the statistics, and sends nothing to outside services. To count each network once per day, a keyed hash of a shortened IP address (the network part only: IPv4 /24, IPv6 /48) is kept for the current day only, under a random key that is deleted with the hashes the next day; both can appear in that day's database backups. Visitors with Do Not Track or Global Privacy Control switched on, and known bots, are not counted.</p>`+
-    `<small>Because this counter stores nothing personal, it does not need a cookie banner of its own. (Google Analytics, which the website also loads, is separate and does set cookies.) If you like, add one sentence about the counter to your site, for example: "Visits are counted by country only, from the browser's time zone; the counter stores no cookies or IP addresses."</small></div>`;
+    `<p class="lead" style="margin:4px 0">We count visits by country only. We do not store names or full IP addresses.</p>`+
+    `<details class="more"><summary>How visitors are counted</summary><p class="lead" style="margin:8px 0 4px">Only a date, a country and a count are stored. The country comes from the time zone the visitor's browser reports (for example America/Regina = Canada), not from the IP address, so VPN users or people abroad may be counted in another country. This counter uses no cookies, stores no IP addresses or browser details in the statistics, and sends nothing to outside services. To count each network once per day, a keyed hash of a shortened IP address (the network part only: IPv4 /24, IPv6 /48) is kept for the current day only, under a random key that is deleted with the hashes the next day; both can appear in that day's database backups. Visitors with Do Not Track or Global Privacy Control switched on, and known bots, are not counted.</p>`+
+    `<small>Because this counter stores nothing personal, it does not need a cookie banner of its own. (Google Analytics, which the website also loads, is separate and does set cookies.) If you like, add one sentence about the counter to your site, for example: "Visits are counted by country only, from the browser's time zone; the counter stores no cookies or IP addresses."</small></details></div>`;
   html+=`<div class="item" data-vis style="border-color:#7a2b36"><div class="item-head"><b>Reset statistics</b></div><p class="lead" style="margin:4px 0">Deletes every count. This cannot be undone.</p>`+
     `<button class="del" onclick="visReset()">Reset statistics</button></div>`;
-  app().innerHTML=html;
+  app().innerHTML=html; decorate();
   if(!d && !VIS.err && !VIS.loading){ VIS.loading=true; visLoad().finally(()=>{ VIS.loading=false; }); }
 }
 window.visRange=k=>{ VIS.range=k; renderVisitors(); };
@@ -1763,18 +2111,18 @@ window.visReset=async()=>{
 function renderMetrics(){
   const m = DATA.metrics || {citations:0,hIndex:0,works:0};
   const auto = m.auto===true;
-  app().innerHTML = `<h2>Research Metrics</h2><p class="lead">The citation numbers shown in your hero and Publications section.</p>`+
+  app().innerHTML = `<h2>Research Metrics</h2><p class="lead intro">Your citations and h-index, from OpenAlex once a day. They show as one small line under the Publications heading.</p>`+
     `<div class="item">`+
-    `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef"><input type="checkbox" id="m_auto" style="width:auto" onchange="renderMetricsMode()" ${auto?'checked':''}> Update automatically from OpenAlex (via your ORCID)</label>`+
+    `<label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#e8e8ef"><input type="checkbox" id="m_auto" style="width:auto" onchange="renderMetricsMode()" ${auto?'checked':''}> Update automatically from OpenAlex (using your ORCID)</label>`+
     `<small>Automatic: the website updates the numbers itself once a day from OpenAlex; no rebuild needed. OpenAlex usually reports <b>fewer</b> citations than Google Scholar. Leave it off to show your own Google Scholar numbers.</small>`+
     `<div id="m_live" style="${auto?'':'display:none'};margin-top:12px"><div id="m_live_box" aria-live="polite"><small>Loading the current OpenAlex numbers…</small></div></div>`+
     `<div id="m_manual" style="${auto?'display:none':''};margin-top:12px">`+
     `<label>Citations</label><input id="m_citations" type="number" value="${escA(m.citations??'')}">`+
     `<label>h-index</label><input id="m_hIndex" type="number" value="${escA(m.hIndex??'')}">`+
-    `<label>Works / publications count</label><input id="m_works" type="number" value="${escA(m.works??'')}">`+
+    `<label>Number of works (not shown on the homepage)</label><input id="m_works" type="number" value="${escA(m.works??'')}">`+
     `<label>Source (named in the metrics line, e.g. Google Scholar or OpenAlex)</label><input id="m_source" value="${escA(m.source||'Google Scholar')}">`+
     `<label>Profile link (where the numbers come from)</label><input id="m_profile" value="${escA(m.profileUrl||'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en')}">`+
-    `<label>Numbers as of (YYYY-MM-DD; shown as "updated Mon YYYY"). Set to today; change it if you copied the numbers earlier. Last saved: ${escA(m.updated||'never')}</label><input id="m_updated" value="${escA(new Date().toISOString().slice(0,10))}" placeholder="YYYY-MM-DD">`+
+    `<label>Numbers as of (like 2026-11-21; shown as "updated Mon YYYY"). Last saved: ${escA(m.updated||'never')}</label><input id="m_updated" value="${escA(new Date().toISOString().slice(0,10))}" placeholder="YYYY-MM-DD">`+
     `</div></div>`+
     `<div class="bar"><button class="primary" onclick="saveMetrics()">Save Metrics</button></div>`+
     `<small>Manual tip: open your Google Scholar profile and copy the "Cited by" total and h-index here.</small>`;
@@ -1813,16 +2161,16 @@ window.saveMetrics=()=>{
         profileUrl: v('m_profile') || 'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en',
         updated: /^\d{4}-\d{2}(-\d{2})?$/.test(v('m_updated')) ? v('m_updated') : new Date().toISOString().slice(0,10)
       });
-  DATA.metrics = data; postSection('metrics',data,'Metrics').then(()=>loadMetricsLive(false));
+  DATA.metrics = data; const r=postSection('metrics',data,pageToast('metrics','Metrics')); r.then(()=>loadMetricsLive(false)); return r;
 };
 
 // ---- Change password ----
 function renderPassword(){
-  app().innerHTML = `<h2>Change Password</h2><p class="lead">Update your admin login password.</p>`+
+  app().innerHTML = `<h2>Change Password</h2><p class="lead intro">Update your admin login password.</p>`+
     `<div class="item">`+
-    `<label>Current password</label><input id="pw_cur" type="password" autocomplete="current-password">`+
-    `<label>New password (10+ characters)</label><input id="pw_new" type="password" autocomplete="new-password">`+
-    `<label>Confirm new password</label><input id="pw_new2" type="password" autocomplete="new-password">`+
+    `<label for="pw_cur">Current password</label><input id="pw_cur" type="password" autocomplete="current-password">`+
+    `<label for="pw_new">New password (at least 10 characters)</label><input id="pw_new" type="password" autocomplete="new-password">`+
+    `<label for="pw_new2">New password again</label><input id="pw_new2" type="password" autocomplete="new-password">`+
     `</div>`+
     `<div class="bar"><button class="primary" onclick="savePassword()">Update Password</button></div>`;
 }
@@ -1842,24 +2190,29 @@ window.savePassword=async()=>{
 const DEFAULT_HERO = {"greeting": "", "name": "Palash Ranjan Roy", "line2": "PhD Researcher in Computer Science · University of Saskatchewan", "line3": "", "navHome": "Home", "badge": "", "description": "I study code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. I am a PhD researcher in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) at the University of Saskatchewan, supervised by Dr. Kevin Schneider.", "awardText": "ACM SIGSOFT Distinguished Paper Award", "awardMeta": "FSE 2026 · Carbon-Taxed Transformers", "pills": [], "stats": [{"value": "10", "label": "Publications"}, {"value": "97", "label": "Citations"}], "highlights": [{"text": "ACM SIGSOFT Distinguished Paper (FSE 2026)", "url": "/publications/carbon-taxed-transformers/"}, {"text": "Best Doctoral Proposal Award (ICSME 2025)", "url": "/publications/jit-inclusive-clone-refactoring/"}, {"text": "2 papers at ASE 2026", "url": ""}, {"text": "Reviewer for IEEE TSE and ACM TOSEM", "url": ""}]};
 function renderHero(){
   const h = DATA.hero || DEFAULT_HERO;
-  app().innerHTML = `<h2>Home / Hero</h2><p class="lead">The top banner of your website.</p>`+FMT_HINT+
+  const hl=(Array.isArray(h.highlights)?h.highlights:[]).map(x=>typeof x==='string'?x:[x&&x.text||'',x&&x.url||''].filter(Boolean).join(' | ')).join('\n');
+  app().innerHTML = `<h2>Home / Hero</h2><p class="lead intro">The top banner of your website.</p>`+FMT_HINT+
     `<div class="item">`+
-    `<small>In the 2026-11 design the greeting, title line 3, Home menu label, photo badge, role pills and stats are not shown; leave them as they are. Your name is edited under <b>Identity</b> (one name for every page and the search data).</small>`+
-    `<label>Greeting (not shown in the 2026-11 design)</label><input id="h_greeting" value="${escA(h.greeting)}">`+
     `<input type="hidden" id="h_name" value="${escA(h.name)}">`+
-    `<label>Title line (shown under your name on the homepage, /about/ and the maintenance page; any text)</label><input id="h_line2" value="${escA(h.title||h.titleLine||h.line2)}">`+
-    `<label>Expected PhD completion (optional, e.g. 2027-08; shown as "expected Aug 2027"). The Education PhD row's "expected" field wins when both are set.</label><input id="h_expected" value="${escA(h.expected)}">`+
-    `<label>Title line 3 (not shown in the 2026-11 design)</label><input id="h_line3" value="${escA(h.line3)}">`+
-    `<label>Menu label for Home (not shown in the 2026-11 design)</label><input id="h_navhome" value="${escA(h.navHome||'Home')}">`+
-    `</div>`+headshotField('h',h.photo,h.photoSet,h.photoAlt)+`<div class="item">`+
-    `<label>Photo badge (the small tag on your photo)</label><input id="h_badge" value="${escA(h.badge)}">`+
-    `<label>Short description</label><textarea id="h_desc">${escA(h.description)}</textarea>`+
-    `<label>Highlights line under the introduction: one fact per line, written as text | link (the link is optional). Shown as one quiet line, e.g. "ACM SIGSOFT Distinguished Paper (FSE 2026) | /publications/carbon-taxed-transformers/". When this is empty, the award line below is shown instead.</label><textarea id="h_highlights" style="min-height:90px">${escA((Array.isArray(h.highlights)?h.highlights:[]).map(x=>typeof x==='string'?x:[x&&x.text||'',x&&x.url||''].filter(Boolean).join(' | ')).join('\n'))}</textarea>`+
-    `<label>Award badge text (shown only when the highlights line is empty; leave empty to hide)</label><input id="h_award" value="${escA(h.awardText)}">`+
-    `<label>Award detail (e.g. FSE 2026)</label><input id="h_awardmeta" value="${escA(h.awardMeta)}">`+
-    `</div>`+
-    `<h3 style="margin:16px 0 6px;color:#7ec8e3;font-size:14px">Role pills</h3><div id="h_pills">`+(h.pills||[]).map(p=>`<div class="row" data-r><input value="${escA(p)}" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addRow('h_pills',1)">+ Add pill</button>`+
-    `<h3 style="margin:16px 0 6px;color:#7ec8e3;font-size:14px">Stats</h3><div id="h_stats">`+(h.stats||[]).map(s=>`<div class="row" data-r><input placeholder="Value" value="${escA(s.value)}" style="width:90px"><input placeholder="Label" value="${escA(s.label)}" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addRow('h_stats',2)">+ Add stat</button>`+
+    `<label for="h_line2" style="margin-top:0">Title line under your name<span class="hint">Also shown on the About page.</span></label><input id="h_line2" value="${escA(h.title||h.titleLine||h.line2)}">`+
+    `<label for="h_desc">Intro paragraph<span class="hint">The paragraph under your name at the top of the homepage.</span></label><textarea id="h_desc" style="min-height:120px">${escA(h.description)}</textarea>`+
+    `<label for="h_highlights">Highlights under the intro (optional, one per line)<span class="hint">They show as one short line under the intro. To add a link, write the text, a bar, then the link: Distinguished Paper Award | /publications/carbon-taxed-transformers/</span></label><textarea id="h_highlights" style="min-height:90px">${escA(hl)}</textarea>`+
+    `</div>`+headshotField('h',h.photo,h.photoSet,h.photoAlt)+
+    `<div id="setslot"></div>`+
+    `<p class="ro">The buttons under your intro come from <button type="button" class="linkbtn" onclick="navGo('documents')">CV and documents</button>. Your name comes from <button type="button" class="linkbtn" onclick="navGo('identity:basic')">Name, email and ORCID</button>.</p>`+
+    `<details class="more"><summary>More details</summary>`+
+    `<label for="h_expected">Expected PhD date, used only when the PhD row on Education has no date (like 2027-08)</label><input id="h_expected" value="${escA(h.expected)}">`+
+    `<label for="h_award">Award line, used only when the line under the intro is empty</label><input id="h_award" value="${escA(h.awardText)}">`+
+    `<label for="h_awardmeta">Award detail (for example FSE 2026)</label><input id="h_awardmeta" value="${escA(h.awardMeta)}">`+
+    `</details>`+
+    `<details class="notused"><summary>Not used by the current site (kept for safety)</summary>`+
+    `<label for="h_greeting">Greeting</label><input id="h_greeting" value="${escA(h.greeting)}">`+
+    `<label for="h_line3">Title line 3</label><input id="h_line3" value="${escA(h.line3)}">`+
+    `<label for="h_navhome">Menu name for Home</label><input id="h_navhome" value="${escA(h.navHome||'Home')}">`+
+    `<label for="h_badge">Photo badge</label><input id="h_badge" value="${escA(h.badge)}">`+
+    `<h4 style="margin:14px 0 6px;color:#a2a5b9;font-size:13px">Role pills</h4><div id="h_pills">`+(h.pills||[]).map(p=>`<div class="row" data-r><input value="${escA(p)}" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addRow('h_pills',1)">+ Add pill</button>`+
+    `<h4 style="margin:14px 0 6px;color:#a2a5b9;font-size:13px">Stats</h4><div id="h_stats">`+(h.stats||[]).map(s=>`<div class="row" data-r><input placeholder="Value" value="${escA(s.value)}" style="width:90px"><input placeholder="Label" value="${escA(s.label)}" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addRow('h_stats',2)">+ Add stat</button>`+
+    `</details>`+
     `<div class="bar"><button class="primary" onclick="saveHero()">Save Home</button></div>`;
 }
 window.addRow=(id,cols)=>{const d=document.getElementById(id);const el=document.createElement('div');el.className='row';el.setAttribute('data-r','');el.innerHTML=(cols===2?'<input placeholder="Value" style="width:90px"><input placeholder="Label" style="flex:1">':'<input style="flex:1">')+'<button class="del" onclick="this.parentNode.remove()">✕</button>';d.appendChild(el);};
@@ -1875,42 +2228,45 @@ window.saveHero=()=>{
   const data=Object.assign({}, prev, {highlights,greeting:v('h_greeting'),name:v('h_name'),line2:line,line3:v('h_line3'),navHome:v('h_navhome'),photo:v('h_photo'),photoAlt:v('h_photoalt'),badge:v('h_badge'),description:v('h_desc'),awardText:v('h_award'),awardMeta:v('h_awardmeta'),expected:v('h_expected'),pills,stats});
   if(photoSet && photoSet.jpg===data.photo) data.photoSet=photoSet; else delete data.photoSet;
   if('title' in prev) data.title=line; if('titleLine' in prev) data.titleLine=line;
-  DATA.hero=data; postSection('hero',data,'Home');
+  DATA.hero=data; return postSection('hero',data,pageToast('hero','Home'));
 };
 
 // ---- Biography ----
 const DEFAULT_ABOUT = {"paragraphs": ["Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028.", "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.", "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.", "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."], "glance": [{"icon": "", "text": "PhD Researcher in Computer Science, University of Saskatchewan"}, {"icon": "", "text": "Member of the Software Research Lab (SRLab) and the iSE Lab, supervised by Dr. Kevin Schneider"}, {"icon": "", "text": "Works on code clones, model merging and efficient large language models for software engineering"}, {"icon": "", "text": "ACM SIGSOFT Distinguished Paper Award, FSE 2026 (Carbon-Taxed Transformers)"}, {"icon": "", "text": "Two papers at ASE 2026, including the MergeSE tool"}, {"icon": "", "text": "President, Graduate Students' Association (2025-26)"}, {"icon": "", "text": "Saskatoon, Canada; originally from Bangladesh"}], "education": [{"degree": "Ph.D. in Computer Science", "place": "University of Saskatchewan | 2024 - Present", "note": "In Progress", "expected": "Aug 2028", "supervisor": "Dr. Kevin Schneider"}, {"degree": "M.Sc. in Computer Science", "place": "University of Saskatchewan | 2022 - 2024", "note": "Degree awarded June 2025", "thesis_slug": "msc-thesis-llms-code-similarity", "supervisor": "Dr. Kevin Schneider and Dr. Banani Roy"}, {"degree": "B.Sc. in Computer Science and Engineering (CSE)", "place": "BRAC University | 2018 - 2022", "note": "Completed", "thesis_title": "A Study on Paper and Author Ranking", "supervisor": "Dr. Mohammad Kaykobad"}], "expNote": "", "experience": [{"role": "Course redesign and guest lecturing, Advanced Software Engineering", "place": "University of Saskatchewan | Winter 2025", "description": "Redesigned the course with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI, and gave some of the lectures.", "category": "teaching", "order": 1}, {"role": "Research Mentor, M.Sc. and junior Ph.D. students", "place": "Software Research Lab (SRLab) and iSE Lab, University of Saskatchewan | Present", "description": "Mentoring four M.Sc. students and junior Ph.D. students on their research.", "category": "teaching", "order": 2}, {"role": "Lead Graduate Teaching Assistant", "place": "Department of Computer Science, University of Saskatchewan | 2022 - Present", "description": "Tutorials, labs, grading and coordination.", "category": "teaching", "order": 4}, {"role": "Research Technician (Software Engineer & Systems Analyst)", "place": "Department of Computer Science, University of Saskatchewan | 2024 - Present", "description": "Research systems, lab support and grant-writing support.", "highlights": ["Assistant Lab Manager, [Software Research Lab (SRLab)](https://srlab.usask.ca/) and [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/): maintains the CFI-funded SOAR research computing facility and hosts lab research prototypes as web services (e.g. mergese.usask.ca).", "Assistant Program Coordinator, [NSERC CREATE SOAR training program](https://soar.usask.ca)."], "category": "research", "order": 1}, {"role": "Graduate Peer Mentor (PAL)", "place": "University Library, University of Saskatchewan | 2026 - Present", "description": "Peer Assisted Learning: small-group workshops and one-to-one meetings for new graduate students.", "category": "teaching", "order": 5, "highlights": ["Workshop: [Managing Procrastination in Grad School](/slides/workshops/managing-procrastination-in-grad-school.pdf), with Emily Zepick (August 2026)", "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)", "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)", "Workshop: [Making a Research Poster](/slides/workshops/making-a-research-poster.pdf) (September 2026)"]}, {"role": "Visiting Research Student", "place": "University of Saskatchewan | May 2022 - Aug 2022", "description": "Built software engineering research tools and published research on code clones and large language models.", "category": "research"}], "inTheNews": [{"title": "Celebrating Excellence: Computer Science Professor and Graduate Students Receive GSA Awards", "url": "https://www.cs.usask.ca/news/2025/celebrating-excellence-computer-science-professor-and-graduate-students-receive-gsa-awards.php", "publisher": "Department of Computer Science, University of Saskatchewan", "date": "2025-04-08", "kind": "article"}, {"title": "Graduate Student Award Recipients", "url": "https://www.cs.usask.ca/news/2024/graduate-student-award-recipients.php", "publisher": "Department of Computer Science, University of Saskatchewan", "date": "2024-07-29", "kind": "article"}, {"title": "USask ‘clones’ researcher wins international award", "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php", "publisher": "University of Saskatchewan (USask News)", "date": "2023-10-16", "kind": "article"}, {"title": "SRLab members", "url": "https://srlab.usask.ca/members/", "publisher": "Software Research Lab (SRLab), University of Saskatchewan", "date": "", "kind": "profile"}, {"title": "iSE Lab team", "url": "https://ise.usask.ca/team/", "publisher": "Interactive Software Engineering and Analytics (iSE) Lab, University of Saskatchewan", "date": "", "kind": "profile"}]};
 function renderAbout(){
   const a = DATA.about || DEFAULT_ABOUT;
-  app().innerHTML = `<h2>Biography</h2><p class="lead">Profile photo, biography paragraphs (shown on the <code>/about/</code> page, not the homepage), education and experience (homepage Experience section). The "At a Glance" list and the intro note are used only by the older design; leave the note empty so roles are not listed twice.</p>`+FMT_HINT+GEN_NOTE+
-    `<p class="lead" style="margin:4px 0">The homepage uses <b>Home / Hero → Profile photo</b> first; this photo is used only when that one is empty.</p>`+headshotField('a',a.photo,null)+
-    `<h3 style="margin:8px 0 6px;color:#7ec8e3;font-size:14px">Paragraphs</h3><div id="a_paras">`+(a.paragraphs||[]).map(p=>`<div class="row" data-r style="align-items:flex-start"><textarea style="flex:1">${escA(p)}</textarea><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addPara()">+ Add paragraph</button>`+
-    `<h3 style="margin:16px 0 6px;color:#7ec8e3;font-size:14px">At a Glance</h3><div id="a_glance">`+(a.glance||[]).map(g=>`<div class="row" data-r><input placeholder="Icon" value="${escA(g.icon)}" style="width:60px"><input placeholder="Text" value="${escA(g.text)}" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addGlance()">+ Add item</button>`+
-    `<h3 style="margin:16px 0 6px;color:#7ec8e3;font-size:14px">Education</h3><small style="margin-bottom:6px">"Expected completion" (e.g. <i>Aug 2028</i>) is shown after your title in the hero and on the PhD row ("2024 – Aug 2028 (expected)"). Leave it empty to hide it.</small><div id="a_edu">`+(a.education||[]).map(e=>eduRow(e)).join('')+`</div><button onclick="addEdu()">+ Add education</button>`+
-    `<h3 style="margin:16px 0 6px;color:#7ec8e3;font-size:14px">Experience</h3>`+
-    `<label>Intro note</label><textarea id="a_expnote">${escA(a.expNote)}</textarea>`+
-    `<small>Each role should appear once on the site: list a role here <b>or</b> under Leadership / Academic Service, not both. "Group" decides where it appears in Experience.</small>`+
-    `<div id="a_exp" style="margin-top:8px">`+(a.experience||[]).map(x=>expRow(x)).join('')+`</div><button onclick="addExp()">+ Add experience</button>`+
-    `<h3 style="margin:16px 0 6px;color:#7ec8e3;font-size:14px">In the news</h3><small>Pages by others about you, listed on <code>/about/</code> under "In the news". <b>News article</b> items (with a date) are also given to search engines as news coverage of you; <b>Lab profile page</b> items (e.g. the SRLab members page) are links only. Use the article's own headline and date. Changes appear on <code>/about/</code> as soon as you save.</small>`+
-    `<div id="a_news" style="margin-top:8px">`+(Array.isArray(a.inTheNews)?a.inTheNews:[]).map(n=>newsRow(n)).join('')+`</div><button onclick="addNewsRow()">+ Add page</button>`+
+  const para=p=>`<div class="row" data-r style="align-items:flex-start"><textarea style="flex:1" aria-label="Paragraph">${escA(p)}</textarea><button class="del" onclick="this.parentNode.remove();markDirty()">✕</button></div>`;
+  app().innerHTML = `<h2>Biography</h2><p class="lead intro">Your biography, education, positions and pages about you.</p>`+FMT_HINT+
+    `<div data-part="paras"><h3 class="parthead">Biography paragraphs</h3><p class="lead" style="margin-bottom:8px">Shown on the About page, not on the homepage.</p><div id="a_paras">`+(a.paragraphs||[]).map(para).join('')+`</div><button onclick="addPara()">+ Add paragraph</button></div>`+
+    `<div data-part="edu"><h3 class="parthead">Education</h3><p class="lead" style="margin-bottom:8px">The expected end date of your PhD (like Aug 2028) also shows after your title at the top of the homepage. Leave it empty to hide it.</p><div id="a_edu">`+(a.education||[]).map(e=>eduRow(e)).join('')+`</div><button onclick="addEdu()">+ Add education</button></div>`+
+    `<div data-part="exp"><h3 class="parthead">Positions and teaching roles</h3><p class="lead" style="margin-bottom:8px">Add each role only once on the site. "Shows under" decides the part of Experience it shows in. GSA and other leadership roles go in Leadership roles instead.</p>`+
+    `<div id="a_exp" style="margin-top:8px">`+(a.experience||[]).map(x=>expRow(x)).join('')+`</div><button onclick="addExp()">+ Add position or teaching role</button></div>`+
+    `<div data-part="news"><h3 class="parthead">Pages about you</h3><p class="lead" style="margin-bottom:8px">Articles and lab pages about you, listed on the About page under "In the news". This is not the same list as Press articles in News. For a news article, use its own headline and date.</p>`+
+    `<div id="a_news" style="margin-top:8px">`+(Array.isArray(a.inTheNews)?a.inTheNews:[]).map(n=>newsRow(n)).join('')+`</div><button onclick="addNewsRow()">+ Add page</button></div>`+
+    `<details class="more" data-part="photo"><summary>Backup photo, used only when Top of the page has no photo</summary>`+headshotField('a',a.photo,null)+`</details>`+
+    `<details class="notused" data-part="notused"><summary>Not used by the current site (kept for safety)</summary>`+
+    `<div data-part="glance"><h4 style="margin:14px 0 6px;color:#a2a5b9;font-size:13px">At a Glance</h4><div id="a_glance">`+(a.glance||[]).map(g=>`<div class="row" data-r><input placeholder="Icon" value="${escA(g.icon)}" style="width:60px"><input placeholder="Text" value="${escA(g.text)}" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addGlance()">+ Add item</button></div>`+
+    `<div data-part="expnote"><label for="a_expnote">Intro note above the positions (leave it empty)</label><textarea id="a_expnote">${escA(a.expNote)}</textarea></div>`+
+    `</details>`+
     `<div class="bar"><button class="primary" onclick="saveAbout()">Save Biography</button></div>`;
 }
+const rowHead=(a,b)=>`<div class="item-head"><b>${escA([a,b].map(x=>String(x||'').trim()).filter(Boolean).join(' · ')||'New row')}</b></div>`;
 function eduRow(e){ e=e||{}; const known=['degree','place','note','expected','thesis_slug','supervisor','thesis_title']; const extra={}; Object.keys(e).forEach(k=>{ if(known.indexOf(k)<0) extra[k]=e[k]; });
-  return `<div class="item" data-r data-extra="${escA(JSON.stringify(extra))}"><label>Degree</label><input placeholder="Degree" value="${escA(e.degree)}"><label>Place | Years</label><input placeholder="Place | Years" value="${escA(e.place)}"><label>Note (optional)</label><input placeholder="Note (optional)" value="${escA(e.note)}"><label>Expected completion (optional, e.g. Aug 2028): shown in the hero title line and on this row</label><input placeholder="Expected completion (optional, e.g. Aug 2028)" value="${escA(e.expected)}"><label>Thesis (optional): slug of the thesis in Publications, e.g. msc-thesis-llms-code-similarity; shown as "Thesis: title" on this row</label><input placeholder="Thesis slug (optional)" value="${escA(e.thesis_slug)}"><label>Thesis title (optional, when the thesis is not in Publications)</label><input placeholder="Thesis title (optional)" value="${escA(e.thesis_title)}"><label>Supervisor(s) (optional, e.g. Dr. Kevin Schneider and Dr. Banani Roy)</label><input placeholder="Supervisor(s) (optional)" value="${escA(e.supervisor)}"><button class="del" onclick="this.parentNode.remove()">Remove</button></div>`; }
+  return `<div class="item" data-r data-extra="${escA(JSON.stringify(extra))}">${rowHead(e.degree,e.place)}<label>Degree</label><input placeholder="Degree" value="${escA(e.degree)}"><label>Where and when (Place | Years)</label><input placeholder="Place | Years" value="${escA(e.place)}"><label>Note (optional)</label><input placeholder="Note (optional)" value="${escA(e.note)}"><label>Expected end date (optional, like Aug 2028)</label><input placeholder="Expected end date (optional)" value="${escA(e.expected)}"><label>Thesis paper (optional, pick from the list)<span class="hint">Shown as "Thesis: title" on this row.</span></label><input placeholder="Page address of the thesis in Publications (optional)" list="dl_papers" value="${escA(e.thesis_slug)}"><label>Thesis title (when the thesis is not in Publications)</label><input placeholder="Thesis title (optional)" value="${escA(e.thesis_title)}"><label>Supervisor or supervisors (optional)</label><input placeholder="e.g. Dr. Kevin Schneider and Dr. Banani Roy" value="${escA(e.supervisor)}"><button class="del" onclick="this.parentNode.remove();markDirty()">Remove</button></div>`; }
 const EXP_CATS=[['research','Research & Professional Positions'],['teaching','Teaching & Mentoring']];
 function expRow(x){ x=x||{}; const opts=EXP_CATS.map(([k,l])=>`<option value="${k}" ${(x.category||'research')===k?'selected':''}>${l}</option>`).join('');
   const known=['role','place','description','category','order','highlights']; const extra={}; Object.keys(x).forEach(k=>{ if(known.indexOf(k)<0) extra[k]=x[k]; });
   const hl=Array.isArray(x.highlights)?x.highlights.map(h=>String(h==null?'':h)).join('\n'):(typeof x.highlights==='string'?x.highlights:'');
-  return `<div class="item" data-r data-extra="${escA(JSON.stringify(extra))}"><input placeholder="Role" value="${escA(x.role)}"><input placeholder="Place | Years" value="${escA(x.place)}"><textarea placeholder="Description (one line)">${escA(x.description)}</textarea><label>Sub-roles / bullet points (optional, one per line; links as [text](url))</label><small>Shown as bullets under this role, e.g. <i>Assistant Lab Manager, [SRLab](https://srlab.usask.ca/)</i>. Use this for roles held within this position, so they are not listed as separate rows.</small><textarea data-hl placeholder="One bullet per line (optional)">${escA(hl)}</textarea><label>Group</label><select data-cat>${opts}</select><label>Position in its group (optional: 1 = first; empty = by date)</label><input data-ord placeholder="e.g. 1" value="${escA(x.order==null?'':x.order)}" style="width:120px"><button class="del" onclick="this.parentNode.remove()">Remove</button></div>`; }
+  return `<div class="item" data-r data-extra="${escA(JSON.stringify(extra))}">${rowHead(x.role,x.place)}<label>Job title</label><input placeholder="Role" value="${escA(x.role)}"><label>Where and when (Place | Years)</label><input placeholder="Place | Years" value="${escA(x.place)}"><label>One-line description</label><textarea placeholder="Description (one line)">${escA(x.description)}</textarea><label>Smaller roles inside this job (optional, one per line)<span class="hint">Shown as bullet points under this job, so they are not listed as separate rows. Links as [text](https://address).</span></label><textarea data-hl placeholder="One bullet per line (optional)">${escA(hl)}</textarea><label>Shows under</label><select data-cat>${opts}</select><label>Order (1 comes first; empty sorts by date)</label><input data-ord placeholder="e.g. 1" value="${escA(x.order==null?'':x.order)}" style="width:120px"><button class="del" onclick="this.parentNode.remove();markDirty()">Remove</button></div>`; }
 const NEWS_KINDS=[['article','News article'],['profile','Lab profile page']];
 function newsRow(n){ n=n||{}; const known=['title','url','publisher','date','kind']; const extra={}; Object.keys(n).forEach(k=>{ if(known.indexOf(k)<0) extra[k]=n[k]; });
   const opts=NEWS_KINDS.map(([k,l])=>`<option value="${k}" ${(n.kind||'article')===k?'selected':''}>${l}</option>`).join('');
-  return `<div class="item" data-r data-extra="${escA(JSON.stringify(extra))}"><label>Headline (as on the page)</label><input data-nk="title" placeholder="Headline" value="${escA(n.title)}"><label>Link</label><input data-nk="url" placeholder="https://…" value="${escA(n.url)}"><label>Publisher</label><input data-nk="publisher" placeholder="e.g. Department of Computer Science, University of Saskatchewan" value="${escA(n.publisher)}"><label>Date (YYYY-MM-DD; needed for news articles)</label><input data-nk="date" placeholder="2025-04-08" value="${escA(n.date)}" style="width:160px"><label>Kind</label><select data-nk="kind">${opts}</select><button class="del" onclick="this.parentNode.remove()">Remove</button></div>`; }
-window.addNewsRow=()=>{ document.getElementById('a_news').insertAdjacentHTML('beforeend', newsRow({})); };
-window.addEdu=()=>{ document.getElementById('a_edu').insertAdjacentHTML('beforeend', eduRow({})); };
-window.addExp=()=>{ document.getElementById('a_exp').insertAdjacentHTML('beforeend', expRow({})); };
-window.addPara=()=>{const d=document.getElementById('a_paras');const el=document.createElement('div');el.className='row';el.setAttribute('data-r','');el.style.alignItems='flex-start';el.innerHTML='<textarea style="flex:1"></textarea><button class="del" onclick="this.parentNode.remove()">✕</button>';d.appendChild(el);};
-window.addGlance=()=>{const d=document.getElementById('a_glance');const el=document.createElement('div');el.className='row';el.setAttribute('data-r','');el.innerHTML='<input placeholder="Icon" style="width:60px"><input placeholder="Text" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button>';d.appendChild(el);};
+  return `<div class="item" data-r data-extra="${escA(JSON.stringify(extra))}">${rowHead(n.title,n.publisher)}<label>Headline (as on the page)</label><input data-nk="title" placeholder="Headline" value="${escA(n.title)}"><label>Link</label><input data-nk="url" placeholder="https://…" value="${escA(n.url)}"><label>Publisher</label><input data-nk="publisher" placeholder="e.g. Department of Computer Science, University of Saskatchewan" value="${escA(n.publisher)}"><label>Date (like 2025-04-08; needed for a news article)</label><input data-nk="date" placeholder="2025-04-08" value="${escA(n.date)}" style="width:160px"><label>Kind</label><select data-nk="kind">${opts}</select><button class="del" onclick="this.parentNode.remove();markDirty()">Remove</button></div>`; }
+window.addNewsRow=()=>{ document.getElementById('a_news').insertAdjacentHTML('beforeend', newsRow({})); openLast('#a_news'); markDirty(); };
+window.addEdu=()=>{ document.getElementById('a_edu').insertAdjacentHTML('beforeend', eduRow({})); openLast('#a_edu'); markDirty(); };
+window.addExp=(preset)=>{ const p=(preset && typeof preset==='object') ? preset : ((PAGES[PAGE] && PAGES[PAGE].preset) || {}); document.getElementById('a_exp').insertAdjacentHTML('beforeend', expRow(Object.assign({}, p))); openLast('#a_exp'); markDirty(); };
+window.addPara=()=>{const d=document.getElementById('a_paras');const el=document.createElement('div');el.className='row';el.setAttribute('data-r','');el.style.alignItems='flex-start';el.innerHTML='<textarea style="flex:1" aria-label="Paragraph"></textarea><button class="del" onclick="this.parentNode.remove();markDirty()">✕</button>';d.appendChild(el);el.querySelector('textarea').focus();markDirty();};
+window.addGlance=()=>{const d=document.getElementById('a_glance');const el=document.createElement('div');el.className='row';el.setAttribute('data-r','');el.innerHTML='<input placeholder="Icon" style="width:60px"><input placeholder="Text" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button>';d.appendChild(el);markDirty();};
 window.saveAbout=()=>{
   const paragraphs=[...document.querySelectorAll('#a_paras [data-r]')].map(r=>r.querySelector('textarea').value.trim()).filter(Boolean);
   const glance=[...document.querySelectorAll('#a_glance [data-r]')].map(r=>{const ins=r.querySelectorAll('input');return {icon:ins[0].value.trim(),text:ins[1].value.trim()};}).filter(g=>g.text);
@@ -1920,74 +2276,100 @@ window.saveAbout=()=>{
   const base=(DATA.about && typeof DATA.about==='object' && !Array.isArray(DATA.about)) ? DATA.about : {};
   const inTheNews=[...document.querySelectorAll('#a_news [data-r]')].map(r=>{let extra={};try{extra=JSON.parse(r.getAttribute('data-extra')||'{}')||{};}catch(_){extra={};}const g=k=>{const el=r.querySelector('[data-nk="'+k+'"]');return el?el.value.trim():'';};return Object.assign(extra,{title:g('title'),url:g('url'),publisher:g('publisher'),date:g('date'),kind:g('kind')||'article'});}).filter(n=>n.title&&n.url);
   const bad=inTheNews.find(n=>!/^https?:\/\//i.test(n.url)||(n.date&&!/^\d{4}-\d{2}-\d{2}$/.test(n.date))||(n.kind==='article'&&!n.date));
-  if(bad){ alert('In the news: "'+bad.title+'" needs a link starting with https:// and, for a news article, a date as YYYY-MM-DD.'); return; }
+  if(bad){ alert('Not saved. On the About page, under "Pages about you", "'+bad.title+'" needs a link that starts with https:// and, for a news article, a date like 2026-11-21. Open the About page to fix it.'); return false; }
   const data=Object.assign({}, base, {photo:v('a_photo'),paragraphs,glance,education,expNote:v('a_expnote'),experience,inTheNews});
-  DATA.about=data; postSection('about',data,'Biography');
+  DATA.about=data; return postSection('about',data,pageToast('about','Biography'));
 };
 
 // ---- Generic list sections (publications, gallery, …) ----
-// Short help shown next to a field's name in the list editors.
-const FIELD_HINTS = {
+// ==== Lists ====
+// Plain names and short hints for the fields of the list editors: [label, hint].
+const FIELD_LABELS = {
+  _:{ title:['Title'], date:['Date','Like 2026-11-21. A year alone also works.'], pinned:['Show in the Latest list next to your photo','Up to the number set on Latest list.'],
+    paper_slug:['Paper this is about','Pick from the list.'], link:['Link','Starts with https:// or /.'], url:['Link','Starts with https:// or /.'], order:['Order','1 comes first. Empty sorts by date.'], description:['Description'] },
   publications:{
-    doi:'bare DOI, e.g. 10.1145/3797075',
-    preprint:'legacy PDF link (older site versions); use "pdf" for new uploads',
-    pdf:'same-site PDF; only if the publisher allows posting it (IEEE: accepted manuscript only)',
-    slug:'short stable id used in the paper page URL, e.g. gptclonebench — do not change once published',
-    type:'kind of publication (Doctoral Symposium and Thesis get their own label on the website)',
-    venue_short:'e.g. ICSME 2025',
-    arxiv:'arXiv id only, e.g. 2308.13963',
-    authors_full:'full names, one per line, in published order',
-    abstract:'official abstract',
-    problem:'one factual sentence: the problem the paper addresses',
-    relevant_to:'topics this paper is relevant to, one per line (topics may contain commas)',
-    keywords:'one per line',
-    code_url:'source code repository URL',
-    tool_url:'live tool / demo URL',
-    artifact_url:'replication package, e.g. https://doi.org/10.5281/zenodo.…',
-    dataset_url:'dataset URL',
-    selected:'show under "Featured publications" on the homepage (aim for 4 to 6)',
-    companion_of:'slug of the main paper, for a poster or companion entry shown as a sub-line under it',
-    venue_full:'full venue name, e.g. Proceedings of the ACM on Software Engineering (paper page venue line, citation tags)',
-    track:'e.g. Research Track, Tool Track, Doctoral Symposium',
-    publisher:'e.g. IEEE, ACM (BibTeX and paper page)',
-    volume:'journal/proceedings volume (citation_volume)',
-    issue:'issue number (citation_issue)',
-    first_page:'first page (citation_firstpage)',
-    last_page:'last page (citation_lastpage)',
-    published_date:'YYYY-MM-DD publication date (citation_publication_date; also the sitemap date)',
-    issn:'ISSN of the journal or proceedings (paper page JSON-LD)',
-    slides_url:'presentation slides: upload a PDF or PPTX, or paste a SpeakerDeck / SlideShare / Google Slides link. The Slides link shows only when this is filled in',
-    video:'presentation video: upload an MP4 or WebM, or paste a YouTube / Vimeo link. The Video link shows only when this is filled in',
-    tags:'software engineering research areas (pick from the list; edit the list under Site Settings)',
-    ml_topics:'AI/ML topics (pick from the list; edit the list under Site Settings); merged with the tags into one keyword row on the website',
-    equal_contribution:'co-first authors who contributed equally: full names as in authors_full, comma-separated (e.g. Ajmain Inqiad Alam, Palash Ranjan Roy). Each gets an asterisk; the author order stays as published',
-    handle:'thesis repository link, e.g. https://hdl.handle.net/10388/16429 (a thesis needs this instead of a DOI)',
-    tool_name:'short name of the tool in tool_url, e.g. CLEAR (the link reads "Tool (CLEAR)")',
-    institution:'thesis only: awarding university, e.g. University of Saskatchewan',
-    dissertation_name:'thesis only: kind of thesis, e.g. M.Sc. thesis',
-    in_support_of:'thesis only: the degree it was written for, e.g. M.Sc. in Computer Science',
-    degree:'thesis only, optional: short degree name shown before "thesis" on the homepage, e.g. M.Sc. (leave empty for the default)',
-    my_role:'optional: your role on this paper, one short line (shown as "Role: …" under selected papers, on /publications/ and the paper page)',
-    venue_rank:'optional: venue ranking shown after the venue, e.g. CORE A*',
-    display_keywords:'optional: the keywords shown under this paper, comma-separated, used exactly as written (empty = picked automatically from tags and ml_topics, at most 4 on lists)'
-  },
-  media:{ url:'article link. An article whose link equals an award\'s link becomes that award\'s "Press" link (its title names the link but is not shown as a row); change both links together', title:'article title (shown in News only when its link matches no award)', outlet:'publication or website, e.g. USask News' },
-  references:{ text:'not shown in the 2026-11 design (kept for older designs)', image:'not shown in the 2026-11 design', name:'not shown in the 2026-11 design', title:'not shown in the 2026-11 design' },
-  faq:{ q:'question', a:'answer: plain and factual; links as [text](url)' },
-  gallery:{ altText:'describes the photo for screen readers and search; name Palash Ranjan Roy when he is in it', caption:'optional caption under the photo on /photos/ (third person, e.g. "Palash Ranjan Roy presenting…"); when empty the alt text is used',  featuresOwner:'Palash is in this photo (search engines link the photo to his profile)', creditText:'optional photo credit, e.g. the photographer or "University of Saskatchewan" (shown on /photos/ and in search data)', date:'year or month, e.g. 2026 or Jun 2026; leave empty if unsure' },
-  highlights:{ image:'not shown in the 2026-11 design (kept for older designs)', description:'shown for nominations on /about/; awards are listed as one line (title, organisation, year) and do not show it', year:'year shown in Awards & Honors, e.g. 2026', date:'optional exact date YYYY-MM-DD, used to sort the Latest list', kind:'award, or nomination (nominations appear on /about/ only)', link:'press article or award page (shown as "Press")', paper_slug:'slug of the paper this award is for (links the award to its paper page), e.g. llm-clone-generation-iwsc; leave empty if the award is not for a paper', pinned:'Pin to top (Latest): only pinned items appear in the Latest list near the top of the homepage; leave all unpinned to hide it' },
-  news:{ links:'optional links inside the title, one per line: text | link | screen-reader label (the text must appear in the title). Use this to link each paper an item names, e.g. "research track | /publications/…/"; when set, the item has no single link', description:'not shown on the website (News rows are one line: date, title and link)', paper_slug:'optional: slug of the paper this item is about (links the item to its paper page)', date:'YYYY-MM-DD (or YYYY-MM, or a year): sorts the list and is shown as "Mon YYYY"', tag:'small label shown next to the item', pinned:'Pin to top (Latest): only pinned items appear in the Latest list near the top of the homepage; leave all unpinned to hide it' },
-  leadership:{ description:'optional one line under the role, e.g. Elected to lead the association for more than 4,000 graduate students', highlights:'optional impact bullets, one per line (keep to about four)', order:'optional position within Leadership & Service (1 = first); empty = by date', id:'short id, e.g. gsa; committees in Academic Service with the same "under" value are listed under this role', aboutOnly:'show only on the /about/ page', date:'optional start date YYYY-MM-DD, used to sort the Latest list', pinned:'Pin to top (Latest): only pinned items appear in the Latest list near the top of the homepage; leave all unpinned to hide it' },
-  service:{ venues:'Reviewing: the venues on one line, separated by " · ". Each venue can link to its website as [text](https://…) (a full https:// address), e.g. [IEEE TSE](https://www.computer.org/csdl/journal/ts) · [ICSME](https://conf.researchr.org/series/icsme)', details:'optional longer text shown only on /about/ and in llms-full.txt; the homepage shows only the description (keep that to one line)', order:'optional position within its Experience group (1 = first); empty = by date', category:'decides the group in Experience (Reviewing shows as one line: "Reviewer: venues")', under:'id of the Leadership role this committee belongs to, e.g. gsa', period:'shown as written, e.g. Feb 2026 or 2023 – 2026; for a role held several times, list every period in this one row', date:'optional exact date YYYY-MM-DD (e.g. the day of a talk), used to sort the Latest list', link:'optional link (e.g. a talk page or recording)', pinned:'Pin to top (Latest): only pinned items appear in the Latest list near the top of the homepage; leave all unpinned to hide it' },
-  blog:{ draft:'ticked = draft: hidden from the blog list, the homepage teaser and the sitemap (the direct link still works for previewing)', slug:'URL part, e.g. my-first-post → /blog/my-first-post/', date:'YYYY-MM-DD', tags:'comma-separated', coverWidth:'cover width in pixels: filled in when you upload a cover (it keeps the page from jumping while the image loads)', coverHeight:'cover height in pixels: filled in when you upload a cover', coverSrcset:'optional smaller copies of the cover for phones, as "address width" pairs separated by commas, e.g. /images/blog/x-480w.webp 480w, /images/blog/x-800w.webp 800w (addresses on this site or https:// only); empty = the cover file only' }
+    authors:['Authors, as on the paper'], venue:['Where it was published'], venue_short:['Short venue name','For example: FSE 2026.'], year:['Year'],
+    type:['Kind of paper','Doctoral Symposium papers and theses get their own label on the site.'], selected:['Feature on the homepage','Featured papers show first.'],
+    award:['Award for this paper'], venue_rank:['Venue ranking','For example: CORE A*.'],
+    doi:['DOI','Just the number, like 10.1145/3510003.'], arxiv:['arXiv number','Like 2401.01234.'],
+    pdf:['PDF of the paper','For IEEE papers, upload your accepted version, not the IEEE PDF.'],
+    slides_url:['Slides','Upload a PDF or PPTX, or paste a link (SpeakerDeck, SlideShare, Google Slides). Shows only when filled in.'],
+    video:['Video','Upload an MP4 or WebM, or paste a YouTube or Vimeo link. Shows only when filled in.'],
+    code_url:['Code','Link to the source code.'], tool_url:['Tool website','Link to the live tool or demo.'], artifact_url:['Replication package','For example a Zenodo link.'], dataset_url:['Dataset','Link to the dataset.'],
+    abstract:['Abstract','The official abstract.'], description:['Short summary','Used when there is no abstract.'],
+    tags:['Research topics','Change the list on Topic tags.'], ml_topics:['AI and ML topics','Change the list on Topic tags.'], my_role:['Your role','Optional. One short line, shown as "Role: …" under featured papers and on the paper page.'],
+    slug:['Page address','Filled in from the title. Do not change it after publishing.'], authors_full:['Full author names, one per line','Used in citations, in the published order.'],
+    equal_contribution:['Joint first authors','Names as in the full author names, separated by commas. Each gets an asterisk.'],
+    companion_of:['Belongs to this paper','For a poster or short version. Pick the main paper.'], track:['Track','For example: Research Track, Tool Track, Doctoral Symposium.'],
+    keywords:['Keywords for search engines','One per line.'], display_keywords:['Keywords to show instead of the tags','Optional. Separated by commas.'],
+    relevant_to:['Who this helps','One per line. Used by search tools.'], problem:['The problem it solves','One sentence. Used by search tools.'],
+    tool_name:['Name of the tool from this paper','For example CLEAR. The link then reads "Tool (CLEAR)".'], bibtex:['BibTeX','Made for you when empty.'],
+    pages:['Pages'], first_page:['First page'], last_page:['Last page'], venue_full:['Full venue name','For example: Proceedings of the ACM on Software Engineering.'],
+    publisher:['Publisher','For example: IEEE or ACM.'], volume:['Volume'], issue:['Issue'], published_date:['Date published','Like 2026-07-15.'], issn:['ISSN'],
+    handle:['Library link','For a thesis, like https://hdl.handle.net/10388/16429. A thesis needs this instead of a DOI.'], institution:['University','The university that gave the degree.'],
+    dissertation_name:['Thesis title as filed','For example: M.Sc. thesis.'], in_support_of:['In support of','For example: M.Sc. in Computer Science.'], degree:['Degree','Optional. Short degree name shown before "thesis", like M.Sc.'],
+    preprint:['Old PDF link','Use PDF of the paper instead.'] },
+  highlights:{ kind:['Kind'], organization:['Given by'], year:['Year','Shown in Awards & Honors, like 2026.'], description:['Note','Shown only for nominations, on the About page.'],
+    link:['Link','The press article or award page, shown as "Press". Starts with https:// or /.'], paper_slug:['Paper this is about','Pick from the list. Leave empty if the award is not for a paper.'], image:['Image'],
+    date:['Exact date','Optional, like 2026-03-05. Used to sort the Latest list.'] },
+  news:{ date:['Date','Like 2026-11-21. A month (2026-11) or a year also works.'], tag:['Label','Leave on "Pick for me" if unsure.'], url:['Link'],
+    links:['Extra links','One per line: text, then a bar, then the link. The text must appear in the title. For example: research track | /publications/…/'], icon:['Icon'],
+    paper_slug:['Paper this is about','Optional. Pick from the list.'] },
+  media:{ outlet:['Published by','For example: USask News.'], title:['Article title','Shown in News only when its link matches no award.'],
+    url:['Link','If it is the same as an award\'s link, the article shows as that award\'s Press link. Change both links together.'] },
+  gallery:{ image:['Photo'], altText:['What the photo shows','Read aloud to people who cannot see it. Name yourself when you are in it.'], caption:['Caption','Optional line under the photo. When empty, the text above is used.'],
+    featuresOwner:['Are you in this photo?'], creditText:['Photo credit','Optional, like the photographer or "University of Saskatchewan".'], date:['Date','A year or a month, like 2026 or Jun 2026. Leave empty if unsure.'] },
+  leadership:{ role:['Role'], organization:['Organization'], period:['When','Shown as written, like 2025 – 2026.'], place:['Where'],
+    description:['One line under the role','For example: Elected to lead the association for more than 4,000 graduate students.'], highlights:['Bullet points under this role','One per line. Keep to about four.'],
+    id:['Short name','So committee seats can show under this role. For example: gsa.'], aboutOnly:['Show only on the About page'], date:['Start date','Optional, like 2025-05-01. Used to sort the Latest list.'] },
+  service:{ role:['Role'], category:['Kind','Changing it moves this item to another page.'], venues:['Journals and conferences'],
+    venue:['Event or venue'], details:['Longer note','Shown only on the About page.'], under:['Shown under this role'],
+    period:['When','Shown as written, like Feb 2026 or 2023 – 2026. For a role held several times, list every period here.'], description:['Description','One line on the homepage.'],
+    date:['Exact date','Optional, like the day of a talk (2026-11-21). Used to sort the Latest list.'], link:['Link','Optional, like a talk page or a recording.'] },
+  blog:{ summary:['Short summary','Shown in lists and in search results.'], cover:['Cover image'], coverAlt:['Cover image description','Optional. A few words on what the picture shows, read out by screen readers and used by search engines. If you leave it empty, the site uses "Cover image for" and the post title.'], coverWidth:['Cover width','Filled in for you when you upload a cover.'],
+    coverHeight:['Cover height','Filled in for you when you upload a cover.'], coverSrcset:['Cover sizes','Filled in for you when you upload a cover. Leave it as it is.'],
+    body:['Text of the post'], draft:['Draft: keep this post hidden from visitors','The direct link still works, so you can preview it.'], tags:['Tags','Separated by commas.'],
+    slug:['Page address','Filled in from the title. Do not change it after publishing.'] },
+  faq:{ q:['Question'], a:['Answer','Plain and factual. Links as [text](https://address).'] },
+  references:{ name:['Name'], title:['Job title'], image:['Photo'], text:['Text'] },
+};
+// Labels that change on one view of an editor.
+const VIEW_LABELS = {
+  'service:talk':{ description:['Talk title'], venue:['Event'] },
+  'service:reviewing':{ venues:['Journals and conferences'] },
+  'service:committees':{ under:['Shown under this role'], description:['Description','Shown on the About page. A seat shown under a role shows only its name on the homepage.'] },
+};
+// Field groups in each list row: open groups first, then folds. Any field not listed goes into More details.
+const FIELD_GROUPS = {
+  publications:{ open:[['The basics',['title','authors','venue','venue_short','year','type','selected','award','venue_rank']],['Links and files',['doi','arxiv','pdf','slides_url','video','code_url','tool_url','artifact_url','dataset_url']],['Summary and topics',['abstract','description','tags','ml_topics','my_role']]],
+    more:['slug','authors_full','equal_contribution','companion_of','track','keywords','display_keywords','relevant_to','problem','tool_name','bibtex'],
+    closed:[['Citation details',['pages','venue_full','publisher','volume','issue','first_page','last_page','published_date','issn']],['Only for a thesis',['handle','institution','dissertation_name','in_support_of','degree']]], notused:['preprint'] },
+  highlights:{ open:[['',['title','year','date','kind','organization','link','paper_slug','pinned']]], more:['description'], notused:['image'] },
+  news:{ open:[['',['date','title','url','paper_slug','tag','pinned']]], more:['links'], notused:['icon','description'] },
+  media:{ open:[['',['outlet','date','title','url']]] },
+  gallery:{ open:[['',['image','title','caption','altText','description']]], more:['featuresOwner','date','creditText'] },
+  leadership:{ open:[['',['role','organization','period','place','link','description','highlights','pinned']]], more:['id','order','date','aboutOnly'] },
+  service:{ open:[['',['role','period','description','venue','venues','category','under','link','pinned']]], more:['details','order','date'] },
+  blog:{ open:[['',['title','date','summary','cover','coverAlt','body','draft','tags']]], more:['slug','coverWidth','coverHeight','coverSrcset'] },
+  faq:{ open:[['',['q','a']]] },
+  references:{ open:[['',['name','title','image','text']]] },
+};
+const VIEW_GROUPS = {
+  'service:committees':{ open:[['',['role','period','description','under','link','pinned','category']]], more:['venue','venues','details','order','date'] },
+  'service:reviewing':{ open:[['',['role','venues','period','link','pinned','category']]], more:['description','venue','details','under','order','date'] },
+  'service:talk':{ open:[['',['description','venue','period','date','link','pinned','category']]], more:['role','venues','details','under','order'] },
+  'service:supervision':{ open:[['',['role','description','period','link','pinned','category']]], more:['venue','venues','details','under','order','date'] },
 };
 // Choices for 'select' fields. A value not in the list (typed by hand earlier) is kept as an extra option.
 const SELECT_OPTS = {
   publications:{ type:[['conference','Conference paper'],['journal','Journal article'],['workshop','Workshop paper'],['poster','Poster'],['doctoral_symposium','Doctoral Symposium paper'],['thesis','Thesis']] },
-  highlights:{ kind:[['award','Award (Awards & Honors)'],['scholarship','Scholarship (Awards & Honors → Scholarships)'],['nomination','Nomination (/about/ only)']] },
-  news:{ tag:[['','Automatic'],['Paper','Paper'],['Award','Award'],['Role','Role'],['Service','Service'],['Talk','Talk'],['Release','Release'],['Press','Press'],['News','News']] },
-  service:{ category:[['governance','University governance (under a Leadership role)'],['organizing','Organizing / service (Leadership & Service)'],['reviewing','Reviewing'],['talk','Invited talk'],['supervision','Supervision (Teaching & Mentoring)']] },
+  highlights:{ kind:[['award','Award'],['scholarship','Scholarship'],['nomination','Nomination (shows only on the About page)']] },
+  news:{ tag:[['','Pick for me'],['Paper','Paper'],['Award','Award'],['Role','Role'],['Service','Service'],['Talk','Talk'],['Release','Release'],['Press','Press'],['News','News']] },
+  service:{ category:[['governance','Committee seat (can show under a role)'],['organizing','Organizing role'],['reviewing','Reviewing'],['talk','Invited talk'],['supervision','Student you supervise']] },
 };
+// Which page shows a service item of each kind.
+const SERVICE_PAGE = {governance:'service:committees', organizing:'service:committees', reviewing:'service:reviewing', talk:'service:talk', supervision:'service:supervision'};
+const EXP_PAGE = {research:'about:jobs', teaching:'about:teaching'};
 // Research-area tags (settings.tagVocabulary); this list is used until the vocabulary is saved.
 const DEFAULT_TAG_VOCAB = [{"tag":"Software Maintenance & Evolution","label":""},{"tag":"Program Comprehension","label":""},{"tag":"Code Clones","label":""},{"tag":"Refactoring","label":""},{"tag":"Empirical SE","label":"Empirical Software Engineering"},{"tag":"AI4SE","label":"AI for Software Engineering"},{"tag":"SE4AI","label":"Software Engineering for AI"},{"tag":"Green & Sustainable SE","label":""},{"tag":"Model Merging","label":""},{"tag":"OOD Generalization","label":"Out-of-Distribution Generalization"},{"tag":"Benchmark","label":""},{"tag":"Tool","label":""},{"tag":"Scientometrics","label":""}];
 const DEFAULT_ML_VOCAB = ["Model Merging","Task Arithmetic (TIES, DARE)","Out-of-Distribution Generalization","Multi-Task Learning","Code Language Models","Hugging Face Tooling","Model Compression","Pruning","Quantization","Knowledge Distillation","Efficient & Green LLMs","LLM-Generated Code","Large Language Models","LLM Evaluation","Benchmarks & Datasets","Prompting","Prompting (Few-Shot)"].map(tag=>({tag,label:''}));
@@ -1995,29 +2377,80 @@ const DEFAULT_AREA_TAGS = ["Software Maintenance & Evolution","Program Comprehen
 const DEFAULT_ML_AREA_TAGS = ["Model Merging","Model Compression","Out-of-Distribution Generalization","Code Language Models","LLM-Generated Code","Efficient & Green LLMs"];
 function tagVocab(){ const v=DATA.settings && Array.isArray(DATA.settings.tagVocabulary) ? DATA.settings.tagVocabulary : DEFAULT_TAG_VOCAB; return v.filter(t=>t && String(t.tag||'').trim()); }
 function mlVocab(){ const v=DATA.settings && Array.isArray(DATA.settings.mlTopicVocabulary) ? DATA.settings.mlTopicVocabulary : DEFAULT_ML_VOCAB; return v.filter(t=>t && String(t.tag||'').trim()); }
-const LIMIT_NOTE = () => `This server accepts uploads up to ${escA(UPLOAD_LIMITS.upload_max_filesize||'?')} (post_max_size ${escA(UPLOAD_LIMITS.post_max_size||'?')}); raise both in cPanel > MultiPHP INI Editor for larger files.`;
-const SINGULAR = {publications:'Publication',highlights:'Award',news:'News item',media:'Article',gallery:'Photo',leadership:'Role',service:'Service item',references:'Reference',blog:'Blog Post',faq:'Question'};
-const isTrue = x => x===true || /^(yes|true|1|on)$/i.test(String(x==null?'':x).trim());
-function fieldLabel(section,key){
-  const h = FIELD_HINTS[section] && FIELD_HINTS[section][key];
-  return key + (h ? ` <span style="text-transform:none;color:#6b6f85">— ${escA(h)}</span>` : '');
+// "Files up to N MB work on your server": the smaller of the site's own limit and the server's upload limit.
+function sizeNote(maxMb){
+  const raw=String((UPLOAD_LIMITS&&UPLOAD_LIMITS.upload_max_filesize)||'').trim(); const m=/^(\d+(?:\.\d+)?)\s*([kmg]?)/i.exec(raw);
+  let mb=parseFloat(maxMb)||0;
+  if(m){ const n=parseFloat(m[1]), u=(m[2]||'').toLowerCase(); const srv=u==='g'?n*1024:u==='m'?n:u==='k'?n/1024:n/1048576; if(srv>0 && srv<mb) return `Files up to ${Math.round(srv*10)/10} MB work on your server. For a bigger file, ask your web host to raise the upload limit.`; }
+  return `Files up to ${mb} MB work on your server.`;
 }
+const LIMIT_NOTE = () => `Your server accepts files up to ${escA(UPLOAD_LIMITS.upload_max_filesize||'?')}. For a bigger file, ask your web host to raise the upload limit.`;
+const SINGULAR = {publications:'Paper',highlights:'Award',news:'News item',media:'Article',gallery:'Photo',leadership:'Leadership role',service:'Service item',references:'Reference',blog:'Blog post',faq:'Question'};
+const isTrue = x => x===true || /^(yes|true|1|on)$/i.test(String(x==null?'':x).trim());
+function humanize(k){ return String(k).replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().replace(/^./,c=>c.toUpperCase()); }
+function labelPair(section,key){
+  const vl=VIEW_LABELS[PAGE] && current===section && VIEW_LABELS[PAGE][key];
+  return vl || (FIELD_LABELS[section] && FIELD_LABELS[section][key]) || FIELD_LABELS._[key] || [humanize(key)];
+}
+function fieldLabel(section,key){ const [l,h]=labelPair(section,key); return escA(l)+(h?`<span class="hint">${escA(h)}</span>`:''); }
+// "Shown under this role": a leadership role's short name, or nothing (own line). Stores the same text as before.
+// The words for a leadership role's short name, like "GSA President" for "gsa".
+function underName(id){
+  id=String(id==null?'':id).trim(); if(!id) return '';
+  const l=(Array.isArray(DATA.leadership)?DATA.leadership:[]).find(x=>x && String(x.id||'').trim()===id);
+  if(!l) return 'A role that is not on Leadership roles any more';
+  const org=String(l.organization||'').trim(), role=String(l.role||'').trim(); const ab=/\(([A-Z][A-Za-z&]{1,9})\)/.exec(org);
+  return ab && role ? ab[1]+' '+role : [role,org].filter(Boolean).join(', ') || 'A leadership role';
+}
+function underSelect(val){
+  const cur=val==null?'':String(val).trim();
+  const opts=[['','On its own line']];
+  (Array.isArray(DATA.leadership)?DATA.leadership:[]).forEach(l=>{ const id=String((l&&l.id)||'').trim(); if(id && !opts.some(o=>o[0]===id)) opts.push([id, underName(id)]); });
+  (Array.isArray(DATA.service)?DATA.service:[]).forEach(x=>{ const u=String((x&&x.under)||'').trim(); if(u && !opts.some(o=>o[0]===u)) opts.push([u, underName(u)]); });
+  if(cur && !opts.some(o=>o[0]===cur)) opts.push([cur,cur]);
+  return `<select data-k="under" onchange="mark()">${opts.map(([k,l])=>`<option value="${escA(k)}" ${k===cur?'selected':''}>${escA(l)}</option>`).join('')}</select>`+
+    `<small>To show seats under another role, give that role a short name on Leadership roles (More details).</small>`;
+}
+// ---- Reviewing venues: a list of Name and Link boxes. They are saved as the same one line as before,
+// "[name](link) · [name](link)", in the hidden box (data-k="venues"), which only changes when a box here changes.
+function parseVenues(str){
+  const t=String(str==null?'':str).trim(); if(!t) return [];
+  return t.split(/\s*·\s*/).map(x=>x.trim()).filter(Boolean).map(x=>{ const m=/^\[([^\]]*)\]\(([^)\s]*)\)$/.exec(x); return m ? {name:m[1],url:m[2]} : {name:x,url:''}; });
+}
+function joinVenues(rows){ return rows.map(r=>({name:String(r.name||'').trim(),url:String(r.url||'').trim()})).filter(r=>r.name).map(r=>r.url?`[${r.name.replace(/[\[\]]/g,'')}](${r.url})`:r.name).join(' · '); }
+function venueRow(r){ r=r||{};
+  return `<div class="vrow"><input data-vn="name" value="${escA(r.name)}" placeholder="Name, like IEEE TSE" aria-label="Venue name"><input data-vn="url" value="${escA(r.url)}" placeholder="Link (optional), like https://…" aria-label="Venue link">`+
+    `<button type="button" class="mv" title="Move up" aria-label="Move up" onclick="moveVenue(this,-1)">↑</button><button type="button" class="mv" title="Move down" aria-label="Move down" onclick="moveVenue(this,1)">↓</button><button type="button" class="del" onclick="delVenue(this)">Remove</button></div>`; }
+function venuesHtml(val){
+  const s0=val==null?'':(typeof val==='string'?val:String(val));
+  return `<div class="venues" data-venues><input type="hidden" data-k="venues" value="${escA(s0)}"><div class="vrows">${parseVenues(s0).map(venueRow).join('')}</div>`+
+    `<button type="button" onclick="addVenue(this)">+ Add venue</button><small>Each venue shows as one name on the Reviewer line, in this order. The link is optional.</small></div>`;
+}
+function syncVenues(box){ if(!box) return; const h=box.querySelector('input[data-k="venues"]'); if(!h) return;
+  h.value=joinVenues([...box.querySelectorAll('.vrow')].map(r=>({name:r.querySelector('[data-vn="name"]').value,url:r.querySelector('[data-vn="url"]').value}))); markDirty(); }
+document.addEventListener('input',e=>{ const t=e.target; if(t && t.matches && t.matches('[data-venues] [data-vn]')) syncVenues(t.closest('[data-venues]')); });
+window.addVenue=(btn)=>{ const box=btn.closest('[data-venues]'); box.querySelector('.vrows').insertAdjacentHTML('beforeend',venueRow({})); const rows=box.querySelectorAll('.vrow'); const f=rows[rows.length-1].querySelector('[data-vn="name"]'); try{ f.scrollIntoView({block:'center'}); }catch(_){} f.focus(); markDirty(); };
+window.delVenue=(btn)=>{ const box=btn.closest('[data-venues]'); btn.closest('.vrow').remove(); syncVenues(box); };
+window.moveVenue=(btn,dir)=>{ const r=btn.closest('.vrow'), box=r.closest('[data-venues]'); const o=dir<0?r.previousElementSibling:r.nextElementSibling; if(!o) return; if(dir<0) o.before(r); else o.after(r); syncVenues(box); };
 function fieldHtml(section, idx, key, type, val){
+  const L=`<label>${fieldLabel(section,key)}</label>`;
+  if(section==='service' && key==='under') return L+underSelect(val);
+  if(section==='service' && key==='venues') return L+venuesHtml(val);
   if(type==='select'){
     const opts=((SELECT_OPTS[section]||{})[key])||[];
     const cur=val==null?'':String(val);
     const known=opts.some(([k])=>k===cur);
     const o=opts.map(([k,l])=>`<option value="${escA(k)}" ${k===cur?'selected':''}>${escA(l)}</option>`).join('')+
-      ((!known)?`<option value="${escA(cur)}" selected>${cur?escA(cur)+' (current value)':'(empty)'}</option>`:'');
-    return `<label>${fieldLabel(section,key)}</label><select data-k="${key}" onchange="mark()" style="width:100%;padding:8px;background:#0c0d16;border:1px solid #2d324b;border-radius:6px;color:#fff">${o}</select>`;
+      ((!known)?`<option value="${escA(cur)}" selected>${cur?escA(cur)+' (current value)':'(not set)'}</option>`:'');
+    return L+`<select data-k="${key}" onchange="mark()">${o}</select>`;
   }
   if(type==='tags' || type==='mltags'){
     const cur=(Array.isArray(val)?val:String(val==null?'':val).split(type==='mltags'?/[;\n]/:',')).map(x=>String(x).trim()).filter(Boolean);
     const vocab=type==='mltags'?mlVocab():tagVocab(); const names=vocab.map(t=>t.tag);
     const extra=cur.filter(t=>names.indexOf(t)<0);
-    const box=(t,label,on,unknown)=>`<label style="display:inline-flex;align-items:center;gap:6px;text-transform:none;font-size:13px;color:#e8e8ef;margin:4px 14px 4px 0"><input type="checkbox" value="${escA(t)}" ${on?'checked':''} style="width:auto" onchange="mark()"> ${escA(t)}${label?` <span style="color:#6b6f85">(${escA(label)})</span>`:''}${unknown?' <span style="color:#e0b867">(not in the tag list)</span>':''}</label>`;
+    const box=(t,label,on,unknown)=>`<label style="display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:#e8e8ef;margin:4px 14px 4px 0"><input type="checkbox" value="${escA(t)}" ${on?'checked':''} style="width:auto" onchange="mark()"> ${escA(t)}${label?` <span style="color:#7a7f98">(${escA(label)})</span>`:''}${unknown?' <span style="color:#e0b867">(not in the tag list)</span>':''}</label>`;
     // data-order keeps the saved order of the ticked tags (the website picks keywords in that order).
-    return `<label>${fieldLabel(section,key)}</label><div data-k="${key}" data-t="tags" data-order="${escA(JSON.stringify(cur))}" style="padding:4px 0">`+
+    return L+`<div data-k="${key}" data-t="tags" data-order="${escA(JSON.stringify(cur))}" style="padding:4px 0">`+
       vocab.map(t=>box(t.tag,t.label,cur.indexOf(t.tag)>=0,false)).join('')+extra.map(t=>box(t,'',true,true)).join('')+`</div>`;
   }
   if(type==='slides' || type==='video'){
@@ -2025,99 +2458,319 @@ function fieldHtml(section, idx, key, type, val){
     const acc=type==='slides' ? '.pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation' : '.mp4,.webm,video/mp4,video/webm';
     const btn=type==='slides' ? 'Upload PDF / PPTX' : 'Upload MP4 / WebM';
     const max=type==='slides' ? '50 MB' : '200 MB';
-    return `<div class="imgfield"><label>${fieldLabel(section,key)}</label>`+
-      `<div class="uprow"><input data-k="${key}" value="${escA(v0)}" placeholder="${type==='slides'?'/uploads/… or https://speakerdeck.com/…':'/uploads/… or https://www.youtube.com/watch?v=…'}" oninput="mark()"><button type="button" class="up" onclick="this.nextElementSibling.click()">${btn}</button><input type="file" accept="${acc}" hidden onchange="onPickMedia(this,'${type}')"><button type="button" class="del" title="Clear: the link disappears from the website" onclick="const i=this.closest('.uprow').querySelector('input[data-k]');i.value='';mark()">Clear</button></div>`+
-      (v0?`<small>Current: <a href="${escA(v0)}" target="_blank" rel="noopener" style="color:#7ec8e3">${escA(v0)}</a></small>`:`<small>Empty: no ${type==='slides'?'Slides':'Video'} link is shown for this paper.</small>`)+
-      `<small>Max ${max}. ${LIMIT_NOTE()}</small></div>`;
+    return `<div class="imgfield">${L}`+
+      `<div class="uprow"><input data-k="${key}" value="${escA(v0)}" placeholder="${type==='slides'?'/uploads/… or https://speakerdeck.com/…':'/uploads/… or https://www.youtube.com/watch?v=…'}" oninput="mark()"><button type="button" class="up" onclick="this.nextElementSibling.click()">${btn}</button><input type="file" accept="${acc}" hidden onchange="onPickMedia(this,'${type}')"><button type="button" class="del" title="Clear: the link disappears from the website" onclick="const i=this.closest('.uprow').querySelector('input[data-k]');i.value='';mark();markDirty()">Clear</button></div>`+
+      (v0?`<small>Current: <a href="${escA(v0)}" target="_blank" rel="noopener">${escA(v0)}</a></small>`:`<small>Empty: no ${type==='slides'?'Slides':'Video'} link shows for this paper.</small>`)+
+      `<small>${sizeNote(max)}</small></div>`;
   }
   if(type==='tri'){
     // yes / no / automatic: "no" is stored as false, "automatic" leaves the key out.
     const cur = val===true || /^(true|yes|1)$/i.test(String(val??'')) ? 'yes' : (val===false || /^(false|no|0)$/i.test(String(val??'')) ? 'no' : '');
     const o=(x,l)=>`<option value="${x}" ${cur===x?'selected':''}>${l}</option>`;
-    return `<label>${fieldLabel(section,key)}</label><select data-k="${key}" data-t="tri" onchange="mark()" style="width:100%;padding:8px;background:#0c0d16;border:1px solid #2d324b;border-radius:6px;color:#fff">${o('','Automatic (yes if the title, description or alt text names Palash)')}${o('yes','Yes, he is in this photo')}${o('no','No, he is not in this photo')}</select>`;
+    return L+`<select data-k="${key}" data-t="tri" onchange="mark()">${o('','Automatic (yes if the title, the description or "What the photo shows" names you)')}${o('yes','Yes, I am in this photo')}${o('no','No, I am not in this photo')}</select>`;
   }
   if(type==='bool'){
-    const h = FIELD_HINTS[section] && FIELD_HINTS[section][key];
-    return `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:12px"><input type="checkbox" data-k="${key}" data-t="bool" style="width:auto" ${isTrue(val)?'checked':''} onchange="mark()"> ${escA(key)}${h?` <span style="color:#6b6f85;font-size:12px">— ${escA(h)}</span>`:''}</label>`;
+    return `<label style="display:flex;align-items:flex-start;gap:8px;font-size:14px;color:#e8e8ef;margin-top:14px"><input type="checkbox" data-k="${key}" data-t="bool" style="width:auto;margin-top:3px" ${isTrue(val)?'checked':''} onchange="mark()"> <span>${fieldLabel(section,key)}</span></label>`;
   }
   if(type==='inlinks'){
     const txt=(Array.isArray(val)?val:[]).map(l=>typeof l==='string'?l:[l&&l.text||'',l&&l.url||'',l&&l.label||''].filter((x,i)=>x||i<2).join(' | ')).join('\n');
-    return `<label>${fieldLabel(section,key)}</label><textarea data-k="${key}" data-t="inlinks" oninput="mark()" placeholder="research track | /publications/…/ | ASE 2026 research track paper: …">${escA(txt)}</textarea>`;
+    return L+`<textarea data-k="${key}" data-t="inlinks" oninput="mark()" placeholder="research track | /publications/…/ | ASE 2026 research track paper: …">${escA(txt)}</textarea>`;
   }
   if(type==='csv' || type==='lines'){
     const sep = type==='csv' ? ', ' : '\n';
     const txt = Array.isArray(val) ? val.join(sep) : (val == null ? '' : String(val));
-    if(type==='csv') return `<label>${fieldLabel(section,key)}</label><input data-k="${key}" data-t="csv" value="${escA(txt)}" oninput="mark()">`;
-    return `<label>${fieldLabel(section,key)}</label><textarea data-k="${key}" data-t="lines" oninput="mark()">${escA(txt)}</textarea>`;
+    if(type==='csv') return L+`<input data-k="${key}" data-t="csv" value="${escA(txt)}" oninput="mark()">`;
+    return L+`<textarea data-k="${key}" data-t="lines" oninput="mark()">${escA(txt)}</textarea>`;
   }
   val = val == null ? '' : (typeof val === 'object' ? JSON.stringify(val) : String(val));
-  if(FIELD_HINTS[section] && FIELD_HINTS[section][key] && type!=='url' && type!=='pdf' && type!=='image'){
-    // plain text / textarea with a hint
-    if(type==='area') return `<label>${fieldLabel(section,key)}</label><textarea data-k="${key}" oninput="mark()">${escA(val)}</textarea>`;
-    return `<label>${fieldLabel(section,key)}</label><input data-k="${key}" value="${escA(val)}" oninput="mark()">`;
-  }
   if(type==='area'){
-    let extra='';
     if(section==='blog' && key==='body'){
-      extra = `<div class="blogimg" style="margin:6px 0 2px;padding:8px 10px;border:1px dashed #33334a;border-radius:8px;background:#161622">`+
-        `<div class="uprow" style="align-items:center">`+
-        `<input type="text" class="bi_cap" placeholder="Caption (optional)" style="flex:1">`+
-        `<button type="button" class="up" onclick="this.parentNode.querySelector('.bi_file').click()">Upload &amp; insert image</button>`+
+      // The text box first and tall; the image upload under it. The caption box shows after an image is added.
+      return L+`<textarea data-k="${key}" rows="15" oninput="mark()" placeholder="Write your post here.">${escA(val)}</textarea>`+
+        `<div class="blogimg" style="margin:8px 0 2px;padding:8px 10px;border:1px dashed #33334a;border-radius:8px;background:#161622">`+
+        `<div class="uprow" style="align-items:center"><b style="font-size:13.5px;font-weight:600;color:var(--muted);flex:1">Add an image to the post</b>`+
+        `<button type="button" class="up" onclick="this.parentNode.querySelector('.bi_file').click()">Upload image</button>`+
         `<input type="file" class="bi_file" accept="image/*" hidden onchange="onPickBodyImage(this)">`+
         `</div>`+
-        `<small>Uploads the image and drops <code>![caption](url)</code> at your cursor — the caption shows under the image. Paste a YouTube or PDF link on its own line to embed those too.</small>`+
+        `<div class="capbox" hidden><label>Caption for this image (optional)<span class="hint">It shows under the image.</span></label><input type="text" class="bi_cap nodirty" oninput="onBodyCaption(this)"></div>`+
+        `<small>The image goes where your cursor is in the text. Paste a YouTube or PDF link on its own line to show it in the post.</small>`+
         `</div>`;
     }
-    return `<label>${key}</label>${extra}<textarea data-k="${key}" oninput="mark()">${escA(val)}</textarea>`;
+    return L+`<textarea data-k="${key}" oninput="mark()">${escA(val)}</textarea>`;
   }
   if(type==='image'){
-    const thumb = val ? `<img class="thumb" src="${escA(val)}">` : '';
-    return `<div class="imgfield"><label>${key}</label>`+
+    const thumb = val ? `<img class="thumb" src="${escA(val)}" alt="">` : '';
+    return `<div class="imgfield">${L}`+
       `<div class="uprow"><input data-k="${key}" value="${escA(val)}" oninput="mark()"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload</button><input type="file" accept="image/*" hidden onchange="onPickImage(this)"></div>`+
       `${thumb}</div>`;
   }
   if(type==='url'){
-    return `<label>${key} (article link)</label>`+
-      `<div class="uprow"><input data-k="${key}" value="${escA(val)}" placeholder="https://…" oninput="mark()"><button type="button" class="up" onclick="fetchTitle(this)">Fetch title</button></div>`+
-      `<small>Paste the article link, then click Fetch title to auto-fill the Title field from the page.</small>`;
+    return L+`<div class="uprow"><input data-k="${key}" value="${escA(val)}" placeholder="https://…" oninput="mark()"><button type="button" class="up" onclick="fetchTitle(this)">Fetch title</button></div>`+
+      `<small>Paste the link, then click Fetch title to fill in the title from the page.</small>`;
   }
   if(type==='pdf'){
-    return `<div class="imgfield"><label>${(FIELD_HINTS[section] && FIELD_HINTS[section][key]) ? fieldLabel(section,key) : (key+' — upload a PDF, or paste a link')}</label>`+
-      `<div class="uprow"><input data-k="${key}" value="${escA(val)}" placeholder="Upload a PDF, or paste an arXiv / DOI link" oninput="mark()"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload PDF</button><input type="file" accept="application/pdf" hidden onchange="onPickPdf(this)"></div>`+
-      (val?`<small>Current: <a href="${escA(val)}" target="_blank" style="color:#7ec8e3">${escA(val)}</a></small>`:'')+`</div>`;
+    return `<div class="imgfield">${L}`+
+      `<div class="uprow"><input data-k="${key}" value="${escA(val)}" placeholder="Upload a PDF, or paste an arXiv or DOI link" oninput="mark()"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload PDF</button><input type="file" accept="application/pdf" hidden onchange="onPickPdf(this)"></div>`+
+      (val?`<small>Current: <a href="${escA(val)}" target="_blank" rel="noopener">${escA(val)}</a></small>`:'')+`</div>`;
   }
-  return `<label>${key}</label><input data-k="${key}" value="${escA(val)}" oninput="mark()">`;
+  const dl=(key==='paper_slug' || key==='companion_of') ? ' list="dl_papers"' : '';
+  return L+`<input data-k="${key}" value="${escA(val)}"${dl} oninput="mark()">`;
 }
-// "How to update" line at the top of each panel (added after the panel's heading).
+// "How to update this page" (a closed fold under each page's header).
 const HOWTO = {
-  identity:'Change a field and click <b>Save Identity</b>. The header, hero, every generated page, the search data and llms.txt use the new value at once.',
-  hero:'New photo: <b>Upload new profile photo</b>, pick a file, then <b>Save Home</b>. The server makes the small copies and the sharing image; the old photo is kept on the server but no longer used.',
-  about:'Edit a paragraph or row and click <b>Save</b> at the bottom. Biography paragraphs show on <code>/about/</code>; education and experience on the homepage and <code>/about/</code>.',
-  headings:'Change a title or menu label and click <b>Save Sections &amp; Headings</b>. Empty fields use the built-in text.',
-  publications:'New paper: <b>+ Add publication</b>, fill in title, authors, venue and year (add the DOI or arXiv id once there is one), then <b>Save</b>. The slug (the page address) is filled in from the title on the first save; keep it afterwards so links stay valid. Tick <b>selected</b> to feature it; add PDF, slides, video, code and artifact links; list co-first authors in <b>equal_contribution</b>. Its page <code>/publications/&lt;slug&gt;/</code> and sitemap entry appear at once. A paper that would break the pages is refused with the reason.',
-  research:'Add or edit a theme card and click <b>Save</b>. Paper slugs connect a theme to its papers.',
-  documents:'Add: <b>+ Add document</b>, pick the kind, <b>Upload PDF</b>, then <b>Save Documents</b>. Replace: <b>Upload PDF</b> again on that row and save. Rename: change the label. Reorder: ↑ ↓. Hide: tick <b>Hide</b>. Remove: <b>Remove</b>, then save.',
-  software:'Only tools with their own paper are shown. Pick the paper, add links, then <b>Save</b>.',
-  highlights:'New award: <b>+ Add Award</b>, fill in title (ending in the year, e.g. "… (2026)"), organization and year, then <b>Save</b>. Kind "nomination" lists it under Nominations instead. Tick <b>pinned</b> to show it in Latest.',
-  news:'New item: <b>+ Add</b>, set the date (YYYY-MM-DD) and title, then <b>Save</b>. The newest dates come first.',
-  service:'<b>+ Add Service item</b>, pick the category, then <b>Save</b>. Invited talk: the talk title goes in description, the event in venue. A mentee or student you supervise: <b>Supervision</b> (shown under Teaching &amp; Mentoring). A committee or organizing role: <b>Organizing / service</b>. Reviewing: <b>Reviewing</b> with the venues.',
-  leadership:'New role: <b>+ Add</b>, fill in role, organization and period, then <b>Save</b>.',
-  gallery:'New photo: <b>+ Add</b>, upload the image, write the alt text (what the photo shows, for screen readers) and a caption, then <b>Save</b>. It appears on <code>/photos/</code> and in the image sitemap.',
-  blog:'New post: <b>+ Add</b>, give it a title (the slug, its address, is filled in from the title on the first save), upload a cover image, write the body, untick <b>draft</b> to publish, then <b>Save</b>. <code>/blog/&lt;slug&gt;/</code> works at once.',
-  faq:'New question: <b>+ Add</b>, fill in question and answer, then <b>Save</b>. It appears on <code>/faq/</code> and in the search data.',
-  socials:'New platform: <b>+ Add social link</b>, pick the platform (or Website), paste the URL, then <b>Save Social Links</b>. It is added to the footer, the contact section and the search data (sameAs).',
-  layout:'Drag order with ↑ ↓ or hide a section, then save. Contact always comes last.',
-  custom:'Add a section, give it a title and content, then save. It appears on the homepage before Contact; reorder it under <b>Page Layout</b>.',
-  footer:'Change a field and click <b>Save Footer</b>. Use {year} in the copyright line so it never goes out of date.',
-  settings:'Search titles and descriptions for each page are under <b>Search &amp; sharing</b> below; empty fields use the built-in text.',
-  maintenance:'Turn maintenance on before a big change and off when done. Download a backup first if you are unsure.',
+  hero:'Change the text and click <b>Save top of the page</b>. For a new photo, click <b>Upload new profile photo</b>, pick a file, then save.',
+  'identity:basic':'Change a field and click <b>Save name and email</b>. Every page uses the new value at once.',
+  identity:'Change a field and click <b>Save Identity</b>. Most fields here are only read by search engines and AI tools.',
+  'settings:latest':'Tick "Show in the Latest list" on a News item, award, leadership role or service item. Then set how many show here and save.',
+  documents:'Click <b>+ Add document</b>, pick the kind, click <b>Upload PDF</b>, then <b>Save Documents</b>. To replace a file, upload again on that row and save.',
+  research:'Edit the statement or a theme card, then <b>Save Research</b>. Use <b>Add a paper</b> to link a theme to its papers.',
+  publications:'Click <b>+ Add paper</b>. Fill in title, authors, venue and year, then <b>Save Publications</b>. Tick <b>Feature on the homepage</b> for your top papers. Only add published or accepted papers.<br><br>The page address is filled in from the title on the first save. Keep it afterwards so links keep working. Put a replication package (for example on Zenodo) in <b>Replication package</b> on its paper, not as a new entry. A thesis needs a library link instead of a DOI. A paper that would break the pages is refused, and you are told why.',
+  metrics:'With automatic updates on, the numbers come from OpenAlex once a day, and <b>Check OpenAlex now</b> updates them at once. With it off, type your numbers and click <b>Save Metrics</b>.',
+  'settings:tags':'Add, rename or reorder tags, then <b>Save topic tags</b>. Renaming a tag here does not rename it on papers that already use it.',
+  software:'Pick the paper the tool comes from, add its links, then save. Only tools with their own paper show.',
+  exp:'Open a part below to change it. Change the heading here and click <b>Save heading</b>.',
+  'about:edu':'Change a row or click <b>+ Add education</b>, then <b>Save education</b>. The PhD row\'s expected date also shows at the top of the homepage.',
+  'about:teaching':'Change a row or click <b>+ Add teaching role</b>, then <b>Save teaching roles</b>. Add each role only once on the site.',
+  'about:jobs':'Change a row or click <b>+ Add position</b>, then <b>Save positions</b>. Put smaller roles inside a job as bullet points, not as new rows.',
+  leadership:'Click <b>+ Add leadership role</b>, fill in role, organization and when, then save. Give a role a short name (More details) if committee seats should show under it.',
+  'service:committees':'Click <b>+ Add committee seat</b>, fill in role and when, pick the role it shows under, then <b>Save committee seats</b>.',
+  'service:reviewing':'Open the Reviewer card, click <b>+ Add venue</b>, type the name and its link, then <b>Save reviewing</b>. All venues show on one Reviewer line. Use <b>+ Add a separate reviewing line</b> only for a second line on the site.',
+  'service:talk':'Click <b>+ Add talk</b>, write the talk title and the event, then <b>Save talks</b>.',
+  'service:supervision':'Click <b>+ Add student</b>, write who and when, then <b>Save students</b>. They show under Teaching &amp; Mentoring.',
+  service:'This page shows every service item. The parts of Experience show the same items sorted by kind.',
+  skills:'Write up to 3 groups, one skill list each, then save.',
+  highlights:'Click <b>+ Add award</b>, fill in the name, who gave it and the year, then save. A nomination shows only on the About page.',
+  news:'Click <b>+ Add news item</b>. It goes at the top with today\'s date. Write the title, then <b>Save News</b>. Keep the list newest first, like the site.',
+  media:'Click <b>+ Add article</b>, paste the link and click <b>Fetch title</b>, then save.',
+  blog:'Click <b>+ Write a new post</b>, give it a title, add a cover and the text, untick <b>Draft</b> when it is ready, then save.',
+  consultation:'Change the sentence or a heading, then <b>Save Contact</b>.',
+  socials:'Click <b>+ Add social link</b>, pick the site, paste your profile link, then save.',
+  footer:'Change a field and click <b>Save Footer</b>. Write {year} in the copyright line so it never goes out of date.',
+  'about:page':'Change a paragraph or click <b>+ Add paragraph</b>, then <b>Save About page</b>.',
+  faq:'Click <b>+ Add question</b>, write the question and answer, then save.',
+  gallery:'Click <b>+ Add photo</b>, upload the image, say what it shows and add a caption, then save.',
+  layout:'Use ↑ ↓ to move a section, or Hide to take it off the homepage. Then save. Contact always stays last.<br><br>The hidden sections keep their content, so you can bring them back at any time. A section with nothing in it (for example News with no items) is left out by itself. Photos are on their own Photos page, so they have no switch here.',
+  'settings:seo':'Change a title or description, then <b>Save search and sharing</b>. Empty boxes use the built-in text.',
+  headings:'Change a heading and click <b>Save all headings</b>. Empty boxes use the built-in text. Most pages also have a heading box at the top.',
+  settings:'Change a switch and click <b>Save Settings</b>. Most switches also sit on the page they belong to.',
+  about:'This page shows every part of the biography editor. The Experience parts and the About page show the same data in smaller pieces.',
+  custom:'Click <b>+ Add section</b>, give it a title and content, then save. It shows before Contact.',
+  maintenance:'Turn maintenance mode on before a big change and off when you are done. Download a backup first if you are unsure.',
+  visitors:'Pick a time range to see the numbers. To show a visitor line in the footer, tick the box and click <b>Save</b>.',
+  password:'Type your current password, then the new one twice, and click <b>Update Password</b>.',
+  references:'The current site does not show this list. You do not need to change it.',
+  seo:'You only need this page when a saved change does not show on your site. Click <b>Rebuild cache now</b>, wait a moment, then look at your site again.',
 };
+
+// ==== Page header, views and saving ====
+let KEEP=null;               // the page id of the last render (to keep heading box edits across a re-render)
+let OPEN_ROWS=new Set();     // rows the person opened on this page
+function pageToast(section,def){ const P=PAGES[PAGE]; if(P && current===section && P.toast) return P.toast; return def; }
 function renderSection(){
+  const keep = (KEEP===PAGE) ? snapCopies() : null;
   renderSectionInner();
-  const h2=app().querySelector('h2');
-  if(HOWTO[current] && h2 && !app().querySelector('.howto')) h2.insertAdjacentHTML('afterend', `<p class="lead howto" style="border-left:3px solid #7ec8e3;padding-left:10px"><b style="color:#7ec8e3">How to update:</b> ${HOWTO[current]}</p>`);
+  decorate();
+  if(keep) restoreCopies(keep);
+  KEEP=PAGE;
 }
+// The small copies of headings and switches (same ids as on the full pages).
+function snapCopies(){ const o={}; app().querySelectorAll('.headbox [id], .setcard input[id]').forEach(el=>{ o[el.id]= el.type==='checkbox' ? {c:el.checked} : {v:el.value}; }); return o; }
+function restoreCopies(o){ Object.keys(o).forEach(id=>{ const el=document.getElementById(id); if(!el) return; if('c' in o[id]) el.checked=o[id].c; else el.value=o[id].v; });
+  if(document.getElementById('st_herolinks')) syncHeroTicksFromInput(); }
+// Adds the page header, the view filter, the heading box, the setting copies and the Save wiring.
+// Safe to call more than once (editors that redraw themselves call it again).
+function decorate(){
+  const root=app(); if(!root || root.querySelector(':scope > .pagehead')) return;
+  const P=PAGES[PAGE]||{};
+  applyView(P);
+  collapseRows();
+  pageHeader(P);
+  wireSave(P);
+  addDatalist();
+}
+function pageHeader(P){
+  const root=app(); const h2=root.querySelector('h2'); if(!h2) return;
+  if(P.title) h2.textContent=P.title;
+  if(P.what){ const intro=root.querySelector(':scope > p.intro'); if(intro) intro.remove(); }
+  let html=`<div class="pagehead">`+(P.what?`<p class="what">${escA(P.what)}</p>`:'')+(P.where?`<p class="where"><b>Shows on:</b> ${escA(P.where)}</p>`:'')+
+    (P.at?`<a class="viewlink" href="${escA(P.at)}" target="_blank" rel="noopener">View on site ↗</a>`:'')+`</div>`;
+  html+=headBox(P);
+  const how=HOWTO[PAGE]||HOWTO[current];
+  if(how) html+=`<details class="lead howto"><summary>How to update this page</summary><p style="margin:6px 0 0">${how}</p></details>`;
+  if(P.note) html+=`<p class="ro">${P.note}</p>`;
+  h2.insertAdjacentHTML('afterend',html);
+  if(P.sets){
+    const cards=setCards(P), slot=root.querySelector('#setslot');
+    if(slot) slot.outerHTML=cards;
+    else { const anchor=root.querySelector(':scope > details.howto') || root.querySelector(':scope > .headbox') || root.querySelector(':scope > .pagehead'); anchor.insertAdjacentHTML('afterend',cards); }
+  }
+}
+function wireSave(P){
+  if(P.own) return;
+  const b=mainSave(); if(!b) return;
+  if(P.saveText) b.textContent=P.saveText;
+  b.removeAttribute('onclick'); b.onclick=()=>{ savePage(); };
+  if(DIRTY) b.classList.add('dirty');
+  if(P.addText){ const ab=[...app().querySelectorAll('button[onclick^="addItem("],button[onclick^="addExp("]')].find(x=>!x.closest('.offview')); if(ab) ab.textContent=P.addText; }
+}
+// One datalist of all papers, for the "paper" boxes (they stay plain text boxes).
+function addDatalist(){
+  const root=app(); if(!root.querySelector('[list="dl_papers"]') || document.getElementById('dl_papers')) return;
+  root.insertAdjacentHTML('beforeend',`<datalist id="dl_papers">${pubSlugs().map(p=>`<option value="${escA(p.slug)}">${escA(p.title.slice(0,90))}</option>`).join('')}</datalist>`);
+}
+// ==== Views ====
+// A view hides parts of an editor; nothing is removed, so the editor's own save still saves everything.
+function applyView(P){
+  const root=app();
+  if(P.parts){
+    root.querySelectorAll('[data-part]').forEach(el=>{ if(P.parts.indexOf(el.dataset.part)<0) el.classList.add('offview'); });
+    if(P.parts.length===1) root.querySelectorAll('.parthead').forEach(h=>h.classList.add('offview'));
+  }
+  if(P.rows){
+    root.querySelectorAll(P.rows.box+' > [data-r]').forEach(r=>{ const c=r.querySelector('[data-cat]'); if(P.rows.keep.indexOf(c?c.value:'research')<0) r.classList.add('offview'); });
+  }
+  if(P.items){
+    root.querySelectorAll('#items > .item').forEach(it=>{
+      const c=it.querySelector('select[data-k="category"]'); const val=c?c.value:'';
+      if(P.items.keep.indexOf(val)>=0) return;
+      if(P.items.unknown && !SERVICE_PAGE[val]){ const b=it.querySelector('.item-head b'); if(b) b.insertAdjacentHTML('beforeend',' <span class="chip warn">Kind not set</span>'); return; }
+      it.classList.add('offview');
+    });
+  }
+  if(P.rows||P.items){
+    root.querySelectorAll('.item .item-head .mv').forEach(b=>b.classList.add('offview'));
+    const box=root.querySelector(P.rows?P.rows.box:'#items');
+    if(box && ![...box.children].some(r=>!r.classList.contains('offview'))) box.insertAdjacentHTML('beforeend',`<p class="ro emptyview">Nothing here yet. Use the add button below to add one.</p>`);
+  }
+  if(P.editor && P.editor!==PAGE && (P.parts||P.rows||P.items)){
+    const o=P.other||[P.editor,'Other fields of this editor: open '+((PAGES[P.editor]&&PAGES[P.editor].title)||P.editor)];
+    const bar=root.querySelector('.bar'); const line=`<p class="otherline"><button type="button" class="linkbtn" onclick="navGo('${o[0]}')">${escA(o[1])}</button></p>`;
+    if(bar) bar.insertAdjacentHTML('beforebegin',line); else root.insertAdjacentHTML('beforeend',line);
+  }
+}
+// A row's kind changed on a filtered page: say where it goes after saving.
+document.addEventListener('change',e=>{
+  const t=e.target, P=PAGES[PAGE]; if(!t || !t.matches || !P || !(P.items||P.rows)) return;
+  let dest=null;
+  if(P.items && t.matches('#items select[data-k="category"]')) dest=SERVICE_PAGE[t.value]||'service:committees';
+  else if(P.rows && t.matches('[data-cat]')) dest=EXP_PAGE[t.value]||'about:jobs';
+  else return;
+  const old=t.parentNode.querySelector('.movenote'); if(old) old.remove();
+  if(dest && dest!==PAGE) t.insertAdjacentHTML('afterend',`<div class="movenote">After you save, this item moves to the ${escA((PAGES[dest]&&PAGES[dest].title)||dest)} page.</div>`);
+});
+// ==== Lists (collapsible rows) ====
+const ROW_BOXES=[['#items','.item'],['#a_edu','[data-r]'],['#a_exp','[data-r]'],['#a_news','[data-r]']];
+function rowKey(box,r){ return box+':'+(r.dataset.i!=null?r.dataset.i:[...r.parentNode.children].indexOf(r)); }
+function collapseRows(){
+  const root=app();
+  ROW_BOXES.forEach(([sel,rs])=>{
+    const box=root.querySelector(sel); if(!box) return;
+    const rows=[...box.children].filter(r=>r.matches(rs));
+    const vis=rows.filter(r=>!r.classList.contains('offview'));
+    rows.forEach(r=>{ r.classList.add('coll'); const h=r.querySelector(':scope > .item-head'); if(h){ h.setAttribute('tabindex','0'); h.setAttribute('role','button'); }
+      // Long lists start closed. Blog posts are long, so only the first (newest) post starts open.
+      const many = (current==='blog' && sel==='#items') ? r!==vis[0] : vis.length>3;
+      if(many && !OPEN_ROWS.has(rowKey(sel,r))) r.classList.add('closed');
+      if(h) h.setAttribute('aria-expanded', r.classList.contains('closed')?'false':'true'); });
+    if(vis.length>3 && !box.previousElementSibling?.classList?.contains('listbar'))
+      box.insertAdjacentHTML('beforebegin',`<div class="listbar nodirty"><button type="button" onclick="toggleAllRows(this,'${sel}')">Open all</button><input type="search" placeholder="Find in this list" aria-label="Find in this list" oninput="filterRows(this,'${sel}')"></div>`);
+  });
+}
+function rememberRow(r){ const box=r.parentNode; const sel=box && box.id ? '#'+box.id : ''; if(!sel) return; const k=rowKey(sel,r); if(r.classList.contains('closed')) OPEN_ROWS.delete(k); else OPEN_ROWS.add(k);
+  const h=r.querySelector(':scope > .item-head'); if(h) h.setAttribute('aria-expanded', r.classList.contains('closed')?'false':'true'); }
+function toggleRow(r){ r.classList.toggle('closed'); rememberRow(r); }
+document.addEventListener('click',e=>{
+  const t=e.target; if(!t || !t.closest) return;
+  const head=t.closest('.item.coll > .item-head'); if(!head) return;
+  if(t.closest('button,a,input,select,textarea,label')) return;
+  toggleRow(head.parentNode);
+});
+document.addEventListener('keydown',e=>{
+  const t=e.target; if(!t || !t.matches || !t.matches('.item.coll > .item-head')) return;
+  if(e.key==='Enter' || e.key===' '){ e.preventDefault(); toggleRow(t.parentNode); }
+});
+window.toggleAllRows=(btn,sel)=>{ const box=document.querySelector(sel); if(!box) return; const open=btn.textContent==='Open all';
+  [...box.children].filter(r=>r.classList.contains('coll')).forEach(r=>{ r.classList.toggle('closed',!open); rememberRow(r); }); btn.textContent=open?'Close all':'Open all'; };
+window.filterRows=(inp,sel)=>{ const q=inp.value.trim().toLowerCase(); const box=document.querySelector(sel); if(!box) return;
+  [...box.children].filter(r=>r.classList.contains('coll')).forEach(r=>{
+    const txt=(r.querySelector('.item-head')?r.querySelector('.item-head').textContent:'')+' '+[...r.querySelectorAll('input,textarea,select')].map(x=>x.value||'').join(' ');
+    r.classList.toggle('filtered', !!q && txt.toLowerCase().indexOf(q)<0); }); };
+function flash(el){ if(!el) return; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(()=>el.classList.remove('flash'),1300); }
+function openRow(r){
+  if(!r) return;
+  r.classList.remove('closed','filtered'); if(r.classList.contains('coll')) rememberRow(r);
+  try{ r.scrollIntoView({block:'start'}); window.scrollBy(0,-80); }catch(_){}
+  flash(r);
+  const f=r.querySelector('[data-k="title"],[data-k="q"],[data-k="role"],[data-k="date"],[data-k="description"],input:not([type=hidden]):not([type=file]):not([type=checkbox]),textarea');
+  if(f){ try{ f.focus({preventScroll:true}); }catch(_){ f.focus(); } }
+}
+// Opens, scrolls to and highlights the last row of a list (after "+ Add").
+function openLast(box,sel){ const el=document.querySelector(box); if(!el) return; const rows=[...el.children].filter(r=>r.matches(sel||'.item,[data-r]')); openRow(rows[rows.length-1]); }
+function focusEl(id){ const el=document.getElementById(id); if(!el) return; try{ el.scrollIntoView({block:'center'}); }catch(_){} flash(el); el.focus(); }
+const todayISO=()=>{ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+
+// ==== Settings copies ====
+function setCards(P){
+  const s=DATA.settings||{}; let h='';
+  (P.sets||[]).forEach(id=>{
+    if(id==='st_herolinks') h+=heroLinksCard(s);
+    if(id==='st_newsawards') h+=`<div class="setcard">`+chk('st_newsawards', newsAwardsOn(s), 'Keep award and role news items in News', 'On: News items you wrote about an award or a new role stay in News. Off: News leaves them out, because Awards &amp; Honors and Experience already show them. Awards are never copied into News by themselves. Saved with the main Save button.')+`</div>`;
+    if(id==='st_bloginnav') h+=`<div class="setcard">`+chk('st_bloginnav', s.blogInNav!==false, 'Show "Blog" in the top menu', 'Saved with the main Save button.')+`</div>`;
+  });
+  return h;
+}
+function heroLinksCard(s){
+  const cur=heroLinksDefault(s).map(x=>String(x).trim().toLowerCase()).filter(Boolean);
+  const opts=[];
+  socLinks().filter(l=>l && !l.hidden && l.platform && PLATFORMS.indexOf(l.platform)>=0).forEach(l=>{ if(!opts.some(o=>o[0]===l.platform)) opts.push([l.platform, l.label||l.platform]); });
+  if(!opts.some(o=>o[0]==='email')) opts.push(['email','Email']);
+  cur.forEach(c=>{ if(!opts.some(o=>o[0]===c) && PLATFORMS.indexOf(c)>=0) opts.push([c, c+' (no visible link on Profile links)']); });
+  const ordered=[...cur.map(c=>opts.find(o=>o[0]===c)).filter(Boolean), ...opts.filter(o=>cur.indexOf(o[0])<0)];
+  return `<div class="setcard" id="herolinks-card"><h3>Icons under your name</h3><div class="ticks">`+
+    ordered.map(([k,l])=>`<label><input type="checkbox" data-hl-tick="${escA(k)}" ${cur.indexOf(k)>=0?'checked':''} onchange="syncHeroTicks()"> ${escA(l)}</label>`).join('')+`</div>`+
+    `<input id="st_herolinks" type="text" style="display:none" value="${escA(cur.join(', '))}" aria-hidden="true" tabindex="-1">`+
+    `<small>A new icon goes to the end. To change the order, use <button type="button" class="linkbtn" onclick="navGo('settings')">All site settings</button>. The links come from <button type="button" class="linkbtn" onclick="navGo('socials')">Profile links</button>.</small></div>`;
+}
+window.syncHeroTicks=()=>{ const inp=document.getElementById('st_herolinks'); if(!inp) return;
+  const ticked=[...document.querySelectorAll('[data-hl-tick]')].filter(c=>c.checked).map(c=>c.dataset.hlTick);
+  let cur=inp.value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
+  cur=cur.filter(c=>ticked.indexOf(c)>=0); ticked.forEach(t=>{ if(cur.indexOf(t)<0) cur.push(t); });
+  inp.value=cur.join(', '); markDirty(); };
+function syncHeroTicksFromInput(){ const inp=document.getElementById('st_herolinks'); if(!inp) return; const cur=inp.value.split(',').map(x=>x.trim().toLowerCase());
+  document.querySelectorAll('[data-hl-tick]').forEach(c=>{ c.checked=cur.indexOf(c.dataset.hlTick)>=0; }); }
+
+// ==== Saving ====
+function changedAny(ids){ return ids.some(id=>{ const el=document.getElementById(id); if(!el) return false;
+  if(el.type==='checkbox') return el.checked!==el.defaultChecked;
+  if(el.tagName==='SELECT') return [...el.options].some(o=>o.selected!==o.defaultSelected);
+  return el.value!==el.defaultValue; }); }
+function commitDefaults(ids){ ids.forEach(id=>{ const el=document.getElementById(id); if(!el) return; if(el.type==='checkbox') el.defaultChecked=el.checked; else if(el.tagName!=='SELECT') el.defaultValue=el.value; }); }
+function headIds(P){ return (P.heads||[]).map(([b,f])=>'hd_'+b+'_'+f); }
+const SAVERS = {hero:()=>saveHero(), identity:()=>saveIdentity(), about:()=>saveAbout(), research:()=>saveResearch(), documents:()=>saveDocuments(),
+  software:()=>saveSoftware(), skills:()=>saveSkills(), socials:()=>saveSocials(), footer:()=>saveFooter(), consultation:()=>saveConsultation(),
+  settings:()=>saveSettings(), headings:()=>saveHeadings(), metrics:()=>saveMetrics(), layout:()=>saveLayout(), custom:()=>saveCustom()};
+// The main Save button of every page: saves the page's own section, then the heading box and the
+// switch copies only when one of them changed (so an ordinary save sends one request).
+window.savePage = async () => {
+  const P = PAGES[PAGE] || {};
+  const label = P.toast || P.title || LABELS[current] || current;
+  let ok = true;
+  if (P.editor !== null) {
+    const fn = SAVERS[current] || ((Array.isArray(DATA[current]) || SCHEMAS[current]) ? save : null);
+    if (fn) { const r = await fn(); if (r === false) return false; ok = r !== false; }
+  }
+  const setsChanged = !!(P.sets && changedAny(P.sets));
+  if (setsChanged) { const r = await saveSettings({partial:true, label:label+' settings'}); if (r) commitDefaults(P.sets); ok = !!r && ok; }
+  if (P.heads && changedAny(headIds(P))) { const r = await saveHeadings({partial:true, label:label+' heading'}); if (r) { commitDefaults(headIds(P)); refreshHeadSummary(P); } ok = !!r && ok; }
+  else if (P.editor === null && !setsChanged) toast('Nothing to save');
+  if (ok) { DIRTY = false; const b = mainSave(); if (b) b.classList.remove('dirty'); }
+  return ok;
+};
+function refreshHeadSummary(P){ const s=app().querySelector('.headbox > summary b'); if(s && P.heads && P.heads[0]) s.textContent='"'+hShown(P.heads[0][0],P.heads[0][1])+'"'; }
+
 function renderSectionInner(){
+  if(current==='start'){ renderStart(); return; }
+  if(current==='exp'){ renderExp(); return; }
   if(current==='identity'){ renderIdentity(); return; }
   if(current==='hero'){ renderHero(); return; }
   if(current==='about'){ renderAbout(); return; }
@@ -2140,48 +2793,84 @@ function renderSectionInner(){
   const items = Array.isArray(DATA[current]) ? DATA[current] : [];
   let note = '';
   if(current==='faq'){
-    note = `<p class="lead">Questions and answers shown on the website's <code>/faq/</code> page (and in its search data). Keep answers factual, and name other people's work where it is relevant.</p>`+FMT_HINT;
-    if(!Array.isArray(DATA.faq)) note += `<p class="lead" style="color:#e0b867">The FAQ is not in the database yet, so the website uses the FAQ built into its last build. To copy that FAQ here, apply the redesign update under <b>Maintenance &amp; Backup</b>. Saving this page first would replace it with only the questions below.</p>`;
+    note = `<p class="lead">Questions and answers for the FAQ page. Keep answers short and factual.</p>`+FMT_HINT;
+    if(!Array.isArray(DATA.faq)) note += `<p class="lead" style="color:#e0b867">The FAQ is not saved here yet, so the site uses the FAQ from its last upload. To copy it here, apply the redesign update on Maintenance and backups. Saving this page first would replace it with only the questions below.</p>`;
   }
-  if(current==='publications'){
-    note = `<p class="lead">Only list published or accepted papers. Link a same-site PDF only when the publisher allows it; for IEEE papers upload the accepted manuscript, not the IEEE Xplore PDF. Replication packages (Zenodo) go in <code>artifact_url</code> on their paper, not as separate entries. Tick <b>selected</b> for the papers to feature first on the homepage; every other paper appears once under "Other publications". <b>Slides</b> and <b>Video</b> links appear only when filled in (use Clear to remove one). Tags come from the list under <b>Site Settings</b>. A thesis needs a <code>handle</code> link instead of a DOI.</p>`+GEN_NOTE;
-  }
-  if(current==='gallery'){
-    note = `<p class="lead">Photos for the <code>/photos/</code> page (not shown on the homepage). Use factual titles and descriptions; don't rename image files that are already in use.</p>`+GEN_NOTE;
-  }
-  if(current==='highlights'){
-    note = `<p class="lead">Dated one-line awards on the homepage, newest first. Put the press article in <b>link</b> instead of adding it to In the News, and don't repeat an award in News.</p>`;
-  }
-  if(current==='references'){
-    note = `<p class="lead" style="color:#e0b867">Not shown in the 2026-11 design. The individual references below are kept for older designs only; /about/ shows just the References title and note (Sections &amp; Headings → References).</p>`;
-  }
-  if(current==='media'){
-    note = `<p class="lead">News articles about you. An article whose link equals an award's link (Awards &amp; Honors → link) becomes that award's <b>Press</b> link; its title then names the link but is not shown as its own row, so change both links together. Other articles appear in News (newest 5, then "Older news").</p>`;
-  }
-  if(current==='news'){
-    note = `<p class="lead">Short updates (papers, talks, releases). The homepage shows the newest 5; older items sit in a collapsed "Older news" list under them. It skips anything already listed under Awards &amp; Honors or Experience, so don't add awards or roles here. Tick <b>pinned</b> (Pin to top) to show an item in the <b>Latest</b> list near the top of the homepage (Awards, Leadership and Academic Service items can be pinned too). Only pinned items appear at the top; leave all unpinned to hide the strip. Pinned news is not repeated in the News section.</p>`;
-  }
-  if(current==='blog'){
-    note = `<p class="lead">Posts appear at <code>/blog/</code> and in the homepage teaser (latest 2). New posts get their own page, search data and sitemap entry as soon as you publish them (untick <b>draft</b>). A draft has a preview page at its address that search engines are told not to index.</p>`+FMT_HINT;
-  }
-  app().innerHTML = `<h2>${LABELS[current]}</h2><p class="lead">Add, edit, reorder or remove items. Use ↑ ↓ to change the order.</p>` + note +
+  if(current==='publications') note = `<p class="lead">Only list published or accepted papers. For IEEE papers, upload your accepted version, not the IEEE PDF.</p>`;
+  if(current==='gallery') note = `<p class="lead">Photos for the Photos page. They do not show on the homepage.</p>`;
+  if(current==='highlights') note = `<p class="lead">One line for each award, newest first. Put the press article's link in Link, so it shows as a Press link.</p>`;
+  if(current==='references') note = `<p class="lead">The current site does not show this list. The References text on the About page is in the heading box of <button type="button" class="linkbtn" onclick="navGo('about:page')">About page</button>.</p>`;
+  if(current==='media') note = `<p class="lead">Articles about you. If an article's link is the same as an award's link, it shows as that award's Press link. Other articles show in News. This is not the same list as Pages about you on the About page.</p>`;
+  if(current==='news') note = `<p class="lead">Short updates, such as a paper or a talk. A new item goes at the top with today's date. The site shows News newest first.</p>`;
+  if(current==='blog') note = `<p class="lead">Posts show on the Blog page and the newest 2 show on the homepage. A draft is hidden from visitors.</p>`+FMT_HINT;
+  if(current==='leadership') note = `<p class="lead">Committee seats you hold as part of a role go in <button type="button" class="linkbtn" onclick="navGo('service:committees')">Committee seats and organizing</button>, where you can pick the role they show under.</p>`;
+  app().innerHTML = `<h2>${escA(LABELS[current]||TITLES[current]||current)}</h2><p class="lead intro">Add, edit, reorder or remove items.</p>` + note +
     `<div id="items">` + items.map((it,i)=>itemHtml(current,i,it)).join('') + `</div>` +
-    `<div class="bar"><button onclick="addItem()">+ Add ${SINGULAR[current]||'item'}</button>` +
-    `<button class="primary" onclick="save()">Save ${LABELS[current]}</button></div>`;
+    `<div class="bar"><button onclick="addItem(null${ADD_TOP[current]?",'top'":''})">+ Add ${SINGULAR[current]||'item'}</button>` +
+    `<button class="primary" onclick="save()">Save ${escA(LABELS[current]||TITLES[current]||current)}</button></div>`;
+}
+// A short, readable title for a list row.
+function itemTitle(section,it){
+  const j=(...a)=>a.map(x=>String(x==null?'':x).trim()).filter(Boolean).join(' · ');
+  const strip=x=>String(x==null?'':x).replace(/\[([^\]]*)\]\([^)]*\)/g,'$1');
+  if(section==='publications') return j(it.title, j(it.venue_short, it.venue_short?'':it.year));
+  if(section==='news') return j(it.date, it.title);
+  if(section==='highlights') return j(it.title, it.organization, it.year);
+  if(section==='leadership') return j(it.role, it.organization, it.period);
+  if(section==='service') return j(it.role||strip(it.description), strip(it.venues||it.venue), it.period);
+  if(section==='blog') return j(it.title, isTrue(it.draft)?'Draft':'Published', it.date);
+  if(section==='faq') return j(it.q);
+  if(section==='gallery') return j(it.title||it.caption);
+  if(section==='media') return j(it.date, it.outlet, it.title);
+  if(section==='references') return j(it.name);
+  return j(it.title||it.name||it.role||it.q||it.date);
+}
+// What a new row is called on this page: "New committee seat", "New talk", "New paper".
+function newName(section){
+  const P=PAGES[PAGE]||{};
+  if(current===section && P.newName) return P.newName;
+  if(current===section && P.addText){ const n=String(P.addText).replace(/^\+\s*/,'').replace(/^(add|write)\s+/i,'').replace(/^(a\s+new|a|an)\s+/i,''); if(n) return n.toLowerCase(); }
+  return (SINGULAR[section]||'item').toLowerCase();
+}
+// Plain tips for a paper (things that are missing). They do not block saving.
+function paperTips(it){
+  const t=[], has=k=>String((it&&it[k])||'').trim()!=='';
+  if(!has('title')) return t;
+  if(!has('doi') && !has('arxiv') && !(String(it.type||'')==='thesis' && has('handle'))) t.push(String(it.type||'')==='thesis'?'No library link yet: add it when you have it.':'No DOI yet: add it when you have it.');
+  if(!has('abstract')) t.push('No abstract yet: Google Scholar needs one to list the paper well.');
+  if(!(Array.isArray(it.authors_full)?it.authors_full.length:has('authors_full'))) t.push('No full author names yet (More details): citations use the short author line until then.');
+  return t;
 }
 function itemHtml(section,i,it){
-  const schema = SCHEMAS[section];
-  const fields = Object.entries(schema).map(([k,t])=>fieldHtml(section,i,k,t,it[k])).join('');
-  const title = it.title||it.name||it.role||it.q||it.date||('Item '+(i+1));
+  const schema = SCHEMAS[section] || {};
+  const groups = (current===section && VIEW_GROUPS[PAGE]) || FIELD_GROUPS[section];
+  const f = k => fieldHtml(section,i,k,schema[k],it[k]);
+  let fields='';
+  if(!groups) fields = Object.keys(schema).map(f).join('');
+  else {
+    const used=new Set(); const take=keys=>(keys||[]).filter(k=>Object.prototype.hasOwnProperty.call(schema,k) && !used.has(k) && (used.add(k),true));
+    const notused=take(groups.notused);
+    (groups.open||[]).forEach(([title,keys])=>{ const ks=take(keys); if(ks.length) fields+=`<div class="fgroup">${title?`<h4>${escA(title)}</h4>`:''}${ks.map(f).join('')}</div>`; });
+    const closed=(groups.closed||[]).map(([title,keys])=>[title,take(keys)]);
+    const more=take(groups.more).concat(Object.keys(schema).filter(k=>!used.has(k)));
+    if(more.length) fields+=`<details class="more"><summary>More details</summary>${more.map(f).join('')}</details>`;
+    closed.forEach(([title,ks])=>{ if(ks.length) fields+=`<details class="more"><summary>${escA(title)}</summary>${ks.map(f).join('')}</details>`; });
+    if(notused.length) fields+=`<details class="notused"><summary>Not used by the current site (kept for safety)</summary>${notused.map(f).join('')}</details>`;
+  }
+  const title = itemTitle(section,it) || ('New '+newName(section));
+  const chips = (section==='service' && String(it.under||'').trim() ? `<span class="chip">Under: ${escA(underName(it.under))}</span>` : '') + (section==='publications' && isTrue(it.selected) ? '<span class="chip on">Featured</span>' : '') + (isTrue(it.pinned) ? '<span class="chip on">In Latest</span>' : '') + (section==='blog' && isTrue(it.draft) ? '<span class="chip warn">Draft</span>' : '');
+  const pt = section==='publications' ? paperTips(it) : [];
+  const tips = pt.length ? `<ul class="tips">${pt.map(x=>`<li>${escA(x)}</li>`).join('')}</ul>` : '';
+  const thumb = section==='gallery' && it.image ? `<img src="${escA(it.image)}" alt="" style="width:32px;height:32px;object-fit:cover;border-radius:4px;vertical-align:middle;margin-right:8px">` : '';
   // Saved papers and posts have a public page; the link opens it (the address follows the slug).
   const saved = Array.isArray(DATA[section]) && DATA[section][i]===it;
   const slug = section==='publications' ? (String(it.slug||'').trim()||slugOf(it.title)) : section==='blog' ? (String(it.slug||'').trim()||slugOf(it.title)) : '';
-  const view = saved && slug ? `<a href="/${section==='blog'?'blog':'publications'}/${encodeURIComponent(slug)}/" target="_blank" rel="noopener" style="color:#7ec8e3;font-size:12px;margin-right:6px">View page ↗</a>` : '';
-  return `<div class="item" data-i="${i}"><div class="item-head"><b>${((i+1)+'. '+title).replace(/</g,'&lt;')}</b>`+
+  const view = saved && slug ? `<a href="/${section==='blog'?'blog':'publications'}/${encodeURIComponent(slug)}/" target="_blank" rel="noopener" style="font-size:12.5px;margin-right:6px">View page ↗</a>` : '';
+  return `<div class="item" data-i="${i}"><div class="item-head"><b>${thumb}${escA(title)}${chips}</b>`+
     `<span class="acts">`+view+
-    `<button class="mv" title="Move up" onclick="moveItem(${i},-1)">↑</button>`+
-    `<button class="mv" title="Move down" onclick="moveItem(${i},1)">↓</button>`+
-    `<button class="del" onclick="delItem(${i})">Remove</button></span></div>${fields}</div>`;
+    `<button class="mv" title="Move up" aria-label="Move up" onclick="moveItem(${i},-1)">↑</button>`+
+    `<button class="mv" title="Move down" aria-label="Move down" onclick="moveItem(${i},1)">↓</button>`+
+    `<button class="del" onclick="delItem(${i})">Remove</button></span></div>${tips}${fields}</div>`;
 }
 function collect(){
   const schema = SCHEMAS[current] || {};
@@ -2216,17 +2905,65 @@ function collect(){
     return o;
   });
 }
-window.addItem = ()=>{ DATA[current]=collect(); DATA[current].push({}); renderSection(); };
-window.delItem = i=>{ if(!confirm('Remove this item? (It is only deleted when you click Save.)')) return; DATA[current]=collect(); DATA[current].splice(i,1); renderSection(); };
-window.moveItem = (i,dir)=>{ DATA[current]=collect(); const j=i+dir; if(j<0||j>=DATA[current].length) return; const a=DATA[current]; [a[i],a[j]]=[a[j],a[i]]; renderSection(); };
+// addItem(): a new empty row at the end. On a view page the view's preset (for example the kind) is added.
+// addItem(preset,'top'): the row goes first instead (News and Blog, which are kept newest first), with today's date.
+const ADD_TOP = {news:1, blog:1};
+window.addItem = (preset, where)=>{
+  DATA[current]=collect();
+  const P=PAGES[PAGE]||{};
+  const base=(P.preset && (P.editor===current)) ? P.preset : {};
+  const row=Object.assign({}, base, (preset && typeof preset==='object') ? preset : {});
+  if(where==='top'){
+    if(!row.date) row.date=todayISO();
+    if(current==='blog' && row.draft==null) row.draft=true;
+    DATA[current].unshift(row);
+    // Rows are known by their place in the list: move the open ones down by one.
+    const moved=new Set(); OPEN_ROWS.forEach(k=>{ const m=/^#items:(\d+)$/.exec(k); moved.add(m?'#items:'+(Number(m[1])+1):k); }); OPEN_ROWS=moved;
+    OPEN_ROWS.add('#items:0');
+    renderSection(); openRow(document.querySelector('#items > .item[data-i="0"]')); markDirty(); return;
+  }
+  DATA[current].push(row);
+  renderSection(); openLast('#items','.item'); markDirty();
+};
+window.delItem = i=>{ if(!confirm('Remove this item? It leaves the site only after you click Save.')) return; DATA[current]=collect(); DATA[current].splice(i,1); renderSection(); markDirty(); };
+window.moveItem = (i,dir)=>{ DATA[current]=collect(); const j=i+dir; if(j<0||j>=DATA[current].length) return; const a=DATA[current]; [a[i],a[j]]=[a[j],a[i]];
+  const wasOpen=OPEN_ROWS.has('#items:'+i), otherOpen=OPEN_ROWS.has('#items:'+j); OPEN_ROWS.delete('#items:'+i); OPEN_ROWS.delete('#items:'+j); if(wasOpen) OPEN_ROWS.add('#items:'+j); if(otherOpen) OPEN_ROWS.add('#items:'+i);
+  renderSection(); markDirty(); };
 window.mark = ()=>{};
+// The text that makes a row worth keeping, per list. A new row left empty (only its kind, date or
+// role filled in for you) is left out when saving, so it never comes back as an empty card.
+const MAIN_FIELDS = {publications:['title'], highlights:['title'], news:['title'], media:['url','title'], gallery:['image'], leadership:['role'],
+  service:['role','description','venues'], blog:['title','body'], faq:['q','a'], references:['name','text']};
+const AUTO_FIELDS = {category:1, under:1, date:1, kind:1, year:1, draft:1, pinned:1, order:1, type:1, tag:1};
+function emptyRow(section,o){ const m=MAIN_FIELDS[section]; if(!m || !o) return false;
+  if(m.some(k=>String(o[k]==null?'':o[k]).trim()!=='')) return false;
+  return Object.keys(o).every(k=>AUTO_FIELDS[k] || String(o[k]==null?'':o[k]).trim()===''); }
+// Boxes that hold a link. Anything else typed there (like a name) would be dropped by the site.
+const LINK_KEYS = ['link','url','code_url','tool_url','artifact_url','dataset_url','slides_url','video','handle','pdf','preprint'];
+const LINK_HINT = 'Links start with https:// or /';
+const looksLink = x => { x=String(x==null?'':x).trim(); return !x || /^(\/|https?:\/\/|mailto:|#)/i.test(x); };
+function linkCheck(inp){
+  if(!inp || !inp.matches || !inp.matches('#items input[data-k]') || LINK_KEYS.indexOf(inp.dataset.k)<0) return true;
+  const ok=looksLink(inp.value); const host=inp.closest('.uprow')||inp; const n=host.nextElementSibling;
+  if(n && n.classList && n.classList.contains('badlink')) n.remove();
+  inp.classList.toggle('isbad',!ok);
+  if(!ok) host.insertAdjacentHTML('afterend',`<div class="badlink" role="alert">This does not look like a link. ${LINK_HINT}.</div>`);
+  return ok;
+}
+document.addEventListener('focusout',e=>linkCheck(e.target));
 window.save = ()=>{
-  const items=collect();
+  const before=collect();
+  const items=before.filter(o=>!emptyRow(current,o));
+  const dropped=before.length-items.length;
+  // Links: stop and point at the first box that is not a link.
+  const badBox=[...document.querySelectorAll('#items > .item input[data-k]')].find(inp=>!linkCheck(inp));
+  if(badBox){ const r=badBox.closest('.item'); openRow(r); try{ badBox.scrollIntoView({block:'center'}); }catch(_){} badBox.focus();
+    toast('Not saved: one link box has text that is not a link. '+LINK_HINT+'.'); return false; }
   if(current==='publications'){
     const bad=items.find(p=>['slides_url','video','handle','pdf','preprint'].some(k=>p[k] && !/^(\/|https:\/\/|http:\/\/)/i.test(p[k])));
-    if(bad){ toast('Links must start with / or https:// ('+String(bad.title||'').slice(0,40)+')'); return; }
+    if(bad){ toast('Links must start with / or https:// ('+String(bad.title||'').slice(0,40)+')'); return false; }
     const dup={}; const d=items.find(p=>p.slug && (dup[p.slug]=(dup[p.slug]||0)+1)>1);
-    if(d){ toast('Two papers use the slug "'+d.slug+'"; each slug must be unique'); return; }
+    if(d){ toast('Two papers use the page address "'+d.slug+'". Each paper needs its own.'); return false; }
   }
   // A paper's or post's address comes from its slug. One left empty is filled in from the title now,
   // so fixing a typo in the title later never moves a published page (the slug field shows it).
@@ -2234,9 +2971,169 @@ window.save = ()=>{
   if(current==='publications'||current==='blog') items.forEach(p=>{
     if(p && !String(p.slug||'').trim() && String(p.title||'').trim()){ p.slug=autoSlug(p.title); filled=true; }
   });
-  DATA[current]=items; postSection(current,DATA[current],LABELS[current]);
-  if(filled) renderSection();
+  DATA[current]=items; const r=postSection(current,DATA[current],pageToast(current,LABELS[current]||current),
+    dropped ? ' '+(dropped===1?'One empty new item was left out.':dropped+' empty new items were left out.') : '');
+  if(filled || dropped) renderSection();
+  else if(current==='publications'){ // refresh the tips on each card, without redrawing the list
+    const rows=[...document.querySelectorAll('#items > .item')];
+    items.forEach((p,i)=>{ const el=rows[i]; if(!el) return; const old=el.querySelector(':scope > ul.tips'); if(old) old.remove(); const t=paperTips(p);
+      if(t.length) el.querySelector(':scope > .item-head').insertAdjacentHTML('afterend',`<ul class="tips">${t.map(x=>`<li>${escA(x)}</li>`).join('')}</ul>`); });
+  }
+  return r;
 };
+
+// ==== Experience overview ====
+function plural(n,one,many){ return n+' '+(n===1?one:(many||one+'s')); }
+function renderExp(){
+  const a=DATA.about||DEFAULT_ABOUT, sv=Array.isArray(DATA.service)?DATA.service:[], ld=Array.isArray(DATA.leadership)?DATA.leadership:[];
+  const ex=Array.isArray(a.experience)?a.experience:[], ed=Array.isArray(a.education)?a.education:[];
+  const cnt=c=>sv.filter(x=>x && (x.category||'')===c).length;
+  const teach=ex.filter(x=>x && x.category==='teaching').length, jobs=ex.length-teach;
+  const seats=sv.filter(x=>x && !['reviewing','talk','supervision'].includes(x.category||'')).length;
+  const sk=listOf('skills','groups',DEFAULT_SKILLS).length;
+  const open=(page,txt)=>`<button type="button" class="linkbtn" onclick="navGo('${page}')">${escA(txt||'Open')}</button>`;
+  const reviewCount=()=>{ const n=sv.filter(x=>x && x.category==='reviewing').reduce((t,x)=>t+parseVenues(x.venues).length,0); return plural(n,'venue'); };
+  // The whole row opens its first page; the small buttons open a given page.
+  const li=(name,count,links,page)=>`<li class="rowlink" tabindex="0" role="link" data-go="${escA(page)}" onclick="if(!event.target.closest('button'))navGo(this.dataset.go)" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();navGo(this.dataset.go)}"><span><b>${escA(name)}</b> <small style="display:inline;margin-left:6px">${escA(count)}</small></span><span class="acts" style="gap:14px">${links}</span></li>`;
+  app().innerHTML=`<h2>Experience</h2>`+
+    `<h3 class="sec-title">The parts of Experience, in the order the site shows them</h3>`+
+    `<ul class="plist overview">`+
+    li(hShown('experience','educationTitle'), plural(ed.length,'row'), open('about:edu'), 'about:edu')+
+    li(hShown('experience','teachingTitle'), plural(teach,'teaching role')+' + '+plural(cnt('supervision'),'student'), open('about:teaching','Teaching roles')+open('service:supervision','Students'), 'about:teaching')+
+    li(hShown('experience','positionsTitle'), plural(jobs,'position'), open('about:jobs'), 'about:jobs')+
+    li(hShown('leadership','title'), plural(ld.length,'role')+', '+plural(seats,'committee seat'), open('leadership','Roles')+open('service:committees','Committee seats'), 'leadership')+
+    li(hShown('service','title'), reviewCount(), open('service:reviewing'), 'service:reviewing')+
+    li(hShown('experience','talksTitle'), plural(cnt('talk'),'talk'), open('service:talk'), 'service:talk')+
+    li(hShown('skills','title'), plural(sk,'group'), open('skills'), 'skills')+
+    `</ul>`+
+    `<p class="ro">Add each role once. Jobs and teaching roles go in their own parts. GSA and other leadership roles go in Leadership roles. Committee seats go in Committee seats and can show under a role.</p>`+
+    `<div class="bar"><button class="primary" onclick="savePage()">Save heading</button></div>`;
+}
+
+// ==== Start page ====
+function renderStart(){
+  const arr=k=>Array.isArray(DATA[k])?DATA[k]:[];
+  const pubs=arr('publications'), news=arr('news'), blog=arr('blog');
+  const drafts=blog.filter(b=>isTrue(b&&b.draft)).length;
+  const docs=listOf('documents','items',DEFAULT_DOCUMENTS); const cv=docs.find(d=>d && d.kind==='cv' && d.url && !isTrue(d.hidden));
+  const on=!!MAINT.flag;
+  let note=true; try{ note=localStorage.getItem('adm.newnav')!=='1'; }catch(_){}
+  const tile=(t,line,act)=>`<button type="button" class="task" onclick="${act}">${escA(t)}<span>${escA(line)}</span></button>`;
+  const a=DATA.about||DEFAULT_ABOUT, sv=arr('service'), ld=arr('leadership');
+  const hero=DATA.hero||DEFAULT_HERO;
+  const themes=((DATA.research||{}).themes||[]).length, feat=pubs.filter(p=>isTrue(p&&p.selected)).length;
+  const tools=listOf('software','items',DEFAULT_SOFTWARE).length;
+  const awards=arr('highlights').filter(x=>x && (x.kind||'award')!=='nomination').length;
+  const newest=news.map(n=>String((n&&n.date)||'')).filter(Boolean).sort().pop()||'';
+  const ob=(label,summary,page,sec)=>`<button type="button" onclick="navGo('${page}')"><span>${escA(label)}${sec&&sectionOff(sec)?' <span class="chip warn">Hidden</span>':''}</span><small>${escA(summary)}</small></button>`;
+  const hl=heroLinksDefault();
+  const pinned=[];
+  const pin=(k,page,txt,when)=>arr(k).forEach(x=>{ if(x && isTrue(x.pinned)) pinned.push({page,txt:txt(x),when:when(x)}); });
+  pin('news','news',x=>x.title,x=>x.date); pin('highlights','highlights',x=>x.title,x=>x.date||x.year); pin('leadership','leadership',x=>[x.role,x.organization].filter(Boolean).join(', '),x=>x.date||x.period);
+  pin('service','service',x=>x.role||x.description,x=>x.date||x.period);
+  const s=DATA.settings||{};
+  let h=`<h2>Start here</h2>`;
+  if(note) h+=`<div class="note-old" id="newnav-note"><div>The menu on the left follows your homepage from top to bottom. Education, jobs, teaching, leadership and reviewing are all under Experience. Each page has its heading in a small box at the top. Pages you rarely need are under Advanced.</div><button type="button" onclick="closeNewNav()">Close</button></div>`;
+  h+=`<div class="chips">`+
+    (on?`<span class="st bad">Maintenance mode is on: visitors see the "back soon" page. <button type="button" class="linkbtn" onclick="navGo('maintenance')">Turn it off</button></span>`:`<span class="st on">Your site is online</span>`)+
+    `<span class="st">${plural(pubs.length,'paper')} · ${plural(news.length,'news item')} · ${plural(drafts,'blog draft')}</span>`+
+    (cv?`<span class="st">CV: ${escA(String(cv.url).split('/').pop())} <a href="${escA(cv.url)}" target="_blank" rel="noopener">Open</a></span>`:`<span class="st">No CV file yet</span>`)+
+    `</div>`;
+  h+=`<h3 class="sec-title">Common jobs</h3><div class="tasks">`+
+    tile('Add a paper','Shows in Publications',"openNew('publications',{})")+
+    tile('Add a news item','Shows in News',"openNew('news',{date:todayISO()})")+
+    tile('Add an award','Awards and scholarships',"openNew('highlights',{kind:'award',year:String(new Date().getFullYear())})")+
+    tile('Write a blog post','It starts as a draft',"openNew('blog',{draft:true,date:todayISO()})")+
+    tile('Upload a new CV','Replaces your CV file',"startTask('cv')")+
+    tile('Change your intro or photo','Top of the page',"navGo('hero',()=>focusEl('h_desc'))")+
+    tile('Add a job or role','Experience',"navGo('exp')")+
+    tile('Add a talk','Experience, Invited Talks',"openNew('service:talk',{})")+
+    tile('Add a reviewing venue','Experience, Reviewing',"startTask('reviewing')")+
+    `</div>`;
+  h+=`<h3 class="sec-title">Find anything</h3><input id="startfind" class="bigfind nodirty" type="search" placeholder="Find a paper, news item, role or award" autocomplete="off" aria-label="Find a paper, news item, role or award" oninput="runFind(this.value,'startfind-res')"><div id="startfind-res" class="findres" role="list"></div>`;
+  h+=`<h3 class="sec-title">Your homepage, top to bottom</h3><div class="outline">`+
+    ob('Top of the page','Intro, photo and '+plural(hl.length,'link'),'hero')+
+    ob(hShown('about','title'),plural(themes,'theme'),'research','research')+
+    ob(hShown('portfolio','title'),plural(pubs.length,'paper')+', '+feat+' featured','publications','publications')+
+    ob(hShown('software','title'),plural(tools,'tool'),'software','software')+
+    ob(hShown('experience','title'),(()=>{ const ex=Array.isArray(a.experience)?a.experience:[]; const te=ex.filter(x=>x && x.category==='teaching').length; return plural((a.education||[]).length,'education row')+', '+plural(ex.length-te,'position')+', '+plural(te,'teaching role')+', '+plural(ld.length,'leadership role')+', '+plural(sv.length,'service item'); })(),'exp','experience')+
+    ob(hShown('highlights','title'),plural(awards,'award'),'highlights','awards')+
+    ob(hShown('news','title'),newest?'Newest: '+newest:'No items yet','news','news')+
+    ob(hShown('blog','teaserTitle'),plural(blog.length-drafts,'post')+', '+plural(drafts,'draft'),'blog','blog')+
+    ob(hShown('contact','title'),'Your email, a sentence and your profile links','consultation','contact')+
+    ob('Footer','Copyright line and CV link','footer')+
+    `</div>`;
+  h+=`<h3 class="sec-title">Latest list right now</h3>`+
+    (s.showLatest===false?`<p class="ro">The Latest list is switched off.</p>`:'')+
+    (pinned.length?`<ul class="plist">`+pinned.map(p=>`<li><span>${escA(p.txt||'')}</span><small style="margin:0">${escA(p.when||'')}</small></li>`).join('')+`</ul><p class="ro">The site shows the newest ${escA(Math.min(3,Math.max(1,parseInt(s.latestCount,10)||2)))}.</p>`:`<p class="ro">Nothing is ticked for the Latest list, so it is hidden.</p>`)+
+    `<button type="button" onclick="navGo('settings:latest')">Change the Latest list</button>`;
+  const op=(label,page,url)=>`<li><span>${escA(label)}</span><span class="acts" style="gap:14px"><button type="button" class="linkbtn" onclick="navGo('${page}')">Edit</button><a href="${url}" target="_blank" rel="noopener">View ↗</a></span></li>`;
+  h+=`<h3 class="sec-title">Other pages</h3><ul class="plist">`+op('About page','about:page','/about/')+op('FAQ page','faq','/faq/')+op('Photos page','gallery','/photos/')+op('Blog','blog','/blog/')+`</ul>`;
+  h+=`<details class="lead howto" style="margin-top:24px"><summary>Tips</summary><ul style="margin:6px 0 0 18px;padding:0">`+
+    `<li>Links in text: write [text](https://address). Bold: **word**. A plain web address becomes a link by itself.</li>`+
+    `<li>Saved changes show on every page of your site right away, including the pages search engines read. You never need to upload or rebuild anything for text changes.</li>`+
+    `<li>Before a big change, turn on maintenance mode and download a backup (Site settings, Maintenance and backups).</li></ul></details>`;
+  app().innerHTML=h;
+}
+window.closeNewNav=()=>{ try{ localStorage.setItem('adm.newnav','1'); }catch(_){} const n=document.getElementById('newnav-note'); if(n) n.remove(); };
+window.openNew=(page,preset)=>{ if(!navGo(page)) return; addItem(preset, ADD_TOP[current]?'top':undefined); };
+window.startTask=(k)=>{
+  if(k==='cv') navGo('documents',()=>{ const r=[...document.querySelectorAll('#docList [data-doc]')].find(x=>{ const s=x.querySelector('[data-df="kind"]'); return s && s.value==='cv'; });
+    if(r){ try{ r.scrollIntoView({block:'center'}); }catch(_){} flash(r); const f=r.querySelector('input[type=file]'); if(f) f.click(); } });
+  if(k==='reviewing') navGo('service:reviewing',()=>{ const it=[...document.querySelectorAll('#items > .item')].find(x=>!x.classList.contains('offview'));
+    if(it){ openRow(it); const ab=it.querySelector('[data-venues] > button'); if(ab) addVenue(ab); } });
+};
+
+// ==== Find ====
+const KEYWORDS = {'service:reviewing':'reviewer journal conference TSE TOSEM program committee', documents:'cv resume pdf statement', highlights:'award prize scholarship nomination',
+  leadership:'gsa president', 'service:committees':'committee senate council seat', hero:'intro photo picture headshot title', 'settings:seo':'google search title description sharing',
+  layout:'hide show order', consultation:'email contact form', socials:'scholar linkedin github orcid profile', visitors:'statistics countries', maintenance:'backup restore offline update',
+  metrics:'citations h-index openalex', 'settings:latest':'pinned latest', 'settings:tags':'tags topics keywords', 'about:page':'biography about', 'identity:basic':'name email orcid published'};
+let FIND_RES=[];
+function findIndex(){
+  const out=[]; const arr=k=>Array.isArray(DATA[k])?DATA[k]:[];
+  const strip=x=>String(x==null?'':x).replace(/\[([^\]]*)\]\([^)]*\)/g,'$1');
+  const add=(text,page,where,open)=>{ text=strip(text).trim(); if(text) out.push({text,page,where,open}); };
+  arr('publications').forEach((p,i)=>add(p&&p.title,'publications','Publications',{box:'#items',i}));
+  arr('news').forEach((p,i)=>add(p&&p.title,'news','News',{box:'#items',i}));
+  arr('highlights').forEach((p,i)=>add(p&&p.title,'highlights','Awards & Honors',{box:'#items',i}));
+  arr('media').forEach((p,i)=>add(p&&(p.title||p.outlet),'media','Press articles',{box:'#items',i}));
+  arr('leadership').forEach((p,i)=>add(p&&[p.role,p.organization].filter(Boolean).join(', '),'leadership','Experience, Leadership roles',{box:'#items',i}));
+  arr('service').forEach((p,i)=>{ if(!p) return; const pg=SERVICE_PAGE[p.category]||'service:committees'; add([p.role,p.description,p.venues,p.venue].filter(Boolean).join(' · '),pg,'Experience, '+TITLES[pg],{box:'#items',i}); });
+  arr('blog').forEach((p,i)=>add(p&&p.title,'blog','Blog posts',{box:'#items',i}));
+  arr('faq').forEach((p,i)=>add(p&&p.q,'faq','FAQ page',{box:'#items',i}));
+  arr('gallery').forEach((p,i)=>add(p&&(p.title||p.caption),'gallery','Photos page',{box:'#items',i}));
+  const a=DATA.about||DEFAULT_ABOUT;
+  (Array.isArray(a.education)?a.education:[]).forEach((e,i)=>add(e&&[e.degree,e.place].filter(Boolean).join(', '),'about:edu','Experience, Education',{box:'#a_edu',i}));
+  (Array.isArray(a.experience)?a.experience:[]).forEach((e,i)=>{ if(!e) return; const pg=EXP_PAGE[e.category]||'about:jobs'; add([e.role,e.place].filter(Boolean).join(', '),pg,'Experience, '+TITLES[pg],{box:'#a_exp',i}); });
+  (Array.isArray(a.inTheNews)?a.inTheNews:[]).forEach((e,i)=>add(e&&e.title,'about:page','About page, Pages about you',{box:'#a_news',i}));
+  (((DATA.research||{}).themes)||[]).forEach((t,i)=>add(t&&(t.title||t.label),'research','Research themes',{box:'#rtRows',i}));
+  listOf('software','items',DEFAULT_SOFTWARE).forEach((t,i)=>add(t&&t.name,'software','Tools & Benchmarks',{box:'#swList',i}));
+  return out;
+}
+window.runFind=(q,resId)=>{
+  const box=document.getElementById(resId); if(!box) return;
+  q=String(q||'').trim().toLowerCase();
+  if(q.length<2){ box.innerHTML=''; return; }
+  const words=q.split(/\s+/).filter(Boolean);
+  const hit=t=>{ t=String(t||'').toLowerCase(); return words.every(w=>t.indexOf(w)>=0); };
+  const pages=NAV_ITEMS.filter(i=>i.id!=='start' && hit(i.label+' '+(KEYWORDS[i.id]||''))).map(i=>({text:i.label,page:i.id,where:i.group||'Page'}));
+  const items=findIndex().filter(r=>hit(r.text+' '+r.where));
+  FIND_RES=[...pages,...items].slice(0,8);
+  box.innerHTML=FIND_RES.length ? FIND_RES.map((r,n)=>`<button type="button" role="listitem" onclick="findGo(${n},'${resId}')">${escA(r.text.length>90?r.text.slice(0,88)+'…':r.text)}<small>· ${escA(r.where)}</small></button>`).join('')
+    : `<div class="none">Nothing found. Try another word.</div>`;
+};
+window.findGo=(n,resId)=>{
+  const r=FIND_RES[n]; if(!r) return;
+  const box=document.getElementById(resId); if(box) box.innerHTML='';
+  const nf=document.getElementById('navfind'); if(nf) nf.value='';
+  navGo(r.page,()=>{ if(!r.open) return;
+    const root=document.querySelector(r.open.box); if(!root) return;
+    const row=r.open.box==='#items' ? root.querySelector(':scope > .item[data-i="'+r.open.i+'"]') : [...root.children].filter(c=>c.matches('[data-r],[data-rt],[data-sw]'))[r.open.i];
+    openRow(row); });
+};
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && e.target && (e.target.id==='navfind' || e.target.id==='startfind')){ e.target.value=''; runFind('', e.target.id+'-res'); } });
+
 // slugOf(title), cut at a word boundary to at most 80 characters (paper URLs allow 120).
 function autoSlug(t){ let s=slugOf(t); if(s.length>80){ s=s.slice(0,80); const i=s.lastIndexOf('-'); if(i>40) s=s.slice(0,i); s=s.replace(/-+$/,''); } return s; }
 
@@ -2554,7 +3451,7 @@ function mPlanOp(op,snap){
   if(op.op==='set_hidden'){
     g.section='sectionsHidden';
     const now=Array.isArray(snap.sectionsHidden) ? snap.sectionsHidden : [];
-    (op.add||[]).forEach(id=>{ if(now.indexOf(id)<0) changes.push({kind:'change',label:'Hide the "'+id+'" section (its content is kept; show it again under Page Layout)',from:undefined,to:id,checked:true}); });
+    (op.add||[]).forEach(id=>{ if(now.indexOf(id)<0) changes.push({kind:'change',label:'Hide the "'+id+'" section (its content is kept; show it again on Show or hide sections)',from:undefined,to:id,checked:true}); });
     g.apply=(st)=>{ const out=now.slice(); changes.forEach(c=>{ if(c.checked && out.indexOf(c.to)<0) out.push(c.to); }); st.sectionsHidden=out; };
     return g;
   }
@@ -2619,20 +3516,20 @@ function mmHtml(){
   const st=(DATA.settings && DATA.settings.maintenance && typeof DATA.settings.maintenance==='object') ? DATA.settings.maintenance : {};
   const on=!!MAINT.flag;
   const col=on?'#ff8a8a':'#8fe3a0';
-  let html=`<div class="item" data-mm style="border-color:${on?'#7a2b36':'#2d324b'}"><div class="item-head"><b>Maintenance mode</b>`+
+  let html=`<div class="item" data-mm style="border-color:${on?'#7a2b36':'#2d324b'}"><div class="item-head"><b>1. Take the site offline for a while</b>`+
     `<span style="color:${col};border:1px solid ${col};border-radius:6px;padding:2px 10px;font-size:13px;font-weight:600" role="status">${on?'ON: visitors see the maintenance page':'OFF: the site is live'}</span></div>`+
-    `<p class="lead" style="margin:4px 0">While it is on, every visitor and search engine gets the maintenance page with HTTP status 503 ("temporarily unavailable, retry later"), which keeps your search rankings. The admin, the API, fonts and images keep working, and <b>you</b> still see the real site in this browser (a bypass cookie is set when you log in).</p>`;
+    `<p class="lead" style="margin:4px 0">Visitors see a short 'back soon' page, and search engines are told to come back later, so your place in search results is kept. This admin keeps working, and <b>you</b> still see the real site in this browser.</p>`;
   if(!!st.on!==on) html+=`<p class="lead" style="color:#e0b867">The saved setting says ${st.on?'ON':'OFF'}, but the server flag file says ${on?'ON':'OFF'}. The flag file is what visitors get. Switch again to bring them in line.</p>`;
   if(!MAINT.writable) html+=`<p class="lead" style="color:#ff8a8a">The web root folder is not writable by PHP, so the switch cannot work. Fix the folder permissions in cPanel (public_html should be 755).</p>`;
   if(!MAINT.page) html+=`<p class="lead" style="color:#e0b867">maintenance.html is not on the server yet (it comes with the next website upload). Until then a plain page is created when you switch on.</p>`;
-  html+=`<label for="mm_msg">Message (optional; plain text, max 500 characters)</label><textarea id="mm_msg" maxlength="500" placeholder="The site is undergoing maintenance. It will be back soon.">${escA(st.message)}</textarea>`+
+  html+=`<label for="mm_msg">Message (optional, plain text, up to 500 characters)</label><textarea id="mm_msg" maxlength="500" placeholder="The site is undergoing maintenance. It will be back soon.">${escA(st.message)}</textarea>`+
     `<label for="mm_until">Expected back (optional)</label><input id="mm_until" maxlength="80" value="${escA(st.until)}" placeholder="e.g. 22 Nov 2026, 6 pm CST">`+
-    `<label for="mm_title">Browser-tab title of the maintenance page (optional; empty = "Back soon")</label><input id="mm_title" maxlength="80" value="${escA(st.title)}" placeholder="Back soon">`+
+    `<label for="mm_title">Title in the browser tab (optional; empty uses "Back soon")</label><input id="mm_title" maxlength="80" value="${escA(st.title)}" placeholder="Back soon">`+
     `<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">`+
     (on ? `<button class="primary" onclick="mmSend(false)">Turn maintenance mode OFF</button><button onclick="mmSend(true,true)">Update message</button>`
         : `<button class="del" onclick="mmSend(true)">Turn maintenance mode ON</button>`)+
     `</div>`+
-    `<small>Uploading a new website build replaces maintenance.html with the default text; if maintenance mode is on at that time, click <b>Update message</b> again.</small>`+
+    `<small>A new website upload puts back the default text of the "back soon" page. If maintenance mode is on at that time, click <b>Update message</b> again.</small>`+
     (st.changed?`<small>Last changed: ${escA(st.changed)}</small>`:'')+
     `</div>`;
   return html;
@@ -2640,7 +3537,7 @@ function mmHtml(){
 window.mmSend=async(on,update)=>{
   const message=v('mm_msg'), until=v('mm_until'), title=v('mm_title');
   if(!update){
-    const q = on ? 'Turn maintenance mode ON?\n\nVisitors and search engines will see the maintenance page (HTTP 503) until you turn it off. You will still see the real site in this browser.'
+    const q = on ? 'Turn maintenance mode ON?\n\nVisitors will see a short "back soon" page until you turn it off, and search engines are told to come back later. You will still see the real site in this browser.'
                  : 'Turn maintenance mode OFF and make the site live again?';
     if(!window.confirm(q)) return;
   }
@@ -2667,33 +3564,41 @@ function mNewerApplied(m){
 let mDefaulted=false;
 function renderMaintenance(){
   const migs=Array.isArray(MIGRATIONS)?MIGRATIONS:[];
-  if(!mDefaulted){ mDefaulted=true; const i=migs.findIndex(m=>!mIsApplied(m)); if(i>=0) maint.mig=i; }
-  const opts=migs.map((m,i)=>`<option value="${i}" ${i===maint.mig?'selected':''}>${escA((m.data&&m.data.title)||m.file)}${mIsApplied(m)?' (already applied)':''}</option>`).join('');
+  // Start on the first update not applied yet (updates go in order, oldest first). When every update
+  // is applied, start on "All updates are applied" (value -1, listed last so the other values stay the list index).
+  if(!mDefaulted){ mDefaulted=true; const i=migs.findIndex(m=>!mIsApplied(m)); maint.mig = i>=0 ? i : -1; }
+  const allDone = migs.length>0 && migs.every(mIsApplied);
+  const opts=migs.map((m,i)=>`<option value="${i}" ${i===maint.mig?'selected':''}>${escA((m.data&&m.data.title)||m.file)}${mIsApplied(m)?' (already applied)':''}</option>`).join('')+
+    (allDone?`<option value="-1" ${maint.mig===-1?'selected':''}>All updates are applied</option>`:'');
   const selM=migs[maint.mig];
   const appliedNote = selM && mIsApplied(selM)
     ? `<p class="lead" style="margin:4px 0;color:#e0b867">This update was already applied${(mApplied().find(x=>x.id===selM.data.id)||{}).at?' on '+escA(mApplied().find(x=>x.id===selM.data.id).at):''}. Applying it again is usually not needed.</p>` : '';
   const newerNote = selM && mNewerApplied(selM)
     ? `<p class="lead" style="margin:4px 0;color:#ff8a8a">A newer update ("${escA(mNewerApplied(selM).data.title||mNewerApplied(selM).file)}") is already applied. Applying this older one can undo parts of it; you will be asked to confirm.</p>` : '';
-  const notes=(migs[maint.mig] && Array.isArray(migs[maint.mig].data.notes)) ? migs[maint.mig].data.notes.map(n=>`<li>${escA(n)}</li>`).join('') : '';
-  app().innerHTML=`<h2>Maintenance Mode &amp; Backup</h2><p class="lead">Take the site offline for maintenance, download a copy of everything in the database, restore a copy, or apply a content update that came with a new version of the website.</p>`+
-    mmHtml()+GEN_NOTE+
-    `<div class="item"><div class="item-head"><b>1. Full content backup</b></div>`+
-    `<p class="lead" style="margin:4px 0">Downloads every section (publications, hero, headings, layout, blog…) as one JSON file. Keep it somewhere safe.</p>`+
-    `<button onclick="mBackupNow()">Download full content backup (JSON)</button></div>`+
-    `<div class="item"><div class="item-head"><b>2. Content update</b></div>`+
+  const notes=(selM && Array.isArray(selM.data.notes)) ? selM.data.notes.map(n=>`<li>${escA(n)}</li>`).join('') : '';
+  app().innerHTML=`<h2>Maintenance Mode &amp; Backup</h2><p class="lead intro">Maintenance and backups.</p>`+
+    mmHtml()+
+    `<div class="item"><div class="item-head"><b>2. Download a backup</b></div>`+
+    `<p class="lead" style="margin:4px 0">Downloads everything you saved here (papers, texts, headings, layout, blog and more) as one backup file. Keep it somewhere safe.</p>`+
+    `<button onclick="mBackupNow()">Download full content backup</button></div>`+
+    `<div class="item"><div class="item-head"><b>3. Apply a content update</b></div>`+
+    `<p class="lead" style="margin:4px 0">A content update comes with a new version of the website. It changes your saved content to match.</p>`+
     (migs.length
-      ? `<label>Update</label><select id="mt_mig" onchange="maint.mig=parseInt(this.value,10)||0;maint.plan=null;renderMaintenance()" style="width:100%;padding:8px;background:#0c0d16;border:1px solid #2d324b;border-radius:6px;color:#fff">${opts}</select>`+
-        (notes?`<ul style="color:#a2a5b9;font-size:13px;padding-left:18px">${notes}</ul>`:'')+appliedNote+newerNote+
-        `<p class="lead" style="margin:4px 0">Nothing is written until you confirm. Before writing, a full backup downloads automatically (if your browser blocks that download, use button 1 above first).</p>`+
-        `<button onclick="mPreview()" ${maint.busy?'disabled':''}>Preview changes</button>`
+      ? `<label for="mt_mig">Update</label><select id="mt_mig" onchange="maint.mig=(v=>isNaN(v)?0:v)(parseInt(this.value,10));maint.plan=null;renderMaintenance()" style="width:100%;padding:8px;background:#0c0d16;border:1px solid #2d324b;border-radius:6px;color:#fff">${opts}</select>`+
+        (selM
+          ? (notes?`<details class="more"><summary>What this update changes</summary><ul style="color:#a2a5b9;font-size:13px;padding-left:18px">${notes}</ul></details>`:'')+appliedNote+newerNote+
+            `<p class="lead" style="margin:4px 0">Apply updates in the order of the list. Nothing changes until you confirm. A backup downloads first (if your browser blocks that download, use part 2 above first).</p>`+
+            `<button onclick="mPreview()" ${maint.busy?'disabled':''}>Preview changes</button>`
+          : `<p class="lead" style="margin:4px 0;color:#8fe3a0">All content updates are applied. There is nothing to do here.</p>`)
       : `<p class="lead">No content updates are available.</p>`)+
     `</div>`+
     `<div id="mt_plan">${mPlanHtml()}</div>`+
     `<div id="mt_log">${maint.log.length?`<div class="item"><div class="item-head"><b>Result</b></div>${maint.log.map(l=>`<small style="color:${l.ok?'#8fe3a0':'#ff8a8a'}">${escA(l.text)}</small>`).join('')}<div style="margin-top:10px"><button onclick="location.reload()">Reload the admin</button></div></div>`:''}</div>`+
-    `<div class="item"><div class="item-head"><b>3. Restore from a backup file</b></div>`+
-    `<p class="lead" style="margin:4px 0">Choose a backup downloaded from this page. You can pick which sections to restore. A backup of the current content downloads first.</p>`+
-    `<input type="file" accept="application/json,.json" onchange="mPickRestore(this)" style="padding:6px">`+
+    `<div class="item"><div class="item-head"><b>4. Restore from a backup</b></div>`+
+    `<p class="lead" style="margin:4px 0">Choose a backup you downloaded from this page. You can pick which parts to restore. A backup of what you have now downloads first.</p>`+
+    `<input type="file" accept="application/json,.json" onchange="mPickRestore(this)" style="padding:6px" aria-label="Backup file">`+
     `<div id="mt_restore">${mRestoreHtml()}</div></div>`;
+  decorate();
 }
 window.mBackupNow=async()=>{
   try{ const snap=await mFetchSnapshot(); mDownload(snap,'content-backup-'+mStamp()+'.json'); toast('Backup downloaded'); }
@@ -2709,6 +3614,13 @@ window.mPreview=async()=>{
     renderMaintenance();
   }catch(e){ toast('Could not read the current content: '+e.message); }
 };
+// After an update or a restore: rebuild the public pages and the homepage text at once.
+async function mRefreshPages(){
+  let ok=false;
+  try{ const j=await seoCall('seo_rebuild'); ok=!!(j && j.ok && (!j.result || j.result.ok!==false)); }catch(_){ ok=false; }
+  try{ homeSnapshot(true); }catch(_){}
+  return {ok, text: ok ? 'Public pages rebuilt. The homepage text is updating in the background.' : 'The public pages did not rebuild. Open Public pages check (under Advanced) and click Rebuild cache now.'};
+}
 async function mWriteSections(state,sections,label){
   const log=[];
   for(let i=0;i<sections.length;i++){
@@ -2744,6 +3656,7 @@ window.mApply=async()=>{
     if(res.changed.indexOf('settings')<0) res.changed.push('settings');
   }
   maint.log=await mWriteSections(res.state,res.changed,'Update "'+(mig.data.title||mig.file)+'"');
+  maint.log.push(await mRefreshPages());
   maint.busy=false; maint.plan=null; maint.snapshot=null;
   if(res.changed.indexOf('sectionsHidden')>=0 && Array.isArray(DATA.sectionsHidden)) hiddenSet=new Set(DATA.sectionsHidden.filter(knownSection));
   renderMaintenance();
@@ -2782,11 +3695,15 @@ window.mRestore=async()=>{
   maint.busy=true;
   mDownload(fresh,'content-backup-'+mStamp()+'-before-restore.json');
   maint.log=await mWriteSections(r.sections,pick,'Restore');
+  maint.log.push(await mRefreshPages());
   maint.busy=false; maint.restore=null;
   renderMaintenance();
 };
 
-renderNav(); switchTo('hero');
+// Typing on a page marks it as changed (the leave-page warning and the dot on Save use it).
+app().addEventListener('input',e=>{ if(e.target && e.target.closest && e.target.closest('.nodirty')) return; markDirty(); },true);
+app().addEventListener('change',e=>{ if(e.target && e.target.closest && e.target.closest('.nodirty,.pick')) return; markDirty(); },true);
+renderNav(); switchTo(hashPage() || 'start'); hashScroll();
 // A change saved elsewhere (or a snapshot that did not finish) left the homepage text behind: renew it.
 setTimeout(()=>{ seoCall('seo_status').then(j=>{ const h=j&&j.ok&&j.status&&j.status.home; if(h&&h.state==='stale') homeSnapshot(); }).catch(()=>{}); },1500);
 </script></body></html>

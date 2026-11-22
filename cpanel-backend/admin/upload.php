@@ -33,7 +33,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail(405, 'POST only');
 if (empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
     fail(413, 'File is larger than this server allows (post_max_size = ' . ini_get('post_max_size') . '). Use a smaller file, or raise upload_max_filesize and post_max_size in cPanel > MultiPHP INI Editor.');
 }
-if (!hash_equals($_SESSION['csrf'] ?? '', is_string($_POST['csrf'] ?? null) ? $_POST['csrf'] : '')) fail(403, 'Bad CSRF token — reload the page.');
+if (!hash_equals($_SESSION['csrf'] ?? '', is_string($_POST['csrf'] ?? null) ? $_POST['csrf'] : '')) fail(403, 'Bad CSRF token. Reload the page.');
 $upErr = isset($_FILES['file']['error']) && !is_array($_FILES['file']['error']) ? (int)$_FILES['file']['error'] : UPLOAD_ERR_NO_FILE;
 if ($upErr === UPLOAD_ERR_INI_SIZE || $upErr === UPLOAD_ERR_FORM_SIZE) {
     fail(413, 'File too large for this server (upload_max_filesize = ' . ini_get('upload_max_filesize') . '). Use a smaller file, or raise upload_max_filesize and post_max_size in cPanel > MultiPHP INI Editor.');

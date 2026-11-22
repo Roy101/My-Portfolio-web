@@ -17,7 +17,7 @@ function out($d): void { echo json_encode($d); exit; }
 
 if (empty($_SESSION['admin'])) { http_response_code(401); out(['error' => 'Not logged in']); }
 $body = json_decode(file_get_contents('php://input'), true) ?: [];
-if (!hash_equals($_SESSION['csrf'] ?? '', $body['csrf'] ?? '')) { http_response_code(403); out(['error' => 'Bad CSRF token — reload the page.']); }
+if (!hash_equals($_SESSION['csrf'] ?? '', $body['csrf'] ?? '')) { http_response_code(403); out(['error' => 'Bad CSRF token. Reload the page.']); }
 
 $url = trim((string)($body['url'] ?? ''));
 if ($url === '') { http_response_code(400); out(['error' => 'No URL given']); }
