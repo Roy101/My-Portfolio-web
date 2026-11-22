@@ -1,5 +1,5 @@
 # Never serve the DB credentials or the include files directly.
-<FilesMatch "^(config\.php|config\.sample\.php|db\.php|visitlib\.php|metricslib\.php|tzcountry\.php|countrynames\.php)$">
+<FilesMatch "^(config\.php|config\.sample\.php|db\.php|visitlib\.php|metricslib\.php|indexnowlib\.php|tzcountry\.php|countrynames\.php)$">
   Require all denied
 </FilesMatch>
 Options -Indexes

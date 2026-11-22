@@ -1,4 +1,7 @@
 <?php
+// Never print PHP errors into replies (whatever the host's setting); they go to the server log.
+@ini_set('display_errors', '0');
+@ini_set('log_errors', '1');
 // Shared database connection (PDO, prepared statements only).
 function config(): array
 {

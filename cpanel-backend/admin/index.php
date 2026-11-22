@@ -426,6 +426,63 @@ if ($action === 'metrics_status' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     json_out(['ok' => true, 'auto' => $auto, 'data' => $c['data'], 'fetched' => $c['fetched'], 'tried' => $c['tried'], 'error' => $c['error']]);
 }
 
+// ---- IndexNow: tell Bing and other search engines which pages changed (AJAX, logged-in only) ----
+// POST index.php?action=indexnow_status with JSON {"csrf"} -> {"ok", "keyOk", "key", "host", "total", "changed", "last", ...}
+// POST index.php?action=indexnow_send with JSON {"csrf", "all": bool} -> the same, plus {"sent", "accepted", "message"}.
+// The URL list is the live sitemap.xml (or the build's copy). See api/indexnowlib.php.
+function indexnow_sitemap(): string
+{
+    if (seo_lib()) {
+        try {
+            $st = seo_status();
+            $key = (string)($st['version'] ?? '');
+            $x = $key !== '' ? seo_body($key, 'sitemap.xml') : null;
+            if ($x === null) { $r = seo_hook(null); if (!empty($r['ok']) && !empty($r['version'])) $x = seo_body((string)$r['version'], 'sitemap.xml'); }
+            if (is_string($x) && $x !== '') return $x;
+        } catch (Throwable $e) {}
+    }
+    return (string)@file_get_contents(maint_root() . '/sitemap.xml');
+}
+if (($action === 'indexnow_status' || $action === 'indexnow_send') && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!is_logged_in()) { http_response_code(401); json_out(['error' => 'Not logged in']); }
+    $body = json_decode((string)file_get_contents('php://input'), true);
+    require_csrf(is_array($body) && is_string($body['csrf'] ?? null) ? $body['csrf'] : '');
+    header('Cache-Control: no-store');
+    if (!is_file(__DIR__ . '/../api/indexnowlib.php')) json_out(['ok' => false, 'error' => 'api/indexnowlib.php is not on the server. Upload the backend files again.']);
+    require_once __DIR__ . '/../api/indexnowlib.php';
+    @set_time_limit(40);
+    [$urls, $host] = indexnow_parse_sitemap(indexnow_sitemap());
+    $state = indexnow_state();
+    $keyOk = indexnow_keyfile_ok(maint_root());
+    $out = ['ok' => true, 'key' => indexnow_key(), 'keyOk' => $keyOk, 'host' => $host, 'total' => count($urls),
+        'maintenance' => maint_flag_on(), 'last' => $state['last'] ?? null, 'cooldown' => INDEXNOW_COOLDOWN];
+    $changed = indexnow_changed($urls, $state);
+    if ($action === 'indexnow_send') {
+        $all = ($body['all'] ?? false) === true;
+        $list = array_slice($all ? array_keys($urls) : $changed, 0, INDEXNOW_MAX_URLS);
+        // The pause applies after an accepted send (or a "slow down"), not after a failed attempt.
+        $L = $state['last'] ?? null;
+        $wait = (is_array($L) && (!empty($L['accepted']) || (int)($L['code'] ?? 0) === 429)) ? INDEXNOW_COOLDOWN - (time() - (int)($L['at'] ?? 0)) : 0;
+        if (!$urls || $host === '') json_out(['ok' => false, 'error' => 'Could not read the list of pages (sitemap.xml).']);
+        if (!$keyOk) json_out(['ok' => false, 'error' => 'The key file ' . indexnow_key() . '.txt is not in your web root. Upload the website files (2-site.zip) again.']);
+        if ($out['maintenance']) json_out(['ok' => false, 'error' => 'Maintenance mode is on, so search engines would only see the "back soon" page. Turn it off first.']);
+        if ($wait > 0) json_out(['ok' => false, 'error' => 'You sent a list a moment ago. Please wait ' . max(1, (int)ceil($wait / 60)) . ' more minute(s).']);
+        if (!$list) { $out['changed'] = 0; $out['message'] = 'No pages changed since the last send, so nothing was sent.'; $out['sent'] = 0; json_out($out); }
+        [$code, $err] = indexnow_post($host, $list);
+        [$accepted, $msg] = indexnow_explain($code, $err);
+        if ($accepted) foreach ($list as $u) $state['sent'][$u] = $urls[$u];
+        // Forget pages that are no longer in the sitemap.
+        $state['sent'] = array_intersect_key($state['sent'], $urls);
+        $state['last'] = ['at' => time(), 'count' => count($list), 'all' => $all, 'code' => $code, 'accepted' => $accepted, 'message' => $msg];
+        if (!indexnow_state_write($state)) $msg .= ' (The admin could not save this send, so it may offer the same pages again.)';
+        $changed = indexnow_changed($urls, $state);
+        $out = array_merge($out, ['last' => $state['last'], 'sent' => count($list), 'accepted' => $accepted, 'message' => $msg]);
+    }
+    $out['changed'] = count($changed);
+    $out['changedList'] = array_slice($changed, 0, 50);
+    json_out($out);
+}
+
 // ---- maintenance mode on/off (AJAX, logged-in only) ----
 // POST index.php?action=maintenance with JSON {"csrf", "on": bool, "message": str, "until": str}.
 // Writes maintenance.html, then creates/deletes the .maintenance flag, then records the state in settings.maintenance.
@@ -818,6 +875,8 @@ textarea[data-k="body"]{min-height:320px}
 <script>
 const CSRF = <?= json_encode(csrf()) ?>;
 const SCHEMAS = <?= json_encode($schemas) ?>;
+const LAND_BUILTIN = "I live and work on Treaty 6 Territory and the Homeland of the Métis.";
+const PRIVACY_BUILTIN = <?= json_encode((seo_lib() && class_exists('SeoGen')) ? implode("\n\n", SeoGen::PRIVACY_DEFAULT) : '', JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;
 const DATA = <?= json_encode($content, JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;
 const LABELS = {publications:'Publications',highlights:'Awards & Honors',news:'News',media:'Press articles',gallery:'Photos',leadership:'Leadership roles',service:'Service items',references:'References',blog:'Blog posts',faq:'FAQ'};
 const MIGRATIONS = <?= $migrationsJson ?>;
@@ -861,10 +920,12 @@ const NAV = [
     {id:'about:page', label:'About page'},
     {id:'faq', label:'FAQ page'},
     {id:'gallery', label:'Photos page'},
+    {id:'privacy', label:'Privacy page'},
   ]},
   {group:'Site settings', items:[
     {id:'layout', label:'Show or hide sections'},
     {id:'settings:seo', label:'Search and sharing'},
+    {id:'indexnow', label:'Tell search engines'},
     {id:'visitors', label:'Visitors'},
     {id:'maintenance', label:'Maintenance and backups'},
     {id:'password', label:'Password'},
@@ -894,7 +955,7 @@ const PAGES = {
   publications:{title:'Publications', what:'Your published and accepted papers.', where:'Homepage Publications, the Publications page and one page for each paper.', at:'/#publications', addText:'+ Add paper', heads:[['portfolio','title','Section heading'],['portfolio','nav','Name in the top menu'],['portfolio','selectedTitle','Heading above the featured papers'],['portfolio','otherTitle','Heading above the other papers'],['portfolio','allTitle','Heading when no paper is featured'],['portfolio','allLinkText','Text of the link to all publications'],['portfolio','pageIntro','Intro paragraph of the Publications page']]},
   metrics:{title:'Citation numbers', what:'The small line with your citations and h-index, under the Publications heading.', where:'Homepage Publications, under the heading.', at:'/#publications', toast:'Citation numbers'},
   'settings:tags':{title:'Topic tags', editor:'settings', what:'The topic tags you can tick on each paper.', where:'The keyword chips on papers and the filter on the Publications page.', at:'/publications/', parts:['tags','mltags','topicorder'], saveText:'Save topic tags', toast:'Topic tags'},
-  software:{title:'Tools & Benchmarks', what:'Tools and datasets that come with one of your papers.', where:'Homepage Tools & Benchmarks, and the paper pages.', at:'/#tools', toast:'Tools & Benchmarks', heads:[['software','title','Section heading'],['software','nav','Name in the top menu']]},
+  software:{title:'Tools & Benchmarks', what:'Tools and datasets that come with one of your papers.', where:'Homepage Tools & Benchmarks, and the Tools part of llms.txt for AI search.', at:'/#tools', toast:'Tools & Benchmarks', heads:[['software','title','Section heading'],['software','nav','Name in the top menu']]},
   exp:{title:'Experience', editor:null, what:'The heading of the Experience section, and the list of its parts.', where:'Homepage Experience.', at:'/#experience', toast:'Experience', heads:[['experience','title','Section heading'],['experience','nav','Name in the top menu']], headOpen:true},
   'about:edu':{title:'Education', editor:'about', what:'Your degrees, thesis and supervisor.', where:'Homepage Experience, Education part, and the About page.', at:'/#experience', parts:['edu'], saveText:'Save education', toast:'Education', heads:[['experience','educationTitle','Heading of this part']]},
   'about:teaching':{title:'Teaching & Mentoring', editor:'about', what:'Teaching jobs, such as teaching assistant or lab instructor.', where:'Homepage Experience, Teaching & Mentoring part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['teaching']}, preset:{category:'teaching'}, saveText:'Save teaching roles', toast:'Teaching & Mentoring', addText:'+ Add teaching role', heads:[['experience','teachingTitle','Heading of this part']]},
@@ -911,12 +972,14 @@ const PAGES = {
   blog:{title:'Blog posts', what:'Your blog posts. A post stays hidden while "Draft" is ticked.', where:'The Blog page, each post page, and "From the blog" on the homepage.', at:'/blog/', addText:'+ Write a new post', sets:['st_bloginnav'], heads:[['blog','teaserTitle','Heading on the homepage'],['blog','allPostsText','Link under the posts on the homepage'],['blog','nav','Name in the top menu'],['blog','title','Heading of the Blog page'],['blog','subtitle','Intro line of the Blog page'],['blog','emptyTitle','Blog page heading while there are no posts'],['blog','emptyText','Blog page text while there are no posts']]},
   consultation:{title:'Contact', what:'The sentence under your email, and the headings of the Contact section.', where:'Homepage Contact.', at:'/#contact', saveText:'Save Contact', toast:'Contact', heads:[['contact','title','Section heading'],['contact','nav','Name in the top menu'],['contact','subtitle','Line under the heading (used only when the sentence below is empty)'],['contact','formTitle','Heading above the message form'],['contact','successText','Message after someone sends the form']]},
   socials:{title:'Profile links', what:'Your Google Scholar, LinkedIn, GitHub and other profile links.', where:'Homepage Contact, the footer icons, and the icons under your name.', at:'/#contact', toast:'Profile links', heads:[['contact','profilesTitle','Heading above your profile links in Contact']]},
-  footer:{title:'Footer', what:'The copyright line, the CV link text and the footer icons switch.', where:'The bottom of every page.', at:'/#footer-onpage', toast:'Footer'},
+  footer:{title:'Footer', what:'The land acknowledgement and copyright lines, the CV link text and the footer icons switch.', where:'The bottom of every page.', at:'/#footer-onpage', toast:'Footer'},
   'about:page':{title:'About page', editor:'about', what:'Your biography paragraphs, and other people\'s pages about you.', where:'The About page only.', at:'/about/', parts:['paras','news'], note:'The About page also shows your education, roles, service, talks, research themes and nominations. You edit those in Experience, Research and Awards &amp; Honors.', saveText:'Save About page', toast:'About page', heads:[['aboutPage','nav','Name of the About page in menus and links'],['aboutPage','title','Name in the page path (breadcrumb)'],['references','title','References heading'],['references','subtitle','References text'],['references','note','Extra note under References']]},
   faq:{title:'FAQ page', what:'Questions and answers about your research.', where:'The FAQ page.', at:'/faq/', addText:'+ Add question', heads:[['faq','title','Page heading'],['faq','nav','Name in the footer and links'],['faq','subtitle','Intro line']]},
   gallery:{title:'Photos page', what:'Photos with a caption.', where:'The Photos page only.', at:'/photos/', saveText:'Save Photos', addText:'+ Add photo', heads:[['photos','title','Page heading'],['photos','nav','Name in the footer and links'],['photos','subtitle','Intro line']]},
+  privacy:{title:'Privacy page', editor:'privacy', what:'What your site tells visitors about the data it collects.', where:'The Privacy page, linked at the bottom of every page.', at:'/privacy/', saveText:'Save Privacy page', toast:'Privacy page', heads:[['privacy','title','Page heading'],['privacy','nav','Name of the link in the footer'],['privacy','subtitle','Intro line (optional)']]},
   layout:{title:'Show or hide sections', what:'Which homepage sections show, and in what order.', where:'Homepage and the top menu.', at:'/', saveText:'Save', toast:'Layout'},
   'settings:seo':{title:'Search and sharing', editor:'settings', what:'The title and description Google shows, and the text of link previews on social media.', where:'Search results and shared links. Not visible on your pages.', at:'/', parts:['seo'], saveText:'Save search and sharing', toast:'Search and sharing'},
+  indexnow:{title:'Tell search engines', what:'Ask Bing and other search engines to visit the pages you changed, so they update in minutes instead of days.', where:'Search results on Bing, DuckDuckGo, Yahoo, Yandex and other engines that use IndexNow. Google finds your changes from the sitemap.', own:true},
   visitors:{title:'Visitors', what:'How many people visit, by country, and the optional visitor line in the footer.', where:'This admin. The footer line only if you turn it on.', own:true},
   maintenance:{title:'Maintenance and backups', what:'Take the site offline for a short while, download a backup, apply an update or restore.', where:'Visitors see a short "back soon" page while it is on.', own:true},
   password:{title:'Password', what:'Change the password you use to sign in here.', where:'This admin only.', own:true},
@@ -998,6 +1061,7 @@ const HSECTIONS = [
   {id:'photos',label:'Photos page'},
   {id:'faq',label:'FAQ page'},
   {id:'aboutPage',label:'About page'},
+  {id:'privacy',label:'Privacy page'},
   {id:'notFound',label:'Page not found'},
   {id:'media',label:'In the News (old design)'},
   {id:'pictures',label:'Gallery (old design)'},
@@ -1008,13 +1072,14 @@ const HSECTIONS = [
 const HS_GROUPS = [
   ['Homepage sections',['about','portfolio','software','experience','highlights','news','blog','contact']],
   ['Parts inside sections',['skills','leadership','service','documents','latest']],
-  ['Other pages',['aboutPage','references','faq','photos','notFound']],
+  ['Other pages',['aboutPage','references','faq','photos','privacy','notFound']],
 ];
 const HS_UNUSED = ['media','pictures','consultation'];
 // Blocks whose menu name and description the site uses.
-const HS_NAV_USED = {about:1,portfolio:1,software:1,experience:1,highlights:1,news:1,blog:1,contact:1,photos:1,faq:1,aboutPage:1};
+const HS_NAV_USED = {about:1,portfolio:1,software:1,experience:1,highlights:1,news:1,blog:1,contact:1,photos:1,faq:1,aboutPage:1,privacy:1};
 // Where each section's "Description" (subtitle) appears; the other sections do not show one.
 const SUBTITLE_USE = {
+  privacy:'Description (an optional intro line above the text on the Privacy page)',
   blog:'Description (the intro line on the Blog page)',
   references:'Description (the References text on the About page)',
   contact:'Description (shown in Contact only when the sentence on the Contact page is empty)',
@@ -1036,7 +1101,7 @@ const HEXTRA = {
 };
 const H_AREA = {subtitle:1,pageIntro:1,note:1,emptyText:1,mentors:1,text:1};
 // Current live values, used to prefill the editor so a first save never blanks the site.
-const DEFAULT_HEADINGS = {"about": {"nav": "Research", "badge": "", "title": "Research", "subtitle": ""}, "portfolio": {"nav": "Publications", "badge": "", "title": "Publications", "subtitle": "", "selectedTitle": "Featured publications", "otherTitle": "Other publications"}, "news": {"nav": "News", "badge": "", "title": "News", "subtitle": ""}, "leadership": {"nav": "Leadership", "badge": "", "title": "University Governance & Leadership", "subtitle": ""}, "service": {"nav": "Service", "badge": "", "title": "Reviewing & Service", "subtitle": ""}, "highlights": {"nav": "Awards", "badge": "", "title": "Awards & Honors", "subtitle": ""}, "media": {"nav": "Media", "badge": "", "title": "Media Coverage", "subtitle": ""}, "pictures": {"nav": "Gallery", "badge": "", "title": "Gallery", "subtitle": ""}, "references": {"nav": "References", "badge": "", "title": "References", "subtitle": "References are available on request.", "note": "Colleagues and mentors include [Dr. Kevin Schneider](https://artsandscience.usask.ca/profile/KSchneider), [Dr. Chanchal Roy](https://clones.usask.ca/), [Dr. Julita Vassileva](https://artsandscience.usask.ca/profile/JVassileva), [Dr. Farouq Al-Omari](https://www.tru.ca/science/departments/engineering/Faculty.html), [Dr. Banani Roy](https://www.cs.usask.ca/people/faculty%20profiles/banani-roy.php), [Dr. Takfarinas Saber](https://research.universityofgalway.ie/en/persons/takfarinas-saber/) and [Dr. Cody Phillips](https://www.qut.edu.au/about/our-people/academic-profiles/cody.phillips).", "mentors": ""}, "contact": {"nav": "Contact", "badge": "", "title": "Contact", "subtitle": ""}, "consultation": {"nav": "Collaborate", "badge": "", "title": "Collaboration", "subtitle": ""}, "blog": {"nav": "Blog", "badge": "", "title": "Blog", "subtitle": "Research notes and paper walkthroughs.", "teaserTitle": "From the blog"}, "experience": {"nav": "Experience", "badge": "", "title": "Experience", "subtitle": ""}, "software": {"nav": "Tools & Benchmarks", "badge": "", "title": "Tools & Benchmarks", "subtitle": ""}, "skills": {"nav": "Skills & Methods", "badge": "", "title": "Skills & Methods", "subtitle": ""}, "documents": {"nav": "Documents", "badge": "", "title": "Documents", "subtitle": ""}, "photos": {"nav": "Photos", "badge": "", "title": "Photos", "subtitle": ""}, "faq": {"nav": "Research FAQ", "badge": "", "title": "Research FAQ", "subtitle": ""}, "aboutPage": {"nav": "About", "badge": "", "title": "About", "subtitle": ""}, "latest": {"nav": "Latest", "badge": "", "title": "Latest", "subtitle": "", "allLabel": "All news"}, "notFound": {"nav": "", "badge": "", "title": "Page not found", "subtitle": ""}};
+const DEFAULT_HEADINGS = {"privacy": {"nav": "Privacy", "badge": "", "title": "Privacy", "subtitle": ""}, "about": {"nav": "Research", "badge": "", "title": "Research", "subtitle": ""}, "portfolio": {"nav": "Publications", "badge": "", "title": "Publications", "subtitle": "", "selectedTitle": "Featured publications", "otherTitle": "Other publications"}, "news": {"nav": "News", "badge": "", "title": "News", "subtitle": ""}, "leadership": {"nav": "Leadership", "badge": "", "title": "University Governance & Leadership", "subtitle": ""}, "service": {"nav": "Service", "badge": "", "title": "Reviewing & Service", "subtitle": ""}, "highlights": {"nav": "Awards", "badge": "", "title": "Awards & Honors", "subtitle": ""}, "media": {"nav": "Media", "badge": "", "title": "Media Coverage", "subtitle": ""}, "pictures": {"nav": "Gallery", "badge": "", "title": "Gallery", "subtitle": ""}, "references": {"nav": "References", "badge": "", "title": "References", "subtitle": "References are available on request.", "note": "Colleagues and mentors include [Dr. Kevin Schneider](https://artsandscience.usask.ca/profile/KSchneider), [Dr. Chanchal Roy](https://clones.usask.ca/), [Dr. Julita Vassileva](https://artsandscience.usask.ca/profile/JVassileva), [Dr. Farouq Al-Omari](https://www.tru.ca/science/departments/engineering/Faculty.html), [Dr. Banani Roy](https://www.cs.usask.ca/people/faculty%20profiles/banani-roy.php), [Dr. Takfarinas Saber](https://research.universityofgalway.ie/en/persons/takfarinas-saber/) and [Dr. Cody Phillips](https://www.qut.edu.au/about/our-people/academic-profiles/cody.phillips).", "mentors": ""}, "contact": {"nav": "Contact", "badge": "", "title": "Contact", "subtitle": ""}, "consultation": {"nav": "Collaborate", "badge": "", "title": "Collaboration", "subtitle": ""}, "blog": {"nav": "Blog", "badge": "", "title": "Blog", "subtitle": "Research notes and paper walkthroughs.", "teaserTitle": "From the blog"}, "experience": {"nav": "Experience", "badge": "", "title": "Experience", "subtitle": ""}, "software": {"nav": "Tools & Benchmarks", "badge": "", "title": "Tools & Benchmarks", "subtitle": ""}, "skills": {"nav": "Skills & Methods", "badge": "", "title": "Skills & Methods", "subtitle": ""}, "documents": {"nav": "Documents", "badge": "", "title": "Documents", "subtitle": ""}, "photos": {"nav": "Photos", "badge": "", "title": "Photos", "subtitle": ""}, "faq": {"nav": "Research FAQ", "badge": "", "title": "Research FAQ", "subtitle": ""}, "aboutPage": {"nav": "About", "badge": "", "title": "About", "subtitle": ""}, "latest": {"nav": "Latest", "badge": "", "title": "Latest", "subtitle": "", "allLabel": "All news"}, "notFound": {"nav": "", "badge": "", "title": "Page not found", "subtitle": ""}};
 
 const FMT_HINT = `<details class="tip"><summary>How to add links and bold text</summary><p>Links: write <code>[text](https://address)</code>. Bold: <code>**word**</code>. Italic: <code>*word*</code>. A plain web address becomes a link by itself.</p></details>`;
 // Kept so older references still work; its text now lives on Start here, under Tips.
@@ -1697,10 +1762,10 @@ function swRow(x){
     `<label>Its own paper (required)<span class="hint">Only tools, benchmarks and datasets that have their own paper show on the site.</span></label><select data-wf="paper_slug">${popts}</select>`+
     `<label>Kind of paper</label><select data-wf="publication_kind">${kinds}</select>`+
     `<label>Description (one or two factual sentences)</label><textarea data-wf="description">${escA(x.description)}</textarea>`+
-    `<label>Tool website (optional)</label><input data-wf="url" value="${escA(x.url)}" placeholder="https://…">`+
-    `<label>Code repository (optional)</label><input data-wf="code_url" value="${escA(x.code_url)}" placeholder="https://github.com/…">`+
-    `<label>Dataset (optional, e.g. a Zenodo DOI link)</label><input data-wf="dataset_url" value="${escA(x.dataset_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
-    `<label>Archived release (optional, e.g. a Zenodo DOI link)</label><input data-wf="artifact_url" value="${escA(x.artifact_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
+    `<label>Live tool address (optional)<span class="hint">Where people can use the tool online. Shows as "Live tool". A GitHub address shows as "Code".</span></label><input data-wf="url" value="${escA(x.url)}" placeholder="https://…">`+
+    `<label>Code repository (optional)<span class="hint">Shows as "Code".</span></label><input data-wf="code_url" value="${escA(x.code_url)}" placeholder="https://github.com/…">`+
+    `<label>Dataset (optional, e.g. a Zenodo DOI link)<span class="hint">Shows as "Dataset".</span></label><input data-wf="dataset_url" value="${escA(x.dataset_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
+    `<label>Archived release (optional, e.g. a Zenodo DOI link)<span class="hint">Shows as "Replication package".</span></label><input data-wf="artifact_url" value="${escA(x.artifact_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
     `</div>`;
 }
 function renderSoftware(){
@@ -1992,6 +2057,7 @@ function renderFooter(){
   app().innerHTML = `<h2>Footer</h2><p class="lead intro">The footer at the bottom of every page.</p>`+
     `<div class="item">`+
     `<label for="ft_copyright">Copyright line<span class="hint">Write {year} for the current year, so it never goes out of date. {name} is your name.</span></label><input id="ft_copyright" value="${escA(f.copyright)}" placeholder="© {year} {name} · All rights reserved">`+
+    `<label for="ft_land">Land acknowledgement<span class="hint">One short line above the copyright, on every page. Empty the box to hide it.</span></label><input id="ft_land" maxlength="300" value="${escA(typeof f.landAck==='string' ? f.landAck : LAND_BUILTIN)}">`+
     `<label for="ft_cvlabel">CV link text in the footer and the phone menu (empty uses "CV (PDF)")</label><input id="ft_cvlabel" value="${escA(f.cvLabel||'')}">`+
     `<label for="ft_cvnav">CV button text in the top menu (empty uses "CV")</label><input id="ft_cvnav" value="${escA(f.cvNavLabel||'')}">`+
     `<label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#e8e8ef;margin-top:14px"><input type="checkbox" id="ft_showsoc" style="width:auto" ${f.showSocials!==false?'checked':''}> Show your profile icons in the footer</label>`+
@@ -2006,8 +2072,36 @@ function renderFooter(){
 }
 window.saveFooter=()=>{
   const prev=(DATA.footer && typeof DATA.footer==='object' && !Array.isArray(DATA.footer)) ? DATA.footer : {};
-  const data=Object.assign({}, prev, {name:v('ft_name'),tagline:v('ft_tagline'),email:v('ft_email'),copyright:v('ft_copyright'),cvLabel:v('ft_cvlabel'),cvNavLabel:v('ft_cvnav'),showSocials:document.getElementById('ft_showsoc').checked});
+  const data=Object.assign({}, prev, {name:v('ft_name'),tagline:v('ft_tagline'),email:v('ft_email'),copyright:v('ft_copyright'),cvLabel:v('ft_cvlabel'),cvNavLabel:v('ft_cvnav'),landAck:v('ft_land'),showSocials:document.getElementById('ft_showsoc').checked});
   DATA.footer=data; return postSection('footer',data,'Footer');
+};
+
+// ---- Privacy page (settings.privacyText; empty = the built-in text in api/seo/lib/gen.php) ----
+function renderPrivacy(){
+  const st=(DATA.settings && typeof DATA.settings==='object' && !Array.isArray(DATA.settings)) ? DATA.settings : {};
+  const own=typeof st.privacyText==='string' ? st.privacyText.trim() : '';
+  const text=own || PRIVACY_BUILTIN;
+  app().innerHTML=`<h2>Privacy page</h2><p class="lead intro">What your site tells visitors about the data it collects.</p>`+
+    `<div class="item">`+
+    `<p class="lead" style="margin:4px 0 10px">${own?'You are using your own text.':'You are using the built-in text. It matches what the site does today.'}${st.privacyUpdated?' Last changed: '+escA(st.privacyUpdated)+'.':''}</p>`+
+    `<label for="pv_text">Text of the page<span class="hint">Leave an empty line between parts. Start a line with ## for a small heading, or with - for a list. {email} is replaced by your email.</span></label>`+
+    `<textarea id="pv_text" rows="22" oninput="mark()">${escA(text)}</textarea>`+
+    (own && PRIVACY_BUILTIN ? `<div style="margin-top:8px"><button type="button" onclick="privacyReset()">Use the built-in text again</button></div>` : '')+
+    `<small>If you change how the site works, for example add a new analytics tool, update this text too.</small>`+
+    `</div>`+
+    `<div class="bar"><button class="primary" onclick="savePage()">Save Privacy page</button></div>`;
+}
+window.privacyReset=()=>{ const t=document.getElementById('pv_text'); if(t){ t.value=PRIVACY_BUILTIN; mark(); toast('Built-in text restored. Click Save to keep it.'); } };
+window.savePrivacy=()=>{
+  const prev=(DATA.settings && typeof DATA.settings==='object' && !Array.isArray(DATA.settings)) ? DATA.settings : {};
+  const t=(document.getElementById('pv_text')||{}).value||'';
+  const norm=x=>String(x||'').replace(/\r\n?/g,'\n').trim();
+  // The built-in text is not stored, so later improvements to it reach the site.
+  const own=norm(t)===norm(PRIVACY_BUILTIN) ? '' : norm(t).slice(0,20000);
+  if(norm(prev.privacyText)===own) return true;
+  const d=new Date(), today=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  const data=Object.assign({}, prev, {privacyText:own, privacyUpdated:today});
+  DATA.settings=data; return postSection('settings',data,'Privacy page');
 };
 
 // ---- Collaboration / consultation call-to-action ----
@@ -2105,6 +2199,53 @@ window.visReset=async()=>{
     const j=await r.json(); if(!j.ok){ toast('Error: '+(j.error||'failed')); return; }
     toast('Statistics reset ✓'); VIS.data=null; renderVisitors();
   }catch(e){ toast('Network error'); }
+};
+
+// ---- Tell search engines (IndexNow; data from index.php?action=indexnow_status / indexnow_send) ----
+const INX = {data:null, err:'', busy:false};
+async function inxCall(action, extra){
+  const r=await fetch('index.php?action='+action,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify(Object.assign({csrf:CSRF},extra||{}))});
+  return r.json();
+}
+function inxWhen(t){ if(!t) return ''; const d=new Date(t*1000); return d.toLocaleString('en',{dateStyle:'medium',timeStyle:'short'}); }
+function renderIndexNow(){
+  const d=INX.data;
+  let h=`<h2>Tell search engines</h2><p class="lead intro">Ask Bing and other search engines to visit the pages you changed.</p>`+
+    `<p class="ro">After you change something, click <b>Send changed pages</b>. Google does not take part. It finds your changes from your sitemap by itself.</p>`;
+  h+=`<div class="item" data-inx><div class="item-head"><b>Pages</b></div>`;
+  if(!d && !INX.err) h+=`<p class="lead" role="status">Loading…</p>`;
+  else if(INX.err) h+=`<p class="lead" style="color:#ff6b6b" role="alert">${escA(INX.err)}</p><button onclick="inxReload()">Try again</button>`;
+  else {
+    h+=`<div style="display:flex;gap:28px;flex-wrap:wrap;margin:8px 0 14px"><div><div style="font-size:26px;font-weight:700" data-inx-changed>${d.changed}</div><small style="margin:0">changed since the last send</small></div>`+
+      `<div><div style="font-size:26px;font-weight:700" data-inx-total>${d.total}</div><small style="margin:0">pages in your sitemap</small></div></div>`;
+    if(!d.keyOk) h+=`<p class="lead" style="color:#e0b867" role="alert">Your key file is not on the server yet, so search engines cannot confirm the site is yours. Upload the website files (2-site.zip) again. It should open at <b>/${escA(d.key)}.txt</b>.</p>`;
+    if(d.maintenance) h+=`<p class="lead" style="color:#e0b867">Maintenance mode is on. Turn it off before you send, or search engines will only see the "back soon" page.</p>`;
+    const can=d.keyOk && !d.maintenance && !INX.busy;
+    h+=`<div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0"><button class="primary" data-inx-send ${can&&d.changed?'':'disabled'} onclick="inxSend(false)">${INX.busy?'Sending…':(d.changed?`Send changed pages (${d.changed})`:'Nothing changed to send')}</button>`+
+      `<button data-inx-all ${can?'':'disabled'} onclick="inxSend(true)">Send all pages (${d.total})</button></div>`;
+    if(d.changed && d.changedList && d.changedList.length) h+=`<details class="more"><summary>Which pages changed</summary><ul style="margin:8px 0;padding-left:20px;font-size:14px">${d.changedList.map(u=>`<li><a href="${escA(u)}" target="_blank" rel="noopener">${escA(u.replace(/^https?:\/\/[^/]+/,'')||'/')}</a></li>`).join('')}</ul></details>`;
+    h+=`<small>Use <b>Send all pages</b> once after your first upload, then <b>Send changed pages</b> after you edit something. You can send once every ${Math.round((d.cooldown||300)/60)} minutes.</small>`;
+    if(d.last) h+=`<p class="lead" data-inx-last style="margin:12px 0 0;color:${d.last.accepted?'#5fd49a':'#ff6b6b'}">${d.last.accepted?'Last send':'Last try'}: ${escA(inxWhen(d.last.at))}, ${d.last.count} page${d.last.count===1?'':'s'}. ${escA(d.last.message||'')}</p>`;
+    else h+=`<p class="lead" data-inx-last style="margin:12px 0 0">Nothing sent yet.</p>`;
+  }
+  h+=`</div>`;
+  h+=`<div class="item" data-inx><div class="item-head"><b>Your IndexNow key</b></div><p class="lead" style="margin:4px 0">The key proves the site is yours. It is meant to be public.</p>`+
+    (d?`<p class="lead" style="margin:4px 0"><code>${escA(d.key)}</code> · <a href="/${escA(d.key)}.txt" target="_blank" rel="noopener">Open the key file</a> ${d.keyOk?'<span style="color:#5fd49a">✓ online</span>':'<span style="color:#e0b867">not found</span>'}</p>`:'')+
+    `<details class="more"><summary>How to check it worked</summary><p class="lead" style="margin:8px 0 4px">Sign in to Bing Webmaster Tools (bing.com/webmasters), add palashroy.me if it is not there yet (you can import it from Google Search Console), and open <b>IndexNow</b>. The pages you sent show there within a day.</p></details></div>`;
+  app().innerHTML=h; decorate();
+  if(!d && !INX.err && !INX.loading){ INX.loading=true; inxCall('indexnow_status').then(j=>{ if(j && j.ok) INX.data=j; else INX.err=(j&&j.error)||'Could not read the status'; }).catch(()=>{ INX.err='Network error. Reload the page.'; }).finally(()=>{ INX.loading=false; if(current==='indexnow') renderIndexNow(); }); }
+}
+window.inxReload=()=>{ INX.data=null; INX.err=''; renderIndexNow(); };
+window.inxSend=async(all)=>{
+  if(INX.busy) return;
+  if(all && !window.confirm('Send all '+(INX.data?INX.data.total:'')+' pages to the search engines?\n\nDo this once after an upload. After that, "Send changed pages" is enough.')) return;
+  INX.busy=true; renderIndexNow();
+  try{
+    const j=await inxCall('indexnow_send',{all:!!all});
+    if(j && j.ok){ INX.data=j; toast(j.accepted===false?j.message:(j.sent?'Sent '+j.sent+' page'+(j.sent===1?'':'s')+' ✓':j.message)); }
+    else toast((j&&j.error)||'Could not send');
+  }catch(e){ toast('Network error'); }
+  INX.busy=false; if(current==='indexnow') renderIndexNow();
 };
 
 // ---- Metrics ----
@@ -2295,7 +2436,7 @@ const FIELD_LABELS = {
     pdf:['PDF of the paper','For IEEE papers, upload your accepted version, not the IEEE PDF.'],
     slides_url:['Slides','Upload a PDF or PPTX, or paste a link (SpeakerDeck, SlideShare, Google Slides). Shows only when filled in.'],
     video:['Video','Upload an MP4 or WebM, or paste a YouTube or Vimeo link. Shows only when filled in.'],
-    code_url:['Code','Link to the source code.'], tool_url:['Tool website','Link to the live tool or demo.'], artifact_url:['Replication package','For example a Zenodo link.'], dataset_url:['Dataset','Link to the dataset.'],
+    code_url:['Code repository','For example a GitHub link. Shows as "Replication package" when the Replication package box is empty.'], tool_url:['Tool link','Not shown on the paper. A GitHub link here is used as the Replication package only when the two boxes above are empty. Hosted tools go under Tools & Benchmarks, where they show as "Live tool".'], artifact_url:['Replication package','For example a Zenodo link. Every paper shows at most one "Replication package" link.'], dataset_url:['Dataset','Not shown on the paper. Used as the Replication package only when nothing above is set. Datasets go under Tools & Benchmarks.'],
     abstract:['Abstract','The official abstract.'], description:['Short summary','Used when there is no abstract.'],
     tags:['Research topics','Change the list on Topic tags.'], ml_topics:['AI and ML topics','Change the list on Topic tags.'], my_role:['Your role','Optional. One short line, shown as "Role: …" under featured papers and on the paper page.'],
     slug:['Page address','Filled in from the title. Do not change it after publishing.'], authors_full:['Full author names, one per line','Used in citations, in the published order.'],
@@ -2303,7 +2444,7 @@ const FIELD_LABELS = {
     companion_of:['Belongs to this paper','For a poster or short version. Pick the main paper.'], track:['Track','For example: Research Track, Tool Track, Doctoral Symposium.'],
     keywords:['Keywords for search engines','One per line.'], display_keywords:['Keywords to show instead of the tags','Optional. Separated by commas.'],
     relevant_to:['Who this helps','One per line. Used by search tools.'], problem:['The problem it solves','One sentence. Used by search tools.'],
-    tool_name:['Name of the tool from this paper','For example CLEAR. The link then reads "Tool (CLEAR)".'], bibtex:['BibTeX','Made for you when empty.'],
+    tool_name:['Name of the tool from this paper','For example CLEAR. Kept for your records; papers no longer show tool links.'], bibtex:['BibTeX','Made for you when empty.'],
     pages:['Pages'], first_page:['First page'], last_page:['Last page'], venue_full:['Full venue name','For example: Proceedings of the ACM on Software Engineering.'],
     publisher:['Publisher','For example: IEEE or ACM.'], volume:['Volume'], issue:['Issue'], published_date:['Date published','Like 2026-07-15.'], issn:['ISSN'],
     handle:['Library link','For a thesis, like https://hdl.handle.net/10388/16429. A thesis needs this instead of a DOI.'], institution:['University','The university that gave the degree.'],
@@ -2748,7 +2889,7 @@ function commitDefaults(ids){ ids.forEach(id=>{ const el=document.getElementById
 function headIds(P){ return (P.heads||[]).map(([b,f])=>'hd_'+b+'_'+f); }
 const SAVERS = {hero:()=>saveHero(), identity:()=>saveIdentity(), about:()=>saveAbout(), research:()=>saveResearch(), documents:()=>saveDocuments(),
   software:()=>saveSoftware(), skills:()=>saveSkills(), socials:()=>saveSocials(), footer:()=>saveFooter(), consultation:()=>saveConsultation(),
-  settings:()=>saveSettings(), headings:()=>saveHeadings(), metrics:()=>saveMetrics(), layout:()=>saveLayout(), custom:()=>saveCustom()};
+  settings:()=>saveSettings(), headings:()=>saveHeadings(), metrics:()=>saveMetrics(), layout:()=>saveLayout(), custom:()=>saveCustom(), privacy:()=>savePrivacy()};
 // The main Save button of every page: saves the page's own section, then the heading box and the
 // switch copies only when one of them changed (so an ordinary save sends one request).
 window.savePage = async () => {
@@ -2779,6 +2920,7 @@ function renderSectionInner(){
   if(current==='custom'){ renderCustom(); return; }
   if(current==='socials'){ renderSocials(); return; }
   if(current==='footer'){ renderFooter(); return; }
+  if(current==='privacy'){ renderPrivacy(); return; }
   if(current==='consultation'){ renderConsultation(); return; }
   if(current==='layout'){ renderLayout(); return; }
   if(current==='settings'){ renderSettings(); return; }
@@ -2787,6 +2929,7 @@ function renderSectionInner(){
   if(current==='password'){ renderPassword(); return; }
   if(current==='maintenance'){ renderMaintenance(); return; }
   if(current==='visitors'){ VIS.data=null; VIS.err=''; renderVisitors(); return; }
+  if(current==='indexnow'){ INX.data=null; INX.err=''; renderIndexNow(); return; }
   if(current==='documents'){ renderDocuments(); return; }
   if(current==='software'){ renderSoftware(); return; }
   if(current==='skills'){ renderSkills(); return; }
@@ -3087,7 +3230,7 @@ window.startTask=(k)=>{
 // ==== Find ====
 const KEYWORDS = {'service:reviewing':'reviewer journal conference TSE TOSEM program committee', documents:'cv resume pdf statement', highlights:'award prize scholarship nomination',
   leadership:'gsa president', 'service:committees':'committee senate council seat', hero:'intro photo picture headshot title', 'settings:seo':'google search title description sharing',
-  layout:'hide show order', consultation:'email contact form', socials:'scholar linkedin github orcid profile', visitors:'statistics countries', maintenance:'backup restore offline update',
+  layout:'hide show order', consultation:'email contact form', socials:'scholar linkedin github orcid profile', visitors:'statistics countries', footer:'land acknowledgement treaty copyright', privacy:'privacy cookies gdpr data analytics policy', indexnow:'indexnow bing index crawl submit search engines update', maintenance:'backup restore offline update',
   metrics:'citations h-index openalex', 'settings:latest':'pinned latest', 'settings:tags':'tags topics keywords', 'about:page':'biography about', 'identity:basic':'name email orcid published'};
 let FIND_RES=[];
 function findIndex(){

@@ -20,6 +20,10 @@ ErrorDocument 503 /maintenance.html
   AddType video/webm .webm
   AddCharset UTF-8 .html .css .js .json .xml
 </IfModule>
+# The blog feed (static copy; the live one sets the same type in api/seo/lib/router.php).
+<Files "feed.xml">
+  ForceType "application/atom+xml; charset=utf-8"
+</Files>
 
 # The maintenance flag file, the bypass-token marker files and the live-pages switch are never served.
 <FilesMatch "^\.(maintenance|maint-ok-.*|seo-static)$">
@@ -31,6 +35,20 @@ ErrorDocument 503 /maintenance.html
     Deny from all
   </IfModule>
 </FilesMatch>
+
+# PHP error logs that cPanel writes into a folder (error_log), PHP settings files, and stray
+# backups, dumps or editor copies are never served, in any folder (this file covers admin/ and api/ too).
+<FilesMatch "(?i)(^error_log$|^\.user\.ini$|^php\.ini$|\.(sql|bak|old|orig|swp|log|env)$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+# Version-control folders and .env files: answer as if they did not exist.
+RedirectMatch 404 /\.(git|svn|hg|env)(/|$)
 
 RewriteEngine On
 RewriteBase /
@@ -62,7 +80,7 @@ RewriteCond %{DOCUMENT_ROOT}/.maint-ok-%1 -f
 RewriteRule ^ - [S=1]
 RewriteCond %{DOCUMENT_ROOT}/.maintenance -f
 RewriteCond %{REQUEST_URI} !^/(admin|api|fonts|images)(/|$)
-RewriteCond %{REQUEST_URI} !^/(maintenance\.html|robots\.txt|favicon\.(ico|svg)|apple-touch-icon\.png|create-admin\.php)$
+RewriteCond %{REQUEST_URI} !^/(maintenance\.html|robots\.txt|d03e9147a7df4cb3aa961cf58431e069\.txt|favicon\.(ico|svg)|apple-touch-icon\.png|create-admin\.php)$
 RewriteRule ^ - [R=503,L,E=MAINT:1]
 
 # 2) Never rewrite the PHP backend or setup file; let them run directly.
@@ -73,6 +91,8 @@ RewriteRule ^create-admin\.php$ - [L]
 # 3) Moved URLs.
 RewriteRule ^about\.html$ /about/ [R=301,L]
 RewriteRule ^sitemap-index\.xml$ /sitemap.xml [R=301,L]
+# Workshop slides renamed (November 2026): the old address keeps working.
+RewriteRule ^slides/workshops/making-a-research-poster\.pdf$ /slides/workshops/designing-a-research-poster.pdf [R=301,L]
 # Publisher PDFs that were taken down: send visitors to the paper page instead. If an
 # accepted manuscript is uploaded under the same name later, the file is served again.
 RewriteCond %{REQUEST_FILENAME} !-f
@@ -94,14 +114,14 @@ RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php -f
 RewriteRule ^(?:index\.html)?$ api/seo/serve.php [L]
 RewriteCond %{DOCUMENT_ROOT}/.seo-static !-f
 RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php -f
-RewriteRule ^(?:publications(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?(?:/(?:index\.html|cite\.bib)?)?|publications/[a-z0-9]+(?:-[a-z0-9]+)*\.md|publications\.md|faq(?:/(?:index\.html)?)?|faq\.md|about(?:/(?:index\.html)?)?|photos(?:/(?:index\.html)?)?|blog(?:/(?:index\.html)?)?|blog/[^/]+(?:/(?:index\.html)?)?|sitemap\.xml|llms\.txt|llms-full\.txt)$ api/seo/serve.php [L]
+RewriteRule ^(?:publications(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?(?:/(?:index\.html|cite\.bib)?)?|publications/[a-z0-9]+(?:-[a-z0-9]+)*\.md|publications\.md|faq(?:/(?:index\.html)?)?|faq\.md|about(?:/(?:index\.html)?)?|photos(?:/(?:index\.html)?)?|privacy(?:/(?:index\.html)?)?|blog(?:/(?:index\.html)?)?|blog/feed\.xml|blog/[^/]+(?:/(?:index\.html)?)?|sitemap\.xml|llms\.txt|llms-full\.txt)$ api/seo/serve.php [L]
 
 # 4) Generated static pages: /publications/, /publications/<slug>/, /faq/, /about/, /photos/
 #    and the prerendered blog. Add the trailing slash (the canonical form), then serve index.html.
 RewriteCond %{DOCUMENT_ROOT}/$1/index.html -f
-RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|blog(?:/[^/]+)?)$ /$1/ [R=301,L]
+RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|blog(?:/[^/]+)?)$ /$1/ [R=301,L]
 RewriteCond %{DOCUMENT_ROOT}/$1/index.html -f
-RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|blog(?:/[^/]+)?)/$ /$1/index.html [L]
+RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|blog(?:/[^/]+)?)/$ /$1/index.html [L]
 
 # 5) Markdown mirrors point search engines at their HTML page (rel=canonical header).
 RewriteRule ^publications/([a-z0-9-]+)\.md$ - [E=MD_CANONICAL:/publications/$1/]
@@ -135,6 +155,9 @@ RewriteRule ^blog(/.*)?$ /index.html [L]
   # The old XSS filter is retired in modern browsers and can itself cause issues; "0" is the
   # current recommendation.
   Header always set X-XSS-Protection "0"
+  # Do not tell the world which PHP version runs the site.
+  Header always unset X-Powered-By
+  Header unset X-Powered-By
   # Public text files (llms.txt, .md mirrors, sitemap) may be read by tools on other sites.
   # The API sets its own CORS headers; the admin gets none.
   <FilesMatch "\.(txt|md|xml)$">

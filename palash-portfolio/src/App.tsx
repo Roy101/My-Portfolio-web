@@ -937,23 +937,19 @@ function paperLinks(item: Publication, opts: { onCite: () => void; onVideo: () =
   const al = (label: string) => `${label}: ${t}`;
   const otherPreprint = item.preprint && isExternal(item.preprint) && !/arxiv\.org/i.test(item.preprint)
     && !(doi && item.preprint.includes(doi)) && !isPdfUrl(item.preprint) ? item.preprint : "";
-  // Artifact links, labelled by what they are. One URL is linked once (Tool wins over
-  // Code, Dataset over Replication package).
+  // The same links in the same order for every paper (as linkList in scripts/generate-seo.mjs):
+  // Summary (the paper's page), PDF, arXiv (a thesis: its full text), Slides, Video, DOI, Preprint,
+  // one Replication package, BibTeX. Code, live tools and datasets are under Tools & Benchmarks.
   const url = (v: any) => { const s = fieldStr(v); return s ? normUrl(s) || "" : ""; };
   const tool = url(item.tool_url);
-  const dataset = url(item.dataset_url);
-  const code = url(item.code_url) && urlKey(url(item.code_url)) !== urlKey(tool) ? url(item.code_url) : "";
-  const artifact = url(item.artifact_url) && urlKey(url(item.artifact_url)) !== urlKey(dataset) ? url(item.artifact_url) : "";
+  // The archived package; else the code repository; else a GitHub tool repository; else the dataset.
+  const replication = url(item.artifact_url) || url(item.code_url) || (/^https?:\/\/github\.com\//i.test(tool) ? tool : "") || url(item.dataset_url);
   const handle = url(item.handle);
   const slides = url(item.slides_url);
   const video = fieldStr(item.video) ? (normUrl(fieldStr(item.video)) || "") : "";
-  const repo = tool.match(/^https?:\/\/(?:www\.)?github\.com\/[^/]+\/([^/?#]+)/i);
-  const toolName = opts.toolName || noEmoji(fieldStr((item as any).tool_name));
-  const toolLabel = toolName ? `Tool (${toolName})` : repo ? `Tool (${repo[1].replace(/\.git$/, "")})` : "Tool";
   const links: React.ReactNode[] = [];
-  if (opts.withPage !== false) links.push(<a key="page" href={page} aria-label={al("Paper page")}>Paper page</a>);
+  if (opts.withPage !== false) links.push(<a key="page" href={page} aria-label={al("Summary")}>Summary</a>);
   if (pdf) links.push(<a key="pdf" href={pdf} {...extProps(pdf)} aria-label={al("PDF")}>PDF</a>);
-  if (doi) links.push(<a key="doi" href={`https://doi.org/${doi}`} target="_blank" rel="noopener noreferrer" aria-label={al("DOI")}>DOI</a>);
   if (arxiv) links.push(<a key="arxiv" href={`https://arxiv.org/abs/${arxiv}`} target="_blank" rel="noopener noreferrer" aria-label={al("arXiv")}>arXiv</a>);
   if (handle) {
     // A thesis's full text lives in its university repository (USask HARVEST for handle prefix 10388).
@@ -961,15 +957,13 @@ function paperLinks(item: Publication, opts: { onCite: () => void; onVideo: () =
     const what = pubType(item) === "thesis" ? `the ${noEmoji((item as any).dissertation_name) || "thesis"}` : t;
     links.push(<a key="handle" href={handle} {...extProps(handle)} aria-label={`Full text of ${what}${repoName ? ` on ${repoName}` : ""}`}>{repoName ? `Full text (${repoName})` : "Full text"}</a>);
   }
-  if (otherPreprint) links.push(<a key="pre" href={otherPreprint} target="_blank" rel="noopener noreferrer" aria-label={al("Preprint")}>Preprint</a>);
-  if (code) links.push(<a key="code" href={code} {...extProps(code)} aria-label={al("Code")}>Code</a>);
-  if (artifact) links.push(<a key="art" href={artifact} {...extProps(artifact)} aria-label={al("Replication package")}>Replication package</a>);
-  if (dataset) links.push(<a key="data" href={dataset} {...extProps(dataset)} aria-label={al("Dataset")}>Dataset</a>);
-  if (tool) links.push(<a key="tool" href={tool} {...extProps(tool)} aria-label={al(toolLabel)}>{toolLabel}</a>);
   if (slides) links.push(<a key="slides" href={slides} {...extProps(slides)} aria-label={`Slides for ${t}`}>Slides</a>);
   if (video) links.push(ytId(video)
     ? <button key="vid" type="button" onClick={opts.onVideo} aria-label={`Video for ${t}`}>Video</button>
     : <a key="vid" href={video} {...extProps(video)} aria-label={`Video for ${t}`}>Video</a>);
+  if (doi) links.push(<a key="doi" href={`https://doi.org/${doi}`} target="_blank" rel="noopener noreferrer" aria-label={al("DOI")}>DOI</a>);
+  if (otherPreprint) links.push(<a key="pre" href={otherPreprint} target="_blank" rel="noopener noreferrer" aria-label={al("Preprint")}>Preprint</a>);
+  if (replication) links.push(<a key="art" href={replication} {...extProps(replication)} aria-label={al("Replication package")}>Replication package</a>);
   links.push(<button key="bib" type="button" onClick={opts.onCite} aria-label={al("BibTeX")}>BibTeX</button>);
   return links;
 }
@@ -1160,11 +1154,6 @@ function listOf(v: any, key = "items"): any[] {
 // row without publication_kind qualifies only when the paper is named after it
 // ("MergeSE: ...", "GPTCloneBench: ..."); the other round-2 rows stay on their papers.
 const NOT_TOOL_PAPER = new Set(["doctoral_symposium", "thesis", "poster"]);
-function hostLabel(u: string, fallback: string): string {
-  if (/github\.com/i.test(u)) return "GitHub";
-  if (/zenodo\.org|doi\.org\/10\.5281\//i.test(u)) return "Zenodo";
-  return fallback;
-}
 function readSoftware(items: any[], pubs: Publication[]): SoftwareRow[] {
   const bySlug = (s: any) => (fieldStr(s) ? pubs.find((p) => pubSlug(p) === slugify(String(s))) : undefined);
   const rows: SoftwareRow[] = [];
@@ -1176,17 +1165,19 @@ function readSoftware(items: any[], pubs: Publication[]): SoftwareRow[] {
     const kind = pk || String(s.kind || "").toLowerCase();
     if (pk ? !/^(tool|benchmark|dataset)$/.test(pk) : pubShortTitle(p).toLowerCase() !== noEmoji(s.name).toLowerCase()) return;
     const links: { label: string; url: string }[] = [];
-    const add = (raw: any, fallback: string) => {
+    const add = (raw: any, label: string) => {
       const u = fieldStr(raw) && normUrl(fieldStr(raw));
-      if (u && !links.some((l) => urlKey(l.url) === urlKey(u))) links.push({ label: hostLabel(u, fallback), url: u });
+      if (u && !links.some((l) => urlKey(l.url) === urlKey(u))) links.push({ label, url: u });
     };
-    add(s.url, kind === "tool" ? "Website" : "Data");
+    // Same order and labels as the static pages (scripts/generate-seo.mjs, api/seo/lib/gen.php):
+    // Live tool (a hosted tool; a GitHub address counts as Code), Dataset, Code, Replication package.
+    const gh = /^https?:\/\/(www\.)?github\.com\//i.test(fieldStr(s.url));
+    add(s.url, gh ? "Code" : kind === "tool" ? "Live tool" : "Dataset");
+    add(s.dataset_url, "Dataset");
+    add(p.dataset_url, "Dataset");
     add(s.code_url, "Code");
-    add(s.dataset_url, "Data");
-    add(s.artifact_url, "Archive");
-    // The paper's own archived artifact (e.g. the MergeSE Zenodo record).
-    add(p.dataset_url, "Data");
-    add(p.artifact_url, "Archive");
+    add(s.artifact_url, "Replication package");
+    add(p.artifact_url, "Replication package");
     rows.push({ name: noEmoji(s.name), note: s.description ? noEmoji(s.description) : undefined, kind, from: venueInline(pubVenueShort(p)), fromHref: `#pub-${pubSlug(p)}`, links });
   });
   return rows;
@@ -1727,6 +1718,9 @@ function visibleProfiles(links: any[]): Profile[] {
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
     });
 }
+// Profile links carry rel="me" so ORCID, GitHub, Mastodon and search engines can confirm both
+// pages belong to the same person (the static pages do the same in scripts/generate-seo.mjs).
+const profileRel = (u: string) => (isExternal(u) ? { target: "_blank", rel: "me noopener noreferrer" } : {});
 function ProfileLinks({ items, email, className, compact }: { items: Profile[]; email?: string; className?: string; compact?: boolean }) {
   const all: Profile[] = [...items];
   if (email) all.push({ platform: "email", label: "Email", url: `mailto:${email}` });
@@ -1735,7 +1729,7 @@ function ProfileLinks({ items, email, className, compact }: { items: Profile[]; 
     <ul className={`profile-links${compact ? " profile-links-compact" : ""} ${className || ""}`}>
       {all.map((l, i) => (
         <li key={i}>
-          <a href={l.url} {...extProps(l.url)} aria-label={l.platform === "email" ? `Email ${email}` : `${l.label} profile`}>
+          <a href={l.url} {...profileRel(l.url)} aria-label={l.platform === "email" ? `Email ${email}` : `${l.label} profile`}>
             <ProfileIcon platform={l.platform} /><span>{l.label}</span>
           </a>
         </li>
@@ -1850,12 +1844,15 @@ function CustomSection({ data }: { data: any }) {
 // ---------------------------------------------------------------------------
 // Footer
 // ---------------------------------------------------------------------------
+const LAND_DEFAULT = "I live and work on Treaty 6 Territory and the Homeland of the Métis."; // same in scripts/generate-seo.mjs and api/seo/lib/gen.php
 function SiteFooter({ footer, email, cvUrl, profiles, siteLinks, onPage, onPageLabel, visitorLine }: {
   footer: any; email: string; cvUrl?: string; profiles: Profile[]; siteLinks: { label: string; url: string }[]; onPage: NavLink[]; onPageLabel: string;
   visitorLine?: string | null;
 }) {
   const year = new Date().getFullYear();
   // {year} is always the current year, {name} the owner's name (admin: Footer -> Copyright line).
+  // Land acknowledgement (admin: Footer). Missing = the built-in line; an empty saved line hides it.
+  const land = typeof footer?.landAck === "string" ? noEmoji(footer.landAck).trim() : LAND_DEFAULT;
   const copyright = noEmoji(footer?.copyright).replace(/\{(year|name)\}/g, (_, k) => (k === "year" ? String(year) : ID.name)) || `© ${year} ${ID.name}`;
   return (
     <footer className="site-footer border-t border-[var(--c-border)] mt-16 md:mt-24">
@@ -1875,7 +1872,8 @@ function SiteFooter({ footer, email, cvUrl, profiles, siteLinks, onPage, onPageL
             <TextLinks items={onPage.map((l) => ({ label: l.label, url: l.href }))} className="tiny gap-x-4" />
           </nav>
         )}
-        <div className="mt-4 tiny">{copyright}</div>
+        {land && <div className="mt-4 tiny">{land}</div>}
+        <div className={land ? "mt-1 tiny" : "mt-4 tiny"}>{copyright}</div>
         {visitorLine && (
           <p className="mt-2 tiny inline-flex items-center gap-1.5">
             <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -2376,6 +2374,7 @@ export default function App() {
     { label: navText(["faq"], "Research FAQ"), url: "/faq/" },
     { label: navText(["aboutPage"], "About"), url: "/about/" },
     ...(showBlogNav || blogPosts.length ? [{ label: navText(["blog"], "Blog"), url: "/blog/" }] : []),
+    { label: navText(["privacy"], "Privacy"), url: "/privacy/" },
   ];
 
   const chrome = (node: React.ReactNode, homeHref: string, currentPage?: string) => (
@@ -2789,7 +2788,7 @@ export default function App() {
               <ul className="profile-links hero-links" aria-label="Profiles and email">
                 {heroProfiles.map((l) => (
                   <li key={l.platform}>
-                    <a href={l.url} {...extProps(l.url)} aria-label={l.platform === "email" ? `Email ${email}` : `${l.label} profile`}>
+                    <a href={l.url} {...profileRel(l.url)} aria-label={l.platform === "email" ? `Email ${email}` : `${l.label} profile`}>
                       <ProfileIcon platform={l.platform} /><span>{l.label}</span>
                     </a>
                   </li>

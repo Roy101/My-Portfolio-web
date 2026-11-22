@@ -52,6 +52,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="icon" href="/favicon.ico" sizes="32x32" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <link rel="alternate" type="application/atom+xml" title="Blog feed" href="/blog/feed.xml" />
 
   <!-- Machine-readable alternates -->
   <link rel="alternate" type="text/markdown" href="/publications.md" title="Publications (Markdown)" />
@@ -68,8 +69,11 @@
     window.dataLayer = window.dataLayer || [];
     function gtag(){dataLayer.push(arguments);}
     gtag('js', new Date());
-    gtag('config', 'G-D2999Q8H3Z');
+    // No Google signals or ad personalisation (see /privacy/).
+    gtag('config', 'G-D2999Q8H3Z', { allow_google_signals: false, allow_ad_personalization_signals: false });
     (function () {
+      // Visitors who ask not to be tracked (Do Not Track or Global Privacy Control) never load it.
+      try { var n = navigator; if (n.globalPrivacyControl === true || n.doNotTrack === '1' || window.doNotTrack === '1') return; } catch (e) {}
       var loaded = false;
       function loadGA() {
         if (loaded) return; loaded = true;
@@ -84,8 +88,6 @@
       window.addEventListener('load', function () { setTimeout(loadGA, 3000); });
     })();
   </script>
-  <link rel="preconnect" href="https://www.googletagmanager.com" />
-  <link rel="preconnect" href="https://www.google-analytics.com" />
 
   <!-- Structured data (WebSite, ProfilePage, Person) is generated at build time from
        src/content/*.json by scripts/generate-seo.mjs, which replaces this placeholder. -->

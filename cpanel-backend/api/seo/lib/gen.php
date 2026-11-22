@@ -756,6 +756,8 @@ final class SeoGen
         $this->faqOut();
         $this->aboutOut();
         $this->photosOut();
+        $this->privacyOut();
+        $this->feedOut();
         $this->blogFallback();
         $this->maintenanceOut();
         $this->notFoundOut();
@@ -1090,6 +1092,7 @@ final class SeoGen
         if ($this->faqItems) $fp[] = [$this->hnav('faq', 'Research FAQ'), '/faq/'];
         $fp[] = [$this->hnav('aboutPage', 'About'), '/about/'];
         if ($this->BLOG_SHOWN || $this->blogPosts) $fp[] = [$this->hn(['blog'], 'Blog'), '/blog/'];
+        $fp[] = [$this->hnav('privacy', 'Privacy'), '/privacy/'];
         $this->FOOTER_PAGES = $fp;
     }
     private function YEAR(): void
@@ -1120,7 +1123,7 @@ final class SeoGen
     }
     private function profileLink(array $p): string
     {
-        return '<a href="' . self::esc($p['url']) . '" aria-label="' . self::esc($p['k'] === 'email' ? 'Email ' . $this->EMAIL : $p['label'] . ' profile') . '">' . $this->icon($p['k']) . '<span>' . self::esc($p['label']) . '</span></a>';
+        return '<a href="' . self::esc($p['url']) . '"' . (preg_match('/^https?:/i', (string)$p['url']) ? ' rel="me"' : '') . ' aria-label="' . self::esc($p['k'] === 'email' ? 'Email ' . $this->EMAIL : $p['label'] . ' profile') . '">' . $this->icon($p['k']) . '<span>' . self::esc($p['label']) . '</span></a>';
     }
     private function profileByKind(string $k): ?array { return js_find($this->profileLinks, fn($p) => $p['k'] === $k); }
     private function footerHtml(): string
@@ -1133,7 +1136,10 @@ final class SeoGen
         $o .= (js_get($this->footer, 'showSocials') !== false && $this->profileLinks ? '<ul class="prof" aria-label="Profiles">' . implode('', array_map(fn($p) => '<li>' . $this->profileLink($p) . '</li>', $this->profileLinks)) . '</ul>' : '') . "\n";
         $o .= '<nav class="row pages" aria-label="Site pages">' . implode('', array_map(fn($x) => '<a href="' . $x[1] . '">' . self::esc($x[0]) . '</a>', $this->FOOTER_PAGES)) . "</nav>\n";
         $o .= '<nav class="row onhome" aria-labelledby="f-onhome"><span id="f-onhome">On the homepage:</span>' . implode('', array_map(fn($x) => '<a href="' . $x[2] . '">' . self::esc($x[1]) . '</a>', $this->FOOTER_ON_HOME)) . "</nav>\n";
-        $o .= '<div class="copy">' . $this->COPYRIGHT . "</div>\n</div></footer>";
+        // Land acknowledgement (same rule as LAND in scripts/generate-seo.mjs).
+        $la = js_get($this->footer, 'landAck');
+        $land = is_string($la) ? trim(self::stripEmoji($la)) : self::LAND_DEFAULT;
+        $o .= ($land !== '' ? '<div class="copy land">' . self::esc($land) . "</div>\n" : '') . '<div class="copy">' . $this->COPYRIGHT . "</div>\n</div></footer>";
         return $o;
     }
     // mirrors page()
@@ -1161,6 +1167,7 @@ final class SeoGen
         $h .= '<meta name="twitter:description" content="' . self::esc($a['description']) . "\">\n";
         $h .= '<meta name="twitter:image" content="' . self::esc($this->OG_IMAGE) . "\">\n";
         $h .= "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n";
+        $h .= "<link rel=\"alternate\" type=\"application/atom+xml\" title=\"Blog feed\" href=\"/blog/feed.xml\">\n";
         $h .= "<link rel=\"preload\" href=\"/fonts/source-serif-4-latin-600-normal.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n<link rel=\"preload\" href=\"/fonts/inter-latin-400-normal.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n";
         foreach ($a['fonts'] as $w) $h .= '<link rel="preload" href="/fonts/inter-latin-' . $w . "-normal.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n";
         $h .= $a['head'] . ($a['beacon'] && $this->VISIT_URL !== '' ? '<script src="' . $this->VISIT_URL . "\" defer></script>\n" : '') . '<script>' . $S['THEME_JS'] . "</script>\n";
@@ -1243,23 +1250,24 @@ final class SeoGen
     {
         $l = [];
         $add = function ($label, $u, $aria = null) use (&$l) { if ($u === '' || $u === null || $u === false) return; foreach ($l as $x) if ($x[1] === $u) return; $l[] = [$label, $u, $aria]; };
-        $rm = jmatch('/^https?:\/\/github\.com\/[^\/]+\/([^\/?#]+)/i', $p['tool']);
-        $repo = $rm ? $rm[1] : null;
-        $toolLabel = $p['toolName'] !== '' ? 'Tool (' . $p['toolName'] . ')' : ($repo !== null && $repo !== '' ? 'Tool (' . $repo . ')' : 'Tool');
+        // Same order as linkList in scripts/generate-seo.mjs: PDF, arXiv (or full text), Slides, Video, DOI, Replication package.
         $add('PDF', $p['pdf']);
-        $add('DOI', $p['doi'] !== '' ? 'https://doi.org/' . $p['doi'] : '');
         $add('arXiv', $p['arxiv'] !== '' ? 'https://arxiv.org/abs/' . $p['arxiv'] : '');
         if ($p['handle'] !== '') {
             $hr = jtest('/hdl\.handle\.net\/10388\//i', $p['handle']) ? 'USask HARVEST' : '';
             $add($hr !== '' ? "Full text ($hr)" : 'Full text', $p['handle'], 'Full text of ' . ($p['type'] === 'thesis' ? 'the ' . $p['dissertationName'] : $this->shortTitle($p)) . ($hr !== '' ? " on $hr" : ''));
         }
-        if (!(($repo !== null && $repo !== '') && $p['tool'] === $p['code'])) $add('Code', $p['code']);
-        $add('Replication package', $p['artifact']);
-        $add($toolLabel, $p['tool']);
-        $add('Dataset', $p['dataset']);
         $add('Slides', $p['slides'], 'Slides for ' . $this->shortTitle($p));
         $add('Video', $p['video'], 'Video for ' . $this->shortTitle($p));
+        $add('DOI', $p['doi'] !== '' ? 'https://doi.org/' . $p['doi'] : '');
+        $add('Replication package', $this->replicationUrl($p));
         return $l;
+    }
+    /** The paper's archived package; else its code repository; else a GitHub tool repository; else its dataset. */
+    private function replicationUrl(array $p): string
+    {
+        foreach ([$p['artifact'], $p['code'], jtest('/^https?:\/\/github\.com\//i', str($p['tool'])) ? $p['tool'] : '', $p['dataset']] as $u) if ($u !== '' && $u !== null && $u !== false) return (string)$u;
+        return '';
     }
     private function absParas($t): string
     {
@@ -1483,7 +1491,7 @@ final class SeoGen
     private static function venueInline($v): string { return jreplace('/\s*\(([^()]+)\)/', ', $1', str($v)); }
     private function entryHtml(array $p): string
     {
-        $links = array_merge([['Paper page', '/publications/' . $p['slug'] . '/', null]], $this->linkList($p), [['BibTeX', '/publications/' . $p['slug'] . '/cite.bib', null]]);
+        $links = array_merge([['Summary', '/publications/' . $p['slug'] . '/', null]], $this->linkList($p), [['BibTeX', '/publications/' . $p['slug'] . '/cite.bib', null]]);
         return '<div class="entry"' . ($p['tags'] ? ' data-tags="' . self::esc(implode('|', $p['tags'])) . '"' : '') . ($p['ml'] ? ' data-ml="' . self::esc(implode('|', $p['ml'])) . '"' : '') . '><div class="t"><a href="/publications/' . $p['slug'] . '/">' . self::esc($p['title']) . "</a></div>\n"
             . '<div>' . $this->authorsHtml($p) . "</div>\n"
             . $this->eqNoteHtml($p) . '<div class="meta"><span class="v">' . self::esc($p['venueShort']) . '</span>' . ($p['type'] === 'doctoral_symposium' && !jtest('/doctoral/i', $p['venueShort']) ? ' · ' . $this->S['TYPE_LABEL']['doctoral_symposium'] : '')
@@ -1833,6 +1841,101 @@ final class SeoGen
         ]));
     }
 
+    // ---------------------------------------------------------------- privacy
+    // Same as the privacy block in scripts/generate-seo.mjs (built-in text, or settings.privacyText).
+    public const LAND_DEFAULT = 'I live and work on Treaty 6 Territory and the Homeland of the Métis.';
+    public const PRIVACY_DATE = '2026-11-22';
+    public const PRIVACY_DEFAULT = [
+        'This page explains what this website collects when you visit, and why. It never sells your information. The only outside company that receives data is Google, through Google Analytics and YouTube videos, as explained below.',
+        '## Visit counts',
+        'The site counts visits by country, to see roughly where readers come from. The country comes from the time zone your browser reports, not from your IP address. This counter sets no cookies and keeps no IP addresses in its statistics. To count each network only once a day, it keeps a scrambled (hashed) short form of the network address for that day only, then deletes it. If your browser sends Do Not Track or Global Privacy Control, you are not counted.',
+        '## Google Analytics',
+        'The homepage and the blog also use Google Analytics, which shows which pages people read. Google Analytics sets cookies and sends Google your IP address and browser details. Google signals and advertising features are turned off. If your browser sends Do Not Track or Global Privacy Control, Google Analytics does not load at all. The other pages do not use it.',
+        '## Contact form',
+        'If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address.',
+        '## Server logs',
+        'Like almost every website, the hosting company keeps standard server logs (IP address, page, browser and time) to keep the site safe and running.',
+        '## Other things on the page',
+        "- Fonts and images load from this website, not from other companies.\n- Videos use YouTube's privacy-enhanced mode. When a video is shown, your browser loads it from YouTube (Google), which sees your IP address.\n- Your light or dark theme choice is saved in your own browser only.",
+        '## Questions',
+        'To ask what is known about you, or to have a message you sent deleted, email [{email}](mailto:{email}).',
+    ];
+    private function privacyUpdated(): string
+    {
+        // The owner's save date only when the owner's own text is used; else the built-in text's date.
+        if (str(js_get($this->settings, 'privacyText')) === '') return self::PRIVACY_DATE;
+        $d = self::isoDay(js_get($this->settings, 'privacyUpdated'));
+        return $d !== '' ? $d : self::PRIVACY_DATE;
+    }
+    private function blogFeedTitle(): string
+    {
+        $t = self::stripEmoji(js_get(js_get($this->headings, 'blog'), 'title'));
+        return ($t !== '' ? $t : 'Blog') . ' | ' . $this->NAME;
+    }
+    private function privacyOut(): void
+    {
+        $PR_T = $this->htitle('privacy', 'Privacy');
+        $own = str(js_get($this->settings, 'privacyText'));
+        $text = $this->fillTokens($own !== '' ? $own : implode("\n\n", self::PRIVACY_DEFAULT));
+        $updated = $this->privacyUpdated();
+        $blocks = [];
+        // jsplit/js_trim/jtest: the same whitespace rules as the JS side (non-breaking spaces etc.).
+        foreach (jsplit('/\n\s*\n/', jreplace('/\r\n?/', "\n", $text)) as $b) {
+            $b = js_trim($b);
+            if ($b === '') continue;
+            if (jtest('/^##\s+/', $b) && strpos($b, "\n") === false) { $blocks[] = '<h2>' . self::esc(jreplace('/^##\s+/', '', $b, false)) . '</h2>'; continue; }
+            $lines = array_map('js_trim', explode("\n", $b));
+            if (count(array_filter($lines, fn($l) => strncmp($l, '- ', 2) === 0)) === count($lines)) {
+                $blocks[] = '<ul>' . implode('', array_map(fn($l) => '<li>' . $this->inlineMd(substr($l, 2)) . '</li>', $lines)) . '</ul>';
+                continue;
+            }
+            $blocks[] = '<p>' . $this->inlineMd(implode(' ', $lines)) . '</p>';
+        }
+        $sub = $this->hsub('privacy');
+        $body = '<h1>' . self::esc($PR_T) . "</h1>\n" . ($sub !== '' ? '<p>' . $this->inlineMd($sub) . "</p>\n" : '') . implode("\n", $blocks)
+            . "\n<p class=\"small\">Last updated: " . self::esc($updated) . '</p>';
+        $this->write('privacy/index.html', $this->page([
+            'title' => js_or($this->seoPage('privacy', 'title'), $PR_T . ' | ' . $this->NAME), 'canonical' => $this->SITE . '/privacy/', 'ogTitle' => $this->seoPage('privacy', 'ogTitle'),
+            'description' => $this->metaDesc(js_or($this->seoPage('privacy', 'description'), 'What ' . $this->NAME . "'s website collects about visitors, and how to ask about your data.")),
+            'crumbs' => '<p class="crumbs"><a href="/">Home</a> / ' . self::esc($PR_T) . "</p>\n", 'body' => $body,
+            'jsonld' => ['@context' => 'https://schema.org', '@graph' => [
+                ['@type' => 'WebPage', '@id' => $this->SITE . '/privacy/#webpage', 'url' => $this->SITE . '/privacy/', 'name' => $PR_T . ' | ' . $this->NAME, 'inLanguage' => 'en', 'dateModified' => $updated,
+                    'isPartOf' => ['@id' => $this->WEBSITE_ID], 'about' => ['@id' => $this->WEBSITE_ID]],
+                $this->websiteNode, $this->breadcrumbLd([['Home', $this->SITE . '/'], [$PR_T, $this->SITE . '/privacy/']]),
+            ]],
+        ]));
+    }
+
+    // ---------------------------------------------------------------- blog feed
+    // /blog/feed.xml (Atom). Same as the feed block in scripts/generate-seo.mjs.
+    private function feedOut(): void
+    {
+        $SITE = $this->SITE;
+        $atomDay = fn($d) => self::isoDay($d) !== '' ? self::isoDay($d) . 'T00:00:00Z' : '';
+        $fallback = self::PRIVACY_DATE . 'T00:00:00Z';
+        $entries = array_map(function ($b) use ($SITE, $atomDay, $fallback) {
+            $url = $SITE . '/blog/' . encode_uri_component($this->postSlug($b)) . '/';
+            $pub = $atomDay(js_get($b, 'date'));
+            $upd = $atomDay($this->blogLastmod($b));
+            if ($upd === '') $upd = $pub !== '' ? $pub : $fallback;
+            $sum = str(js_get($b, 'summary'));
+            return "  <entry>\n    <title>" . self::esc(self::stripEmoji(js_get($b, 'title'))) . "</title>\n"
+                . '    <link rel="alternate" type="text/html" href="' . self::esc($url) . "\"/>\n"
+                . '    <id>' . self::esc($url) . "</id>\n"
+                . ($pub !== '' ? "    <published>$pub</published>\n" : '') . "    <updated>$upd</updated>\n"
+                . ($sum !== '' ? '    <summary>' . self::esc(self::stripEmoji($sum)) . "</summary>\n" : '') . '  </entry>';
+        }, $this->blogPosts);
+        $updated = $atomDay(self::newest(array_map(fn($b) => $this->blogLastmod($b), $this->blogPosts)));
+        if ($updated === '') $updated = $fallback;
+        $this->write('blog/feed.xml', "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\" xml:lang=\"en\">\n"
+            . '  <title>' . self::esc($this->blogFeedTitle()) . "</title>\n"
+            . "  <link rel=\"alternate\" type=\"text/html\" href=\"$SITE/blog/\"/>\n"
+            . "  <link rel=\"self\" type=\"application/atom+xml\" href=\"$SITE/blog/feed.xml\"/>\n"
+            . "  <id>$SITE/blog/</id>\n  <updated>$updated</updated>\n"
+            . '  <author><name>' . self::esc($this->NAME) . "</name><uri>$SITE/</uri></author>\n"
+            . implode("\n", $entries) . ($entries ? "\n" : '') . "</feed>\n");
+    }
+
     // ---------------------------------------------------------------- blog (fallback)
     private function blogFallback(): void
     {
@@ -1895,10 +1998,14 @@ final class SeoGen
             $kind = $KIND[js_lower(str(js_get($s, 'publication_kind')))] ?? ($KIND[js_lower(str(js_get($s, 'kind')))] ?? 'tool');
             $links = [];
             $add = function ($label, $u) use (&$links) { $u = $this->safeUrl($u); if ($u === '') return; foreach ($links as $l) if ($l[1] === $u) return; $links[] = [$label, $u]; };
-            $add($kind === 'tool' ? 'Tool' : ($kind === 'benchmark' ? 'Benchmark' : 'Dataset'), js_get($s, 'url'));
+            // Same order and labels as scripts/generate-seo.mjs: Live tool, Dataset, Code, Replication package.
+            $gh = jtest('/^https?:\/\/(www\.)?github\.com\//i', str(js_get($s, 'url')));
+            $add($gh ? 'Code' : ($kind === 'tool' ? 'Live tool' : 'Dataset'), js_get($s, 'url'));
+            $add('Dataset', js_get($s, 'dataset_url'));
+            $add('Dataset', $paper ? $paper['dataset'] : '');
             $add('Code', js_get($s, 'code_url'));
-            $add(jtest('/zenodo/i', str(js_get($s, 'dataset_url'))) ? 'Zenodo' : 'Dataset', js_get($s, 'dataset_url'));
-            $add(jtest('/zenodo|10\.5281\//i', str(js_get($s, 'artifact_url'))) ? 'Zenodo' : 'Replication package', js_get($s, 'artifact_url'));
+            $add('Replication package', js_get($s, 'artifact_url'));
+            $add('Replication package', $paper ? $paper['artifact'] : '');
             if ($links) $this->software[] = ['name' => self::stripEmoji(js_get($s, 'name')), 'kind' => $kind, 'desc' => self::swDesc(js_get($s, 'description')), 'paper' => $paper, 'links' => $links];
         }
     }
@@ -2027,6 +2134,7 @@ final class SeoGen
             foreach ($this->blogPosts as $b) $urls[] = [$SITE . '/blog/' . encode_uri_component($this->postSlug($b)) . '/', '0.5', $this->blogLastmod($b), $imgLocs(js_filter([$this->safeUrl(js_get($b, 'cover'))], fn($x) => $x !== ''))];
         }
         foreach ($this->pubs as $p) if ($p['pdf'] !== '') $urls[] = [$this->abs($p['pdf']), '0.5', $this->paperLastmod($p)];
+        $urls[] = [$SITE . '/privacy/', '0.3', $this->privacyUpdated()];
         $locEsc = fn($u) => self::esc(encode_uri(safe_decode($u)));
         $lines = array_map(function ($x) use ($locEsc) {
             [$u, $pr, $lm] = $x; $imgs = $x[3] ?? [];

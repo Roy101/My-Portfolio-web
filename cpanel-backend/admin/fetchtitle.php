@@ -6,6 +6,9 @@
  * reserved IP ranges rejected, redirects re-validated, response size capped.
  */
 declare(strict_types=1);
+// Never print PHP errors into replies (whatever the host's setting); they go to the server log.
+@ini_set('display_errors', '0');
+@ini_set('log_errors', '1');
 
 session_set_cookie_params([
     'lifetime' => 0, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict',

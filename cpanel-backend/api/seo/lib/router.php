@@ -26,7 +26,8 @@ function seo_route(string $path): array
     if (preg_match("#^/publications/($P)/cite\\.bib$#D", $path, $m) && strlen($m[1]) <= 120) return ['rel' => "publications/{$m[1]}/cite.bib"];
     if (preg_match("#^/publications/($P)\\.md$#D", $path, $m) && strlen($m[1]) <= 120) return ['rel' => "publications/{$m[1]}.md"];
     if ($path === '/publications.md') return ['rel' => 'publications.md'];
-    foreach (['faq', 'about', 'photos', 'blog'] as $s) {
+    if ($path === '/blog/feed.xml') return ['rel' => 'blog/feed.xml'];
+    foreach (['faq', 'about', 'photos', 'blog', 'privacy'] as $s) {
         if ($path === "/$s/" || $path === "/$s/index.html") return ['rel' => "$s/index.html"];
         if ($path === "/$s") return ['rel' => "$s/index.html", 'slash' => "/$s/"];
     }
@@ -51,6 +52,7 @@ function seo_type_for(string $rel): array
     if (preg_match('#^publications/(' . SEO_PAPER_SLUG . ')\.md$#', $rel, $m)) $canon = "/publications/{$m[1]}/";
     elseif ($rel === 'publications.md') $canon = '/publications/';
     elseif ($rel === 'faq.md') $canon = '/faq/';
+    if ($rel === 'blog/feed.xml') return ['application/atom+xml; charset=utf-8', 3600, true, null];
     switch ($ext) {
         case 'html': return ['text/html; charset=utf-8', 0, false, null];
         case 'bib': return ['text/plain; charset=utf-8', 3600, false, null];
@@ -159,7 +161,7 @@ function seo_answer_static(array $route, string $docroot, string $query, string 
         foreach (($man['shells']['blogPosts'] ?? []) as $f) $allowed[(string)$f] = true;
     } else {
         // No manifest (an older build): the generated files at their usual places.
-        foreach (['publications/index.html', 'publications.md', 'faq/index.html', 'faq.md', 'about/index.html', 'photos/index.html', 'blog/index.html', 'sitemap.xml', 'llms.txt', 'llms-full.txt'] as $f) $allowed[$f] = true;
+        foreach (['publications/index.html', 'publications.md', 'faq/index.html', 'faq.md', 'about/index.html', 'photos/index.html', 'privacy/index.html', 'blog/feed.xml', 'blog/index.html', 'sitemap.xml', 'llms.txt', 'llms-full.txt'] as $f) $allowed[$f] = true;
         if (isset($route['rel']) && preg_match('#^(publications/' . SEO_PAPER_SLUG . '(/index\.html|/cite\.bib|\.md)|blog/[^/]+/index\.html)$#', $route['rel'])) $allowed[$route['rel']] = true;
     }
     if (isset($route['redirect'])) seo_redirect($route['redirect'], $query, 'static');

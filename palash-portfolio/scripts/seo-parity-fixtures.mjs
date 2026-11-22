@@ -166,6 +166,16 @@ export const FIXTURES = [
     c.settings.maintenance = { on: false, title: "Down for upgrades" };
     c.documents = { items: [{ label: "CV", url: "/uploads/doc-cv.pdf", kind: "cv" }, { label: "EDI Statement", url: "/uploads/edi.pdf", kind: "edi_statement" }, { label: "Hidden one", url: "/uploads/h.pdf", kind: "other", hidden: true }, { label: "", url: "/uploads/tp.pdf", kind: "teaching_portfolio" }] };
   } },
+  // Privacy page with the owner's own text (headings, a list, links, tokens, odd spacing, CRLF, HTML) and a date.
+  { name: "privacy-own", apply: (c) => { c.settings = { ...(c.settings || {}), privacyUpdated: "2027-02-03",
+    privacyText: "Intro with **bold** and a [link](https://example.org/x?a=1&b=2) <b>not html</b>.\r\n\r\n## Heading \u{1F600} one\n\n- one {email}\n- two [mail](mailto:{email})\n  \n## not a heading\nbut a paragraph\n\n- mixed\nlist line\n\n\n\n{name} {year} {orcid} é ü 日本" };
+    c.headings = { ...(c.headings || {}), privacy: { title: "Privacy & data", nav: "Data", subtitle: "Short *intro*." } }; } },
+  // Land acknowledgement: a custom line with emoji/HTML, then hidden (empty string).
+  // Text pasted from Word/Docs: non-breaking spaces on "blank" lines, before list dashes and at line ends.
+  { name: "privacy-nbsp", apply: (c) => { c.settings = { ...(c.settings || {}), privacyUpdated: "2027-03-04",
+    privacyText: "First part.\u00a0\n\u00a0\nSecond part.\n\u2003\n##\u00a0Heading\n\n\u00a0- one\u00a0\n- two\n\n\u3000Last\u202fline\ufeff" }; } },
+  { name: "land-custom", apply: (c) => { c.footer = { ...(c.footer || {}), landAck: "  We are on <Treaty 6> & Métis land \u{1F33F}  " }; } },
+  { name: "land-hidden", apply: (c) => { c.footer = { ...(c.footer || {}), landAck: "" }; } },
   { name: "cv-not-pdf", apply: (c) => { c.documents = { items: [{ label: "CV", url: "https://example.org/cv", kind: "cv" }] }; } },
   { name: "photo-set", apply: (c, { addFile }) => {
     for (const w of [200, 240, 480, 640]) addFile(`uploads/headshot-abc-${w}w.webp`, "images/palash_roy_headshot.webp");

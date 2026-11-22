@@ -318,6 +318,26 @@ const hnav = (k, d) => stripEmoji(headings?.[k]?.nav) || d;
 const htitle = (k, d) => stripEmoji(headings?.[k]?.title) || d;
 const hsub = (k) => stripEmoji(headings?.[k]?.subtitle);
 const BLOG_SHOWN = !(headings?.blog?.hidden === true || settings.blogInNav === false);
+const BLOG_FEED_TITLE = `${stripEmoji(headings?.blog?.title) || "Blog"} | ${NAME}`;
+// Privacy page: the date of the built-in text, and the text itself (same in api/seo/lib/gen.php).
+const PRIVACY_DATE = "2026-11-22";
+// The owner's save date only when the owner's own text is used; else the built-in text's date.
+const PRIVACY_UPDATED = (str(settings.privacyText) && isoDay(settings.privacyUpdated)) || PRIVACY_DATE;
+const PRIVACY_DEFAULT = [
+  "This page explains what this website collects when you visit, and why. It never sells your information. The only outside company that receives data is Google, through Google Analytics and YouTube videos, as explained below.",
+  "## Visit counts",
+  "The site counts visits by country, to see roughly where readers come from. The country comes from the time zone your browser reports, not from your IP address. This counter sets no cookies and keeps no IP addresses in its statistics. To count each network only once a day, it keeps a scrambled (hashed) short form of the network address for that day only, then deletes it. If your browser sends Do Not Track or Global Privacy Control, you are not counted.",
+  "## Google Analytics",
+  "The homepage and the blog also use Google Analytics, which shows which pages people read. Google Analytics sets cookies and sends Google your IP address and browser details. Google signals and advertising features are turned off. If your browser sends Do Not Track or Global Privacy Control, Google Analytics does not load at all. The other pages do not use it.",
+  "## Contact form",
+  "If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address.",
+  "## Server logs",
+  "Like almost every website, the hosting company keeps standard server logs (IP address, page, browser and time) to keep the site safe and running.",
+  "## Other things on the page",
+  "- Fonts and images load from this website, not from other companies.\n- Videos use YouTube's privacy-enhanced mode. When a video is shown, your browser loads it from YouTube (Google), which sees your IP address.\n- Your light or dark theme choice is saved in your own browser only.",
+  "## Questions",
+  "To ask what is known about you, or to have a message you sent deleted, email [{email}](mailto:{email}).",
+].join("\n\n");
 // Title line under the name (admin: Home / Hero -> Title line); any text is used as entered.
 const NAME_LINE = ((l) => (EXPECTED && !/expected/i.test(l) ? `${l} · expected ${EXPECTED}` : l))(
   idStr(hero.title) || idStr(hero.titleLine) || idStr(hero.line2) || "PhD Researcher in Computer Science · University of Saskatchewan");
@@ -1085,7 +1105,7 @@ if (!profileLinks.length) {
     ["dblp", "https://dblp.org/pid/355/4465.html"], ["github", "https://github.com/Roy101"], ["linkedin", "https://www.linkedin.com/in/palashranjanroy/"],
   ].map(([k, url]) => ({ k, label: PLATFORM_LABEL[k], url }));
 }
-const profileLink = (p) => `<a href="${esc(p.url)}" aria-label="${esc(p.k === "email" ? `Email ${EMAIL}` : `${p.label} profile`)}">${icon(p.k)}<span>${esc(p.label)}</span></a>`;
+const profileLink = (p) => `<a href="${esc(p.url)}"${/^https?:/i.test(p.url) ? ` rel="me"` : ""} aria-label="${esc(p.k === "email" ? `Email ${EMAIL}` : `${p.label} profile`)}">${icon(p.k)}<span>${esc(p.label)}</span></a>`;
 const profileByKind = (k) => profileLinks.find((p) => p.k === k);
 const FOOTER_PAGES = [
   [NAV_ITEMS[1][1], "/publications/"],
@@ -1093,8 +1113,13 @@ const FOOTER_PAGES = [
   ...(faqItems.length ? [[hnav("faq", "Research FAQ"), "/faq/"]] : []),
   [hnav("aboutPage", "About"), "/about/"],
   ...(BLOG_SHOWN || blogPosts.length ? [[hn(["blog"], "Blog"), "/blog/"]] : []),
+  [hnav("privacy", "Privacy"), "/privacy/"],
 ];
 // footer.copyright may use {year} (always the current year) and {name}.
+// Land acknowledgement line above the copyright (admin: Footer). Missing = the built-in line; an
+// empty saved line hides it. Same text in api/seo/lib/gen.php and src/App.tsx.
+const LAND_DEFAULT = "I live and work on Treaty 6 Territory and the Homeland of the Métis.";
+const LAND = typeof footer.landAck === "string" ? stripEmoji(footer.landAck).trim() : LAND_DEFAULT;
 const COPYRIGHT = esc(fillTokens(stripEmoji(footer.copyright)) || `© ${YEAR} ${NAME}`);
 // CV links (admin: Footer -> CV link labels). "(PDF)" is added only when the file is a PDF.
 const CV_IS_PDF = !!cvDoc && /\.pdf([?#]|$)/i.test(cvDoc.url);
@@ -1107,7 +1132,7 @@ const footerHtml = () => `<footer class="site"><div class="wrap">
 ${footer.showSocials !== false && profileLinks.length ? `<ul class="prof" aria-label="Profiles">${profileLinks.map((p) => `<li>${profileLink(p)}</li>`).join("")}</ul>` : ""}
 <nav class="row pages" aria-label="Site pages">${FOOTER_PAGES.map(([l, u]) => `<a href="${u}">${esc(l)}</a>`).join("")}</nav>
 <nav class="row onhome" aria-labelledby="f-onhome"><span id="f-onhome">On the homepage:</span>${FOOTER_ON_HOME.map(([, l, u]) => `<a href="${u}">${esc(l)}</a>`).join("")}</nav>
-<div class="copy">${COPYRIGHT}</div>
+${LAND ? `<div class="copy land">${esc(LAND)}</div>\n` : ""}<div class="copy">${COPYRIGHT}</div>
 </div></footer>`;
 
 // <title> is kept short (≤ 60 characters where the content allows); og:title / twitter:title may
@@ -1138,6 +1163,7 @@ ${canonical ? `<meta property="og:url" content="${esc(canonical)}">\n` : ""}<met
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="alternate" type="application/atom+xml" title="Blog feed" href="/blog/feed.xml">
 <link rel="preload" href="/fonts/source-serif-4-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 ${fonts.map((w) => `<link rel="preload" href="/fonts/inter-latin-${w}-normal.woff2" as="font" type="font/woff2" crossorigin>\n`).join("")}${head}${beacon && VISIT_ON ? `<script src="${VISIT_URL}" defer></script>\n` : ""}<script>${THEME_JS}</script>
@@ -1221,32 +1247,29 @@ const mlText = (p) => p.ml.map(mlLong).join(", ");
 const venueLine = (p) => (p.type === "thesis" ? [p.dissertationName, p.institution, p.year] : [p.venueFull, (p.track || p.type === "doctoral_symposium") && !p.venueFull.toLowerCase().includes((p.track || "Doctoral Symposium").toLowerCase()) && (p.track || "Doctoral Symposium"), p.volume && `vol. ${p.volume}${p.issue ? ` (${p.issue})` : ""}`, p.pages && `pp. ${p.pagesText}`, p.year]).filter(Boolean).join(", ");
 const hwDate = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date.replace(/-/g, "/") : p.year);
 
-// Link labels say what each artifact is (SPEC-round3 §8): Code (code_url), Replication package
-// (artifact_url), Tool (tool_url; "Tool (CLEAR)" when it names a GitHub repository or tool_name
-// is set), Dataset (dataset_url). Slides and Video only when set. A URL is listed once.
+// The same links in the same order for every paper (here, in api/seo/lib/gen.php and paperLinks in
+// src/App.tsx): read it (PDF, arXiv; a thesis: its full text), the talk (Slides, Video), the
+// publisher (DOI), then one Replication package. Code, live tools and datasets are listed under
+// Tools & Benchmarks, not on papers. A URL is listed once.
 const shortTitle = (p) => { const c = p.title.split(/[:?]/)[0].trim(); return c.length <= 60 ? c : clip(p.title, 60); };
 function linkList(p) {
   const l = [];
   const add = (label, u, aria) => { if (u && !l.some((x) => x[1] === u)) l.push([label, u, aria]); };
-  const repo = (str(p.tool).match(/^https?:\/\/github\.com\/[^/]+\/([^/?#]+)/i) || [])[1];
-  const toolLabel = p.toolName ? `Tool (${p.toolName})` : repo ? `Tool (${repo})` : "Tool";
   add("PDF", p.pdf);
-  add("DOI", p.doi && `https://doi.org/${p.doi}`);
   add("arXiv", p.arxiv && `https://arxiv.org/abs/${p.arxiv}`);
   // A thesis's full text is in its university repository (USask HARVEST for handle prefix 10388).
   if (p.handle) {
     const repo = /hdl\.handle\.net\/10388\//i.test(p.handle) ? "USask HARVEST" : "";
     add(repo ? `Full text (${repo})` : "Full text", p.handle, `Full text of ${p.type === "thesis" ? `the ${p.dissertationName}` : shortTitle(p)}${repo ? ` on ${repo}` : ""}`);
   }
-  // A GitHub tool repository that is also the code link is listed once, as the tool.
-  if (!(repo && p.tool === p.code)) add("Code", p.code);
-  add("Replication package", p.artifact);
-  add(toolLabel, p.tool);
-  add("Dataset", p.dataset);
   add("Slides", p.slides, `Slides for ${shortTitle(p)}`);
   add("Video", p.video, `Video for ${shortTitle(p)}`);
+  add("DOI", p.doi && `https://doi.org/${p.doi}`);
+  add("Replication package", replicationUrl(p));
   return l;
 }
+// The paper's archived package; else its code repository; else a GitHub tool repository; else its dataset.
+const replicationUrl = (p) => p.artifact || p.code || (/^https?:\/\/github\.com\//i.test(str(p.tool)) ? p.tool : "") || p.dataset;
 
 const absParas = (t) => str(t).split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join("\n");
 // "IEEE ICSME 2025, Doctoral Symposium, pp. 1–5, 2025 · IEEE"; a thesis: "M.Sc. thesis, University of Saskatchewan, 2025".
@@ -1467,7 +1490,7 @@ const venueInline = (v) => str(v).replace(/\s*\(([^()]+)\)/g, ", $1");
 const entryHtml = (p) => `<div class="entry"${p.tags.length ? ` data-tags="${esc(p.tags.join("|"))}"` : ""}${p.ml.length ? ` data-ml="${esc(p.ml.join("|"))}"` : ""}><div class="t"><a href="/publications/${p.slug}/">${esc(p.title)}</a></div>
 <div>${authorsHtml(p)}</div>
 ${eqNoteHtml(p)}<div class="meta"><span class="v">${esc(p.venueShort)}</span>${p.type === "doctoral_symposium" && !/doctoral/i.test(p.venueShort) ? ` · ${TYPE_LABEL.doctoral_symposium}` : ""}${p.venueRank ? ` · <span class="rank">${esc(p.venueRank)}</span>` : ""}${p.award ? ` · <span class="award">${esc(p.award)}</span>` : ""}</div>
-${p.myRole ? `<div class="small role">Role: ${esc(p.myRole)}</div>\n` : ""}${tagsHtml(p)}<div class="small">${[[`Paper page`, `/publications/${p.slug}/`], ...linkList(p), ["BibTeX", `/publications/${p.slug}/cite.bib`]].map(([l, u, aria]) => `<a href="${esc(u)}" aria-label="${esc(aria || `${l}: ${p.title}`)}">${esc(l)}</a>`).join(" · ")}</div>
+${p.myRole ? `<div class="small role">Role: ${esc(p.myRole)}</div>\n` : ""}${tagsHtml(p)}<div class="small">${[[`Summary`, `/publications/${p.slug}/`], ...linkList(p), ["BibTeX", `/publications/${p.slug}/cite.bib`]].map(([l, u, aria]) => `<a href="${esc(u)}" aria-label="${esc(aria || `${l}: ${p.title}`)}">${esc(l)}</a>`).join(" · ")}</div>
 ${p.abstract ? `<details class="abs"><summary>Abstract</summary>${absParas(p.abstract)}</details>` : ""}</div>`;
 // Research areas in use, vocabulary order first (SPEC-round3 §17).
 const areasUsed = (() => {
@@ -1754,6 +1777,68 @@ ${photos.map(fig).join("\n")}
   }));
 }
 
+// ---------------------------------------------------------------- privacy
+// /privacy/: what the site collects. The built-in text below (same in cpanel-backend/api/seo/lib/gen.php)
+// is used unless the owner saved their own (admin: Other pages -> Privacy page, settings.privacyText).
+// Blocks are separated by a blank line: "## Heading", a list ("- " on every line), or a paragraph.
+// {email}, {name} and {year} are filled in.
+{
+  const PR_T = htitle("privacy", "Privacy");
+  const own = str(settings.privacyText);
+  const text = fillTokens(own || PRIVACY_DEFAULT);
+  const updated = PRIVACY_UPDATED;
+  const blocks = text.replace(/\r\n?/g, "\n").split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).map((b) => {
+    if (/^##\s+/.test(b) && !b.includes("\n")) return `<h2>${esc(b.replace(/^##\s+/, ""))}</h2>`;
+    const lines = b.split("\n").map((l) => l.trim());
+    if (lines.every((l) => /^- /.test(l))) return `<ul>${lines.map((l) => `<li>${inlineMd(l.slice(2))}</li>`).join("")}</ul>`;
+    return `<p>${inlineMd(lines.join(" "))}</p>`;
+  });
+  const body = `<h1>${esc(PR_T)}</h1>
+${hsub("privacy") ? `<p>${inlineMd(hsub("privacy"))}</p>\n` : ""}${blocks.join("\n")}
+<p class="small">Last updated: ${esc(updated)}</p>`;
+  write("privacy/index.html", page({
+    title: seoPage("privacy", "title") || `${PR_T} | ${NAME}`, canonical: `${SITE}/privacy/`, ogTitle: seoPage("privacy", "ogTitle"),
+    description: metaDesc(seoPage("privacy", "description") || `What ${NAME}'s website collects about visitors, and how to ask about your data.`),
+    crumbs: `<p class="crumbs"><a href="/">Home</a> / ${esc(PR_T)}</p>\n`, body,
+    jsonld: {
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "WebPage", "@id": `${SITE}/privacy/#webpage`, url: `${SITE}/privacy/`, name: `${PR_T} | ${NAME}`, inLanguage: "en", dateModified: updated,
+          isPartOf: { "@id": WEBSITE_ID }, about: { "@id": WEBSITE_ID } },
+        websiteNode, breadcrumbLd([["Home", `${SITE}/`], [PR_T, `${SITE}/privacy/`]]),
+      ],
+    },
+  }));
+}
+
+// ---------------------------------------------------------------- blog feed
+// /blog/feed.xml (Atom), linked from every page head. Always written (an empty feed while there are
+// no posts), so the link never breaks. Same output as feedOut() in api/seo/lib/gen.php.
+{
+  const atomDay = (d) => (isoDay(d) ? `${isoDay(d)}T00:00:00Z` : "");
+  const entry = (b) => {
+    const url = `${SITE}/blog/${encodeURIComponent(str(b.slug) || slugify(b.title))}/`;
+    const pub = atomDay(b.date), upd = atomDay(blogLastmod(b)) || pub || `${PRIVACY_DATE}T00:00:00Z`;
+    return `  <entry>
+    <title>${esc(stripEmoji(b.title))}</title>
+    <link rel="alternate" type="text/html" href="${esc(url)}"/>
+    <id>${esc(url)}</id>
+${pub ? `    <published>${pub}</published>\n` : ""}    <updated>${upd}</updated>
+${str(b.summary) ? `    <summary>${esc(stripEmoji(b.summary))}</summary>\n` : ""}  </entry>`;
+  };
+  const updated = atomDay(newest(blogPosts.map(blogLastmod))) || `${PRIVACY_DATE}T00:00:00Z`;
+  write("blog/feed.xml", `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">
+  <title>${esc(BLOG_FEED_TITLE)}</title>
+  <link rel="alternate" type="text/html" href="${SITE}/blog/"/>
+  <link rel="self" type="application/atom+xml" href="${SITE}/blog/feed.xml"/>
+  <id>${SITE}/blog/</id>
+  <updated>${updated}</updated>
+  <author><name>${esc(NAME)}</name><uri>${SITE}/</uri></author>
+${blogPosts.map(entry).join("\n")}${blogPosts.length ? "\n" : ""}</feed>
+`);
+}
+
 // ---------------------------------------------------------------- blog (fallback)
 // prerender.mjs snapshots the React blog (index with its empty state, and each published post).
 // If that did not happen, write a plain blog index here so /blog/ is never a broken route.
@@ -1840,10 +1925,15 @@ const software = softwareItems.map((s) => {
   const kind = SW_KIND[str(s.publication_kind).toLowerCase()] || SW_KIND[str(s.kind).toLowerCase()] || "tool";
   const links = [];
   const add = (label, u) => { u = safeUrl(u); if (u && !links.some((l) => l[1] === u)) links.push([label, u]); };
-  add(kind === "tool" ? "Tool" : kind === "benchmark" ? "Benchmark" : "Dataset", s.url);
+  // Same order and labels as the Tools & Benchmarks rows in src/App.tsx and api/seo/lib/gen.php:
+  // Live tool (a hosted tool; a GitHub address counts as Code), Dataset, Code, Replication package.
+  const gh = /^https?:\/\/(www\.)?github\.com\//i.test(str(s.url));
+  add(gh ? "Code" : kind === "tool" ? "Live tool" : "Dataset", s.url);
+  add("Dataset", s.dataset_url);
+  add("Dataset", paper && paper.dataset);
   add("Code", s.code_url);
-  add(/zenodo/i.test(str(s.dataset_url)) ? "Zenodo" : "Dataset", s.dataset_url);
-  add(/zenodo|10\.5281\//i.test(str(s.artifact_url)) ? "Zenodo" : "Replication package", s.artifact_url);
+  add("Replication package", s.artifact_url);
+  add("Replication package", paper && paper.artifact);
   return { name: stripEmoji(s.name), kind, desc: swDesc(s.description), paper, links };
 }).filter((s) => s.links.length);
 const TOOLS_HEADING = TOOLS_LABEL;
@@ -1958,6 +2048,7 @@ const urls = [
   // The empty blog index is noindex, so it is listed only once a post is published.
   ...(blogPosts.length ? [[`${SITE}/blog/`, "0.5", newest(blogPosts.map(blogLastmod))], ...blogPosts.map((b) => [`${SITE}/blog/${encodeURIComponent(str(b.slug) || slugify(b.title))}/`, "0.5", blogLastmod(b), imgLocs([safeUrl(b.cover)].filter(Boolean))])] : []),
   ...pubs.filter((p) => p.pdf).map((p) => [abs(p.pdf), "0.5", paperLastmod(p)]),
+  [`${SITE}/privacy/`, "0.3", PRIVACY_UPDATED],
 ];
 const locEsc = (u) => esc(encodeURI(safeDecode(u)));
 write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>
@@ -1965,6 +2056,17 @@ write("sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>
 ${urls.map(([u, pr, lm, imgs = []]) => `  <url><loc>${locEsc(u)}</loc>${lm ? `<lastmod>${lm}</lastmod>` : ""}<priority>${pr}</priority>${[...new Set(imgs)].map((i) => `<image:image><image:loc>${locEsc(i)}</image:loc></image:image>`).join("")}</url>`).join("\n")}
 </urlset>
 `);
+// /.well-known/security.txt (RFC 9116): where to report a security problem. Build-only (the live
+// renderer does not make it), so it is written outside write(); the expiry is one year after the build.
+{
+  const exp = new Date(Date.now() + 365 * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  mkdirSync(path.join(DIST, ".well-known"), { recursive: true });
+  writeFileSync(path.join(DIST, ".well-known", "security.txt"), `Contact: mailto:${EMAIL}
+Expires: ${exp}
+Preferred-Languages: en
+Canonical: ${SITE}/.well-known/security.txt
+`);
+}
 // Stale files from older builds that are no longer generated.
 for (const f of ["sitemap-index.xml", "about.html", "_redirects"]) rmSync(path.join(DIST, f), { force: true });
 

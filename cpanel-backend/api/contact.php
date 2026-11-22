@@ -6,6 +6,9 @@
  * No login/CSRF (public form); protection is honeypot + validation.
  */
 declare(strict_types=1);
+// Never print PHP errors into replies (whatever the host's setting); they go to the server log.
+@ini_set('display_errors', '0');
+@ini_set('log_errors', '1');
 header('Content-Type: application/json');
 
 function out($d): void { echo json_encode($d); exit; }
