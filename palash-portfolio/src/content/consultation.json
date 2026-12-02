@@ -1,0 +1,17 @@
+{
+  "description": "The best way to reach me is by email, or you can book a time to talk.",
+  "points": [
+    "Graduate studies abroad",
+    "Research collaborations",
+    "Academic and career advice"
+  ],
+  "buttonLabel": "Book a time",
+  "bookingUrl": "https://calendar.app.google/ZXjzDTKo7avb846A8",
+  "email": "palash.roy@usask.ca",
+  "bookingTitle": "Book a conversation",
+  "bookingText": "As a way of giving back to Bangladesh and to Canada, I'm glad to guide students planning or starting graduate studies abroad. I also welcome research collaborations.",
+  "pointsTitle": "Book a time to talk about:",
+  "bookingClosing": "",
+  "bookingNote": "Opens my Google Calendar booking page.",
+  "showForm": false
+}

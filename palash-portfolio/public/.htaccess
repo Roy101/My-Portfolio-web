@@ -1,49 +1,233 @@
-# Enable rewriting
+# palashroy.me (Apache / cPanel). Copied into dist/ by vite; upload with the build.
+
+Options -Indexes
+AddDefaultCharset UTF-8
+# index.php keeps /admin/ working (this line applies to every folder below the web root).
+DirectoryIndex index.html index.php
+ErrorDocument 404 /404.html
+# Maintenance mode answers 503 (see 1b below); this is the page shown with it.
+ErrorDocument 503 /maintenance.html
+
+<IfModule mod_mime.c>
+  AddType "text/markdown; charset=utf-8" .md
+  AddType "text/plain; charset=utf-8" .txt .bib
+  AddType image/svg+xml .svg
+  AddType image/x-icon .ico
+  AddType font/woff2 .woff2
+  # Presentation slides and videos uploaded per paper from the admin (Publications editor).
+  AddType application/vnd.openxmlformats-officedocument.presentationml.presentation .pptx
+  AddType video/mp4 .mp4
+  AddType video/webm .webm
+  AddCharset UTF-8 .html .css .js .json .xml
+</IfModule>
+# The blog feed (static copy; the live one sets the same type in api/seo/lib/router.php).
+<Files "feed.xml">
+  ForceType "application/atom+xml; charset=utf-8"
+</Files>
+
+# The maintenance flag file, the bypass-token marker files and the live-pages switch are never served.
+<FilesMatch "^\.(maintenance|maint-ok-.*|seo-static)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+
+# PHP error logs that cPanel writes into a folder (error_log), PHP settings files, and stray
+# backups, dumps or editor copies are never served, in any folder (this file covers admin/ and api/ too).
+<FilesMatch "(?i)(^error_log$|^\.user\.ini$|^php\.ini$|\.(sql|bak|old|orig|swp|log|env)$)">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>
+# Version-control folders and .env files: answer as if they did not exist.
+RedirectMatch 404 /\.(git|svn|hg|env)(/|$)
+
 RewriteEngine On
-
-# Handle frontend routes - redirect all requests to index.html
-# Needed for SPA (Single Page Applications) like React 
 RewriteBase /
-RewriteRule ^index\.html$ - [L]
+
+# 1) One canonical origin: https://palashroy.me (no www). The X-Forwarded-Proto check
+#    avoids a redirect loop if a proxy/CDN terminates TLS in front of the server.
+RewriteCond %{HTTP_HOST} ^www\.palashroy\.me$ [NC]
+RewriteRule ^ https://palashroy.me%{REQUEST_URI} [R=301,L]
+RewriteCond %{HTTPS} off
+RewriteCond %{HTTP:X-Forwarded-Proto} !https
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# 1b) Maintenance mode. The admin (Site -> Maintenance) creates /.maintenance in the web root
+#     to turn it on and deletes it to turn it off. While the file exists every page answers
+#     503 Service Unavailable with /maintenance.html (ErrorDocument above) and Retry-After
+#     (headers below): 503 tells search engines the outage is temporary, so rankings are kept.
+#     Not affected: the admin and API, the maintenance page itself, fonts, images, icons,
+#     robots.txt, and the signed-in owner. The owner's browser carries a preview cookie
+#     (pr_maint_bypass=<48 hex token>, set by the admin on login and when maintenance is
+#     switched on); while maintenance is on, the admin also writes an empty marker file
+#     /.maint-ok-<token>. Apache lets a request through only when the cookie's token has a
+#     matching marker file, so a made-up cookie gets the 503 like everyone else.
+RewriteRule ^\.(maintenance|maint-ok-|seo-static) - [F,L]
+# Build metadata for the live pages (dist/_seo/: manifest, page shells, bundled content): never served.
+RewriteRule ^_seo(/|$) - [R=404,L]
+RewriteCond %{DOCUMENT_ROOT}/.maintenance -f
+RewriteCond %{HTTP_COOKIE} (?:^|;)\s*pr_maint_bypass=([a-f0-9]{48})(?:;|$)
+RewriteCond %{DOCUMENT_ROOT}/.maint-ok-%1 -f
+RewriteRule ^ - [S=1]
+RewriteCond %{DOCUMENT_ROOT}/.maintenance -f
+RewriteCond %{REQUEST_URI} !^/(admin|api|fonts|images)(/|$)
+RewriteCond %{REQUEST_URI} !^/(maintenance\.html|robots\.txt|d03e9147a7df4cb3aa961cf58431e069\.txt|favicon\.(ico|svg)|apple-touch-icon\.png|create-admin\.php)$
+RewriteRule ^ - [R=503,L,E=MAINT:1]
+
+# 2) Never rewrite the PHP backend or setup file; let them run directly.
+RewriteRule ^api/ - [L]
+RewriteRule ^admin/ - [L]
+RewriteRule ^create-admin\.php$ - [L]
+
+# 3) Moved URLs.
+RewriteRule ^about\.html$ /about/ [R=301,L]
+RewriteRule ^sitemap-index\.xml$ /sitemap.xml [R=301,L]
+# Workshop slides renamed (November 2026): the old address keeps working.
+RewriteRule ^slides/workshops/making-a-research-poster\.pdf$ /slides/workshops/designing-a-research-poster.pdf [R=301,L]
+# Publisher PDFs that were taken down: send visitors to the paper page instead. If an
+# accepted manuscript is uploaded under the same name later, the file is served again.
 RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule . /index.html [L]
+RewriteRule ^papers/Towards_Just-In-Time_Inclusive_Clone_Refactoring\.pdf$ /publications/jit-inclusive-clone-refactoring/ [R=301,L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^papers/A_Study_on_Paper_and_Author_Ranking\.pdf$ /publications/paper-author-ranking/ [R=301,L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^papers/Are_large_language\.pdf$ /publications/llms-threat-programming-platforms/ [R=301,L]
+RewriteRule ^papers/07710-AAAI24\.DuY\.pdf$ - [G,L]
 
-# CORS headers
+# 3b) Live pages from the database. The admin's saves show at once: cpanel-backend/api/seo/serve.php
+#     renders these URLs from the content table (same output as scripts/generate-seo.mjs, cached in
+#     api/cache/seo/) and answers 200, 301 (trailing slash), 304, or a real 404 for an unknown paper
+#     or post. Maintenance mode (1b) and the moved URLs (3) are handled before this.
+#     Switch back to the build's static copies (rules 4-7, exactly as before) by creating an empty
+#     file /.seo-static in the web root (admin: Public pages & SEO), or by not uploading api/seo/.
+RewriteCond %{DOCUMENT_ROOT}/.seo-static !-f
+RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php -f
+RewriteRule ^(?:index\.html)?$ api/seo/serve.php [L]
+RewriteCond %{DOCUMENT_ROOT}/.seo-static !-f
+RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php -f
+RewriteRule ^(?:publications(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?(?:/(?:index\.html|cite\.bib)?)?|publications/[a-z0-9]+(?:-[a-z0-9]+)*\.md|publications\.md|faq(?:/(?:index\.html)?)?|faq\.md|about(?:/(?:index\.html)?)?|photos(?:/(?:index\.html)?)?|privacy(?:/(?:index\.html)?)?|leadership(?:/(?:index\.html)?)?|blog(?:/(?:index\.html)?)?|blog/feed\.xml|blog/[^/]+(?:/(?:index\.html)?)?|sitemap\.xml|llms\.txt|llms-full\.txt)$ api/seo/serve.php [L]
+
+# 4) Generated static pages: /publications/, /publications/<slug>/, /faq/, /about/, /photos/
+#    and the prerendered blog. Add the trailing slash (the canonical form), then serve index.html.
+RewriteCond %{DOCUMENT_ROOT}/$1/index.html -f
+RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|leadership|blog(?:/[^/]+)?)$ /$1/ [R=301,L]
+RewriteCond %{DOCUMENT_ROOT}/$1/index.html -f
+RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|leadership|blog(?:/[^/]+)?)/$ /$1/index.html [L]
+
+# 5) Markdown mirrors point search engines at their HTML page (rel=canonical header).
+RewriteRule ^publications/([a-z0-9-]+)\.md$ - [E=MD_CANONICAL:/publications/$1/]
+RewriteRule ^publications\.md$ - [E=MD_CANONICAL:/publications/]
+RewriteRule ^faq\.md$ - [E=MD_CANONICAL:/faq/]
+
+# 6) Real files and directories are served as they are.
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# 7) The React app handles "/" (via DirectoryIndex) and blog posts added in the CMS
+#    that have not been prerendered yet. Everything else is a real 404 (/404.html).
+RewriteRule ^blog(/.*)?$ /index.html [L]
+
 <IfModule mod_headers.c>
-  Header set Access-Control-Allow-Origin "*"
-  Header set Access-Control-Allow-Methods "GET, POST, OPTIONS"
-  Header set Access-Control-Allow-Headers "Origin, X-Requested-With, Content-Type, Accept"
+  # Security headers (sent on every response, including redirects and errors).
+  # HSTS: browsers always use HTTPS for palashroy.me (they ignore it on plain http, and http is
+  # redirected to https above). No includeSubDomains or preload, so cPanel/webmail subdomains
+  # are never locked out.
+  Header always set Strict-Transport-Security "max-age=31536000"
+  # CSP kept deliberately light so nothing breaks (inline theme script, JSON-LD, video/slide
+  # embeds): any stray http:// resource is upgraded to https, no plugins, the site cannot be
+  # framed by other sites, and forms only post back to this site.
+  Header always set Content-Security-Policy "upgrade-insecure-requests; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
+  # The old XSS filter is retired in modern browsers and can itself cause issues; "0" is the
+  # current recommendation.
+  Header always set X-XSS-Protection "0"
+  # Do not tell the world which PHP version runs the site.
+  Header always unset X-Powered-By
+  Header unset X-Powered-By
+  # Public text files (llms.txt, .md mirrors, sitemap) may be read by tools on other sites.
+  # The API sets its own CORS headers; the admin gets none.
+  <FilesMatch "\.(txt|md|xml)$">
+    Header set Access-Control-Allow-Origin "*"
+  </FilesMatch>
+  Header set Link "<https://palashroy.me%{MD_CANONICAL}e>; rel=\"canonical\"" env=MD_CANONICAL
+  # Maintenance (1b): the 503 carries Retry-After and is never cached. On the error page the
+  # variable arrives as REDIRECT_MAINT (Apache renames it on the internal redirect).
+  Header always set Retry-After "3600" env=MAINT
+  Header always set Retry-After "3600" env=REDIRECT_MAINT
+  Header always set Cache-Control "no-store" env=REDIRECT_MAINT
+  <Files "maintenance.html">
+    Header set X-Robots-Tag "noindex"
+  </Files>
+  # Caching. Build output in /assets/ has a content hash in every file name (a new build makes
+  # new names), and the self-hosted fonts never change under the same name: both are cached for
+  # a year without revalidation. HTML stays short-lived (mod_expires below: max-age=0, so each
+  # visit revalidates with the ETag and sees a new build at once).
+  <If "%{REQUEST_URI} =~ m#^/assets/[^/]+-[A-Za-z0-9_-]{8}\.(js|css)$#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+  <FilesMatch "\.woff2$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  # The generated pages load /visit.js?v=<content hash> (scripts/generate-seo.mjs): that exact
+  # URL never changes content, so it is cached like the hashed assets.
+  <Files "visit.js">
+    <If "%{QUERY_STRING} =~ /^v=[0-9a-f]{10}$/">
+      Header set Cache-Control "public, max-age=31536000, immutable"
+      # mod_expires (below) would still add a 1-day Expires to this URL; drop it so the two
+      # headers agree (Cache-Control wins anyway).
+      Header unset Expires
+    </If>
+  </Files>
 </IfModule>
 
-# Enable compression for better performance
 <IfModule mod_deflate.c>
-  AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css text/javascript application/javascript application/x-javascript application/json
+  AddOutputFilterByType DEFLATE text/html text/plain text/markdown text/xml text/css text/javascript application/javascript application/x-javascript application/json application/xml image/svg+xml
 </IfModule>
 
-# Set browser caching
 <IfModule mod_expires.c>
   ExpiresActive On
   ExpiresByType image/jpg "access plus 1 year"
   ExpiresByType image/jpeg "access plus 1 year"
   ExpiresByType image/png "access plus 1 year"
   ExpiresByType image/gif "access plus 1 year"
+  ExpiresByType image/webp "access plus 1 year"
   ExpiresByType image/svg+xml "access plus 1 month"
-  ExpiresByType text/css "access plus 1 month"
-  ExpiresByType text/javascript "access plus 1 month"
-  ExpiresByType application/javascript "access plus 1 month"
-  ExpiresByType application/x-javascript "access plus 1 month"
+  ExpiresByType image/x-icon "access plus 1 month"
+  ExpiresByType font/woff2 "access plus 1 year"
+  ExpiresByType video/mp4 "access plus 1 month"
+  ExpiresByType video/webm "access plus 1 month"
+  # CSS/JS: the hashed /assets/ files (made immutable above); /visit.js is set below.
+  ExpiresByType text/css "access plus 1 year"
+  ExpiresByType text/javascript "access plus 1 year"
+  ExpiresByType application/javascript "access plus 1 year"
+  ExpiresByType application/x-javascript "access plus 1 year"
+  # JSON files only; the PHP API sets its own Cache-Control (api/.htaccess turns this off there).
   ExpiresByType application/json "access plus 0 seconds"
+  # The world map shapes for the footer and the admin (public/worldmap.json) change almost never.
+  <Files "worldmap.json">
+    ExpiresByType application/json "access plus 30 days"
+  </Files>
   ExpiresByType text/html "access plus 0 seconds"
+  ExpiresByType text/plain "access plus 1 hour"
+  ExpiresByType text/markdown "access plus 1 hour"
+  ExpiresByType application/xml "access plus 1 hour"
+  # /visit.js has no hash in its name; keep it short-lived so a new version is picked up.
+  <Files "visit.js">
+    ExpiresByType text/javascript "access plus 1 day"
+    ExpiresByType application/javascript "access plus 1 day"
+  </Files>
 </IfModule>
-
-# Set security headers
-<IfModule mod_headers.c>
-  Header set X-Content-Type-Options "nosniff"
-  Header set X-XSS-Protection "1; mode=block"
-  Header set X-Frame-Options "SAMEORIGIN"
-  Header set Referrer-Policy "strict-origin-when-cross-origin"
-</IfModule>
-
-# Prevent directory listing
-Options -Indexes

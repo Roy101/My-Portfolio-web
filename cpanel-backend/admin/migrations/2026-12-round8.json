@@ -1,0 +1,81 @@
+{
+ "id": "2026-12-round8",
+ "title": "2026-12 round 8: Contact shows a booking card with your Google Calendar link",
+ "created": "2026-12-02",
+ "notes": [
+  "Apply \"2026-12 round 7\" first.",
+  "Contact: the message form is replaced by a short card \"Book a conversation\" (giving back to Bangladesh and to Canada by guiding students, and research collaborations), three topics, and a \"Book a time\" button to your Google Calendar booking page (https://calendar.app.google/ZXjzDTKo7avb846A8).",
+  "The sentence under your email becomes \"The best way to reach me is by email, or you can book a time to talk.\"",
+  "Edit everything later in Contact > Booking. To bring the message form back, tick \"Also show the message form under the card\", or empty the booking link.",
+  "Anything you already changed yourself is shown as a conflict and left unticked."
+ ],
+ "operations": [
+  {
+   "op": "set_fields",
+   "section": "consultation",
+   "fields": {
+    "description": {
+     "from": "The best way to reach me is by email. You can also use the form below.",
+     "to": "The best way to reach me is by email, or you can book a time to talk."
+    },
+    "bookingUrl": {
+     "from": "",
+     "to": "https://calendar.app.google/ZXjzDTKo7avb846A8"
+    },
+    "bookingTitle": {
+     "from": null,
+     "to": "Book a conversation"
+    },
+    "bookingText": {
+     "from": null,
+     "to": "As a way of giving back to Bangladesh and to Canada, I'm glad to guide students planning or starting graduate studies abroad. I also welcome research collaborations."
+    },
+    "pointsTitle": {
+     "from": null,
+     "to": "Book a time to talk about:"
+    },
+    "points": {
+     "from": [],
+     "to": [
+      "Graduate studies abroad",
+      "Research collaborations",
+      "Academic and career advice"
+     ]
+    },
+    "bookingClosing": {
+     "from": null,
+     "to": ""
+    },
+    "buttonLabel": {
+     "from": "Get in touch",
+     "to": "Book a time"
+    },
+    "bookingNote": {
+     "from": null,
+     "to": "Opens my Google Calendar booking page."
+    },
+    "showForm": {
+     "from": null,
+     "to": false
+    }
+   },
+   "base_if_missing": {
+    "description": "The best way to reach me is by email, or you can book a time to talk.",
+    "points": [
+     "Graduate studies abroad",
+     "Research collaborations",
+     "Academic and career advice"
+    ],
+    "buttonLabel": "Book a time",
+    "bookingUrl": "https://calendar.app.google/ZXjzDTKo7avb846A8",
+    "email": "palash.roy@usask.ca",
+    "bookingTitle": "Book a conversation",
+    "bookingText": "As a way of giving back to Bangladesh and to Canada, I'm glad to guide students planning or starting graduate studies abroad. I also welcome research collaborations.",
+    "pointsTitle": "Book a time to talk about:",
+    "bookingClosing": "",
+    "bookingNote": "Opens my Google Calendar booking page.",
+    "showForm": false
+   }
+  }
+ ]
+}

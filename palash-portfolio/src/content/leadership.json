@@ -1,11 +1,21 @@
 {
   "items": [
     {
-      "period": "2025-2026",
+      "period": "2025 – 2026",
       "role": "President",
-      "organization": "Graduate Students Association (GSA)",
+      "organization": "Graduate Students' Association (GSA)",
       "place": "University of Saskatchewan",
-      "link": "https://gsa.usask.ca"
+      "link": "https://gsa.usask.ca",
+      "id": "gsa",
+      "description": "Elected to lead the association for more than 4,000 graduate students. As its official spokesperson, represented graduate students on the University Senate, University Council and CGPS Faculty Council, and gave reports to each of them.",
+      "highlights": [
+        "Led the executive team that won back the GSA's non-profit status (September 2025) and started an investment plan",
+        "Brought the GSA into a SSHRC-funded research partnership worth about $200,000",
+        "Grew the joint GSA and CGPS need-based bursary, which had a record number of applications in Winter 2026",
+        "Pushed for a higher minimum funding level for PhD students, set at $25,000 from September 2026",
+        "Spoke up for graduate students with the university and government on support for international students, childcare and transit, and pushed for a graduate student seat on the Board of Governors",
+        "Co-organized the 2025 Anti-Racism Symposium, hosted the GSA's first Indigenous Resource Fair, and helped new graduate student groups get recognized"
+      ]
     },
     {
       "period": "2024-2025",
@@ -31,8 +41,9 @@
     {
       "period": "2018-2021",
       "role": "Assistant General Secretary",
-      "organization": "Robotics Club Of Brac University [ROBU]",
-      "place": "BRAC University"
+      "organization": "Robotics Club of BRAC University (ROBU)",
+      "place": "BRAC University",
+      "aboutOnly": true
     }
   ]
 }

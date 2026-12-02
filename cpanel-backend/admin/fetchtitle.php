@@ -6,6 +6,9 @@
  * reserved IP ranges rejected, redirects re-validated, response size capped.
  */
 declare(strict_types=1);
+// Never print PHP errors into replies (whatever the host's setting); they go to the server log.
+@ini_set('display_errors', '0');
+@ini_set('log_errors', '1');
 
 session_set_cookie_params([
     'lifetime' => 0, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict',
@@ -17,7 +20,7 @@ function out($d): void { echo json_encode($d); exit; }
 
 if (empty($_SESSION['admin'])) { http_response_code(401); out(['error' => 'Not logged in']); }
 $body = json_decode(file_get_contents('php://input'), true) ?: [];
-if (!hash_equals($_SESSION['csrf'] ?? '', $body['csrf'] ?? '')) { http_response_code(403); out(['error' => 'Bad CSRF token — reload the page.']); }
+if (!hash_equals($_SESSION['csrf'] ?? '', $body['csrf'] ?? '')) { http_response_code(403); out(['error' => 'Bad CSRF token. Reload the page.']); }
 
 $url = trim((string)($body['url'] ?? ''));
 if ($url === '') { http_response_code(400); out(['error' => 'No URL given']); }

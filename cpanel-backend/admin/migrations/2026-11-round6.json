@@ -1,0 +1,199 @@
+{
+ "id": "2026-11-round6",
+ "title": "2026-11 round 6: workshop renamed to \"Designing a Research Poster\"",
+ "created": "2026-11-22",
+ "notes": [
+  "Apply \"2026-11 round 5\" first.",
+  "Teaching & Mentoring: in the Graduate Peer Mentor (PAL) row, the workshop \"Making a Research Poster\" becomes \"Designing a Research Poster\", and its link goes to the updated slides (/slides/workshops/designing-a-research-poster.pdf). The other three workshops stay as they are.",
+  "Upload the website files (2-site.zip) first, so the new slides are on the server. The old slides address forwards to the new one.",
+  "If you already changed this list yourself, it is shown as a conflict and left unticked."
+ ],
+ "operations": [
+  {
+   "op": "patch_items",
+   "section": "about",
+   "list_key": "experience",
+   "match_by": [
+    "role"
+   ],
+   "label": "Graduate Peer Mentor (PAL): rename the poster workshop and link the updated slides",
+   "update": [
+    {
+     "match": {
+      "role": "Graduate Peer Mentor (PAL)"
+     },
+     "set": {
+      "highlights": {
+       "from": [
+        "Workshop: [Managing Procrastination in Grad School](/slides/workshops/managing-procrastination-in-grad-school.pdf), with Emily Zepick (August 2026)",
+        "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)",
+        "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)",
+        "Workshop: [Making a Research Poster](/slides/workshops/making-a-research-poster.pdf) (September 2026)"
+       ],
+       "to": [
+        "Workshop: [Managing Procrastination in Grad School](/slides/workshops/managing-procrastination-in-grad-school.pdf), with Emily Zepick (August 2026)",
+        "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)",
+        "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)",
+        "Workshop: [Designing a Research Poster](/slides/workshops/designing-a-research-poster.pdf) (September 2026)"
+       ]
+      }
+     }
+    }
+   ],
+   "remove": [],
+   "add": [],
+   "base_if_missing": {
+    "paragraphs": [
+     "Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028.",
+     "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.",
+     "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.",
+     "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."
+    ],
+    "glance": [
+     {
+      "icon": "",
+      "text": "PhD Researcher in Computer Science, University of Saskatchewan"
+     },
+     {
+      "icon": "",
+      "text": "Member of the Software Research Lab (SRLab) and the iSE Lab, supervised by Dr. Kevin Schneider"
+     },
+     {
+      "icon": "",
+      "text": "Works on code clones, model merging and efficient large language models for software engineering"
+     },
+     {
+      "icon": "",
+      "text": "ACM SIGSOFT Distinguished Paper Award, FSE 2026 (Carbon-Taxed Transformers)"
+     },
+     {
+      "icon": "",
+      "text": "Two papers at ASE 2026, including the MergeSE tool"
+     },
+     {
+      "icon": "",
+      "text": "President, Graduate Students' Association (2025-26)"
+     },
+     {
+      "icon": "",
+      "text": "Saskatoon, Canada; originally from Bangladesh"
+     }
+    ],
+    "education": [
+     {
+      "degree": "Ph.D. in Computer Science",
+      "place": "University of Saskatchewan | 2024 - Present",
+      "note": "In Progress",
+      "expected": "Aug 2028",
+      "supervisor": "Dr. Kevin Schneider"
+     },
+     {
+      "degree": "M.Sc. in Computer Science",
+      "place": "University of Saskatchewan | 2022 - 2024",
+      "note": "Degree awarded June 2025",
+      "thesis_slug": "msc-thesis-llms-code-similarity",
+      "supervisor": "Dr. Kevin Schneider and Dr. Banani Roy"
+     },
+     {
+      "degree": "B.Sc. in Computer Science and Engineering (CSE)",
+      "place": "BRAC University | 2018 - 2022",
+      "note": "Completed",
+      "thesis_title": "A Study on Paper and Author Ranking",
+      "supervisor": "Dr. Mohammad Kaykobad"
+     }
+    ],
+    "expNote": "",
+    "experience": [
+     {
+      "role": "Course redesign and guest lecturing, Advanced Software Engineering",
+      "place": "University of Saskatchewan | Winter 2025",
+      "description": "Redesigned the course with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI, and gave some of the lectures.",
+      "category": "teaching",
+      "order": 1
+     },
+     {
+      "role": "Research Mentor, M.Sc. and junior Ph.D. students",
+      "place": "Software Research Lab (SRLab) and iSE Lab, University of Saskatchewan | Present",
+      "description": "Mentoring four M.Sc. students and junior Ph.D. students on their research.",
+      "category": "teaching",
+      "order": 2
+     },
+     {
+      "role": "Lead Graduate Teaching Assistant",
+      "place": "Department of Computer Science, University of Saskatchewan | 2022 - Present",
+      "description": "Tutorials, labs, grading and coordination.",
+      "category": "teaching",
+      "order": 4
+     },
+     {
+      "role": "Research Technician (Software Engineer & Systems Analyst)",
+      "place": "Department of Computer Science, University of Saskatchewan | 2024 - Present",
+      "description": "Research systems, lab support and grant-writing support.",
+      "highlights": [
+       "Assistant Lab Manager, [Software Research Lab (SRLab)](https://srlab.usask.ca/) and [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/): maintains the CFI-funded SOAR research computing facility and hosts lab research prototypes as web services (e.g. mergese.usask.ca).",
+       "Assistant Program Coordinator, [NSERC CREATE SOAR training program](https://soar.usask.ca)."
+      ],
+      "category": "research",
+      "order": 1
+     },
+     {
+      "role": "Graduate Peer Mentor (PAL)",
+      "place": "University Library, University of Saskatchewan | 2026 - Present",
+      "description": "Peer Assisted Learning: small-group workshops and one-to-one meetings for new graduate students.",
+      "category": "teaching",
+      "order": 5,
+      "highlights": [
+       "Workshop: [Managing Procrastination in Grad School](/slides/workshops/managing-procrastination-in-grad-school.pdf), with Emily Zepick (August 2026)",
+       "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)",
+       "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)",
+       "Workshop: [Designing a Research Poster](/slides/workshops/designing-a-research-poster.pdf) (September 2026)"
+      ]
+     },
+     {
+      "role": "Visiting Research Student",
+      "place": "University of Saskatchewan | May 2022 - Aug 2022",
+      "description": "Built software engineering research tools and published research on code clones and large language models.",
+      "category": "research"
+     }
+    ],
+    "inTheNews": [
+     {
+      "title": "Celebrating Excellence: Computer Science Professor and Graduate Students Receive GSA Awards",
+      "url": "https://www.cs.usask.ca/news/2025/celebrating-excellence-computer-science-professor-and-graduate-students-receive-gsa-awards.php",
+      "publisher": "Department of Computer Science, University of Saskatchewan",
+      "date": "2025-04-08",
+      "kind": "article"
+     },
+     {
+      "title": "Graduate Student Award Recipients",
+      "url": "https://www.cs.usask.ca/news/2024/graduate-student-award-recipients.php",
+      "publisher": "Department of Computer Science, University of Saskatchewan",
+      "date": "2024-07-29",
+      "kind": "article"
+     },
+     {
+      "title": "USask ‘clones’ researcher wins international award",
+      "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php",
+      "publisher": "University of Saskatchewan (USask News)",
+      "date": "2023-10-16",
+      "kind": "article"
+     },
+     {
+      "title": "SRLab members",
+      "url": "https://srlab.usask.ca/members/",
+      "publisher": "Software Research Lab (SRLab), University of Saskatchewan",
+      "date": "",
+      "kind": "profile"
+     },
+     {
+      "title": "iSE Lab team",
+      "url": "https://ise.usask.ca/team/",
+      "publisher": "Interactive Software Engineering and Analytics (iSE) Lab, University of Saskatchewan",
+      "date": "",
+      "kind": "profile"
+     }
+    ]
+   }
+  }
+ ]
+}
