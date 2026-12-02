@@ -13,8 +13,12 @@
  *   is stored in the statistics.
  *   Requests without an Origin or Referer of this host are ignored (browsers always send Origin
  *   on a POST).
- * GET  /api/visit.php?summary -> {"countries": N, "since": "YYYY-MM-DD"|null}
- *   N = distinct countries, all time. Only filled in while the admin switch
+ *   Province / state: when the free DB-IP Lite file is on the server (api/geolib.php), the address is
+ *   looked up there (never stored, never sent anywhere) and the province or state is counted too, but
+ *   only when its country is the same as the time-zone country.
+ * GET  /api/visit.php?summary -> {"countries": N, "regions": R, "since": "YYYY-MM-DD"|null, "codes": [ISO codes]}
+ *   "codes" (the countries, for the footer map) only while the admin switch for the map is on.
+ *   N = distinct countries, R = distinct provinces/states, all time. Only filled in while the admin switch
  *   "Show 'visitors from N countries' on the website" is on and N reaches the minimum (otherwise 0).
  */
 declare(strict_types=1);
@@ -29,14 +33,18 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method === 'GET' || $method === 'HEAD') {
     header('Content-Type: application/json; charset=utf-8');
     if (!isset($_GET['summary'])) { http_response_code(400); header('Cache-Control: no-store'); echo '{"error":"bad request"}'; exit; }
-    $out = ['countries' => 0, 'since' => null];
+    $out = ['countries' => 0, 'regions' => 0, 'since' => null];
     try {
         $db = db();
         try { visit_purge_old($db); } catch (Throwable $e) { /* tables not created yet */ }
         $line = visit_line_settings($db);
         if ($line['show']) {
             $r = $db->query("SELECT COUNT(DISTINCT country) AS n, MIN(day) AS since FROM visit_stats")->fetch();
-            if ($r && (int)$r['n'] >= $line['min']) $out = ['countries' => (int)$r['n'], 'since' => $r['since'] !== null ? (string)$r['since'] : null];
+            if ($r && (int)$r['n'] >= $line['min']) {
+                $out = ['countries' => (int)$r['n'], 'regions' => 0, 'since' => $r['since'] !== null ? (string)$r['since'] : null];
+                try { $out['regions'] = (int)$db->query("SELECT COUNT(*) FROM (SELECT DISTINCT country, region FROM visit_regions) t")->fetchColumn(); } catch (Throwable $e) {}
+                if ($line['map']) $out['codes'] = array_map('strval', $db->query("SELECT DISTINCT country FROM visit_stats ORDER BY country")->fetchAll(PDO::FETCH_COLUMN));
+            }
         }
     } catch (Throwable $e) { /* table not created yet, or database down: report nothing */ }
     header('Cache-Control: public, max-age=3600');
@@ -85,8 +93,18 @@ if (!is_string($country) || !preg_match('/^[A-Z]{2}$/', $country)) visit_done();
 try {
     $db = db();
     // REMOTE_ADDR only (X-Forwarded-For is client-controlled and ignored). Tables are created on first use.
-    visit_with_tables($db, function () use ($db, $country) {
-        if (visit_once_today($db, (string)($_SERVER['REMOTE_ADDR'] ?? ''))) visit_count($db, $country);
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    // Local preview only: config.php may name a request header that stands in for the address.
+    $cfg = config();
+    if (is_string($cfg['visit_test_ip_header'] ?? null) && $cfg['visit_test_ip_header'] !== '' && is_string($_SERVER[$cfg['visit_test_ip_header']] ?? null)) $ip = (string)$_SERVER[$cfg['visit_test_ip_header']];
+    visit_with_tables($db, function () use ($db, $country, $ip) {
+        if (!visit_once_today($db, $ip)) return;
+        visit_count($db, $country);
+        if (is_file(__DIR__ . '/geolib.php')) {
+            require_once __DIR__ . '/geolib.php';
+            $g = geo_lookup($ip);
+            if ($g !== null && $g[0] === $country && $g[1] !== '') visit_count_region($db, $country, $g[1]);
+        }
     });
 } catch (Throwable $e) { /* never leak errors */ }
 visit_done();

@@ -317,7 +317,9 @@ function seo_live_files(SeoGen $g, array $content, array $build, array $env): ar
         if ($html === null) continue;
         $html = app_cover_preload($html, $p);
         $html = $g->shareImage($html);
+        // As in App.tsx: "<post> | <name>", or the post title alone when that is over 60 characters.
         $title = js_string(js_get($p, 'title') ?? '') . ' | ' . $owner;
+        if (js_len($title) > 60) $title = js_string(js_get($p, 'title') ?? '');
         $sum = js_get($p, 'summary');
         $desc = app_clip_desc(js_truthy($sum) ? app_no_emoji(js_string($sum)) : app_no_emoji(js_get($p, 'title')) . ': a post by ' . $owner . '.');
         $html = shell_set_head($html, $title, $SITE . '/blog/' . encode_uri_component($slug) . '/', $desc, $draft ? 'noindex' : 'index, follow, max-image-preview:large');

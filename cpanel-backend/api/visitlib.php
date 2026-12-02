@@ -10,12 +10,18 @@
 
 const VISIT_DAILY_NETWORKS = 20000; // stop counting for the day after this many networks
 const VISIT_COUNTRY_DAY_CAP = 2000; // at most this many visits per country per day
+// Footer line: {n} countries, {r} provinces or states (the "and {r} ..." part is left out while r is 0).
+const VISIT_LINE_DEFAULT = 'Visitors from {n} countries and {r} provinces or states';
 
 function visit_create_tables(PDO $db): void
 {
     $db->exec("CREATE TABLE IF NOT EXISTS `visit_stats` (
         `day` DATE NOT NULL, `country` CHAR(2) NOT NULL, `hits` INT UNSIGNED NOT NULL DEFAULT 0,
         PRIMARY KEY (`day`,`country`)) ENGINE=InnoDB DEFAULT CHARSET=ascii");
+    // Province / state per day (from api/geolib.php), only when it agrees with the time-zone country.
+    $db->exec("CREATE TABLE IF NOT EXISTS `visit_regions` (
+        `day` DATE NOT NULL, `country` CHAR(2) NOT NULL, `region` VARCHAR(80) NOT NULL, `hits` INT UNSIGNED NOT NULL DEFAULT 0,
+        PRIMARY KEY (`day`,`country`,`region`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
     $db->exec("CREATE TABLE IF NOT EXISTS `visit_salt` (
         `day` DATE NOT NULL PRIMARY KEY, `salt` BINARY(32) NOT NULL) ENGINE=InnoDB");
     $db->exec("CREATE TABLE IF NOT EXISTS `visit_seen` (
@@ -96,18 +102,26 @@ function visit_count(PDO $db, string $country): void
         ->execute([visit_today(), $country]);
 }
 
+function visit_count_region(PDO $db, string $country, string $region): void
+{
+    $db->prepare("INSERT INTO visit_regions (day, country, region, hits) VALUES (?, ?, ?, 1)
+        ON DUPLICATE KEY UPDATE hits = IF(hits < " . VISIT_COUNTRY_DAY_CAP . ", hits + 1, hits)")
+        ->execute([visit_today(), $country, $region]);
+}
+
 // settings.visitorLine from the content table: {show, min, text} with defaults.
 function visit_line_settings(PDO $db): array
 {
-    $out = ['show' => false, 'min' => 10, 'text' => 'Visitors from {n} countries'];
+    $out = ['show' => false, 'map' => false, 'min' => 10, 'text' => VISIT_LINE_DEFAULT];
     try {
         $st = $db->prepare("SELECT data FROM content WHERE section = 'settings'");
         $st->execute();
         $s = json_decode((string)$st->fetchColumn(), true);
         $v = is_array($s) && isset($s['visitorLine']) && is_array($s['visitorLine']) ? $s['visitorLine'] : [];
         if (isset($v['show'])) $out['show'] = $v['show'] === true || $v['show'] === 1 || $v['show'] === 'true';
+        if (isset($v['map'])) $out['map'] = $v['map'] === true || $v['map'] === 1 || $v['map'] === 'true';
         if (isset($v['min']) && is_numeric($v['min'])) $out['min'] = max(1, (int)$v['min']);
-        if (isset($v['text']) && is_string($v['text']) && trim($v['text']) !== '') $out['text'] = trim($v['text']);
+        if (isset($v['text']) && is_string($v['text']) && trim($v['text']) !== '' && trim($v['text']) !== 'Visitors from {n} countries') $out['text'] = trim($v['text']); // old built-in text = default
     } catch (Throwable $e) { /* defaults */ }
     return $out;
 }

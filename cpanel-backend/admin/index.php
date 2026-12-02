@@ -379,6 +379,7 @@ if (($action === 'visitors' || $action === 'visitors_reset') && $_SERVER['REQUES
         visit_ensure_tables($db);
         if ($action === 'visitors_reset') {
             $db->exec("DELETE FROM visit_stats");
+            $db->exec("DELETE FROM visit_regions");
             $db->exec("DELETE FROM visit_seen");
             $db->exec("DELETE FROM visit_salt");
             json_out(['ok' => true]);
@@ -404,6 +405,21 @@ if (($action === 'visitors' || $action === 'visitors_reset') && $_SERVER['REQUES
             }
             $out['ranges'][$k] = ['from' => $k === 'all' ? $out['since'] : $from, 'total' => $total, 'countries' => count($rows), 'rows' => $rows];
         }
+        // Provinces / states (only visits whose region was found and agreed with the country).
+        $rs = $db->prepare("SELECT country, region, SUM(hits) AS n FROM visit_regions WHERE day >= ? GROUP BY country, region ORDER BY n DESC, country, region");
+        foreach ($ranges as $k => $from) {
+            $rs->execute([$from]);
+            $rr = []; $rt = 0;
+            foreach ($rs->fetchAll() as $r) {
+                $cc = (string)$r['country']; $n = (int)$r['n'];
+                $rr[] = [$cc, (string)$r['region'], $n]; $rt += $n;
+                if (!isset($out['names'][$cc])) $out['names'][$cc] = is_array($names) && isset($names[$cc]) ? $names[$cc] : $cc;
+            }
+            $out['ranges'][$k]['regions'] = count($rr);
+            $out['ranges'][$k]['regionTotal'] = $rt;
+            $out['ranges'][$k]['regionRows'] = $rr;
+        }
+        $out['geo'] = is_file(__DIR__ . '/../api/geolib.php') ? (function () { require_once __DIR__ . '/../api/geolib.php'; return geo_status(); })() : ['ok' => false, 'present' => false, 'missing' => true];
         json_out($out);
     } catch (Throwable $e) {
         http_response_code(500); json_out(['error' => 'Database error']);
@@ -481,6 +497,108 @@ if (($action === 'indexnow_status' || $action === 'indexnow_send') && $_SERVER['
     $out['changed'] = count($changed);
     $out['changedList'] = array_slice($changed, 0, 50);
     json_out($out);
+}
+
+// ---- Region data: download the free DB-IP Lite file onto this server (AJAX, logged-in only) ----
+// POST index.php?action=geo_update with JSON {"csrf"} -> {"ok", "error", "month", "geo": status}.
+if ($action === 'geo_update' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!is_logged_in()) { http_response_code(401); json_out(['error' => 'Not logged in']); }
+    $body = json_decode((string)file_get_contents('php://input'), true);
+    require_csrf(is_array($body) && is_string($body['csrf'] ?? null) ? $body['csrf'] : '');
+    header('Cache-Control: no-store');
+    if (!is_file(__DIR__ . '/../api/geolib.php')) json_out(['ok' => false, 'error' => 'api/geolib.php is not on the server. Upload the backend files again.']);
+    require_once __DIR__ . '/../api/geolib.php';
+    session_write_close(); // the download takes a while; do not block other admin requests
+    $cfg = config();
+    $r = geo_update(is_string($cfg['geo_url'] ?? null) && $cfg['geo_url'] !== '' ? $cfg['geo_url'] : null); // geo_url: tests only
+    json_out($r + ['geo' => geo_status()]);
+}
+
+// ---- Files: list, and delete, the files in /uploads (AJAX, logged-in only) ----
+// POST index.php?action=files_list with JSON {"csrf"} -> {"ok", "uploads": [...], "site": [...]}: every file
+//   in /uploads (name, url, size, time, used: [section, ...]), and the PDF/PPTX files that came with the
+//   website upload (/papers, /slides), which the admin only lists (the next website upload replaces them).
+// POST index.php?action=files_delete with JSON {"csrf", "name", "force": bool} -> {"ok"} or, when the file
+//   is still linked and force is not true, {"ok": false, "used": [...]}.
+// Replacing a file's content (same link) is admin/upload.php with "replace".
+function files_dir(): string { return dirname(__DIR__) . '/uploads'; }
+// A file inside /uploads, optionally in up to three folders: "slides/poster-ab12.pdf".
+function files_name_ok(string $n): bool { return (bool)preg_match('#^([a-z0-9][a-z0-9-]{0,39}/){0,3}[A-Za-z0-9][A-Za-z0-9._-]{0,180}$#D', $n) && strpos($n, '..') === false; }
+function files_folder_ok(string $f): bool { return (bool)preg_match('#^[a-z0-9][a-z0-9-]{0,39}(/[a-z0-9][a-z0-9-]{0,39}){0,2}$#D', $f); }
+/** Content sections whose saved text links to $url (with or without the site's address in front). */
+function files_used_map(): array
+{
+    $rows = [];
+    try { foreach (db()->query("SELECT section, data FROM content") as $r) $rows[(string)$r['section']] = (string)$r['data']; } catch (Throwable $e) {}
+    return $rows;
+}
+function files_used_in(array $rows, string $url): array
+{
+    $out = [];
+    $esc = str_replace('/', '\\/', $url);
+    foreach ($rows as $sec => $data) {
+        if ($sec !== '' && $sec[0] === '_') continue; // private rows (backups of the homepage, maintenance, ...)
+        if (strpos($data, $url) !== false || strpos($data, $esc) !== false) $out[] = $sec;
+    }
+    return $out;
+}
+if (in_array($action, ['files_list', 'files_delete', 'files_mkdir', 'files_rmdir'], true) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!is_logged_in()) { http_response_code(401); json_out(['error' => 'Not logged in']); }
+    $body = json_decode((string)file_get_contents('php://input'), true);
+    require_csrf(is_array($body) && is_string($body['csrf'] ?? null) ? $body['csrf'] : '');
+    header('Cache-Control: no-store');
+    $dir = files_dir();
+    $rows = files_used_map();
+    if ($action === 'files_mkdir' || $action === 'files_rmdir') {
+        $folder = is_string($body['folder'] ?? null) ? trim(strtolower($body['folder']), '/') : '';
+        if (!files_folder_ok($folder)) json_out(['ok' => false, 'error' => 'Use lowercase letters, digits and hyphens (for example "poster-workshop"), up to three folders deep.']);
+        $path = $dir . '/' . $folder;
+        if ($action === 'files_mkdir') {
+            if (!is_dir($path) && !@mkdir($path, 0755, true)) json_out(['ok' => false, 'error' => 'The server could not create the folder.']);
+            json_out(['ok' => true, 'folder' => $folder]);
+        }
+        if (!is_dir($path)) json_out(['ok' => false, 'error' => 'That folder does not exist.']);
+        if (count(array_diff(scandir($path) ?: [], ['.', '..'])) > 0) json_out(['ok' => false, 'error' => 'The folder is not empty. Delete or move its files first.']);
+        if (!@rmdir($path)) json_out(['ok' => false, 'error' => 'The server could not delete the folder.']);
+        json_out(['ok' => true]);
+    }
+    if ($action === 'files_delete') {
+        $name = is_string($body['name'] ?? null) ? $body['name'] : '';
+        if (!files_name_ok($name) || !is_file($dir . '/' . $name)) json_out(['ok' => false, 'error' => 'That file is not in /uploads.']);
+        $used = files_used_in($rows, '/uploads/' . $name);
+        if ($used && ($body['force'] ?? false) !== true) json_out(['ok' => false, 'used' => $used, 'error' => 'This file is still linked from your site.']);
+        if (!@unlink($dir . '/' . $name)) json_out(['ok' => false, 'error' => 'The server could not delete the file (check the folder permissions in cPanel).']);
+        json_out(['ok' => true]);
+    }
+    $list = function (string $base, string $urlBase, bool $recurse, ?string $only, bool $skipDotDirs = false) use ($rows): array {
+        $out = [];
+        if (!is_dir($base)) return $out;
+        $it = $recurse ? new RecursiveIteratorIterator(new RecursiveDirectoryIterator($base, FilesystemIterator::SKIP_DOTS)) : new FilesystemIterator($base, FilesystemIterator::SKIP_DOTS);
+        foreach ($it as $f) {
+            if (!$f->isFile()) continue;
+            $n = $f->getFilename();
+            if ($n === '' || $n[0] === '.') continue;
+            $ext = strtolower((string)pathinfo($n, PATHINFO_EXTENSION));
+            if ($only !== null && !preg_match($only, $ext)) continue;
+            $rel = ltrim(str_replace('\\', '/', substr($f->getPathname(), strlen($base))), '/');
+            if ($skipDotDirs && (strpos('/' . $rel, '/.') !== false)) continue; // e.g. half-finished replace files
+            $url = $urlBase . '/' . $rel;
+            $out[] = ['name' => $rel, 'url' => $url, 'ext' => $ext, 'size' => (int)$f->getSize(), 'time' => (int)$f->getMTime(), 'used' => files_used_in($rows, $url)];
+        }
+        usort($out, fn($a, $b) => $b['time'] <=> $a['time']);
+        return $out;
+    };
+    $root = maint_root();
+    $site = array_merge($list($root . '/slides', '/slides', true, '/^(pdf|pptx)$/'), $list($root . '/papers', '/papers', true, '/^(pdf|pptx)$/'));
+    $folders = [];
+    if (is_dir($dir)) {
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST);
+        $it->setMaxDepth(2);
+        foreach ($it as $f) if ($f->isDir()) { $rel = ltrim(str_replace('\\', '/', substr($f->getPathname(), strlen($dir))), '/'); if (files_folder_ok($rel)) $folders[] = $rel; }
+        sort($folders);
+    }
+    json_out(['ok' => true, 'uploads' => $list($dir, '/uploads', true, null, true), 'folders' => $folders, 'site' => $site,
+        'maxUpload' => ini_get('upload_max_filesize'), 'maxPost' => ini_get('post_max_size')]);
 }
 
 // ---- maintenance mode on/off (AJAX, logged-in only) ----
@@ -647,7 +765,7 @@ $schemas = [
         'venue_full'=>'text','track'=>'text','publisher'=>'text','volume'=>'text','issue'=>'text',
         'first_page'=>'text','last_page'=>'text','published_date'=>'text','issn'=>'text',
         // round 3: talk slides + video (shown only when set), research-area tags, co-first authors, thesis handle
-        'slides_url'=>'slides','tags'=>'tags','ml_topics'=>'mltags','equal_contribution'=>'csv','handle'=>'text','tool_name'=>'text',
+        'slides_url'=>'slides','tags'=>'tags','ml_topics'=>'mltags','equal_contribution'=>'csv','handle'=>'text','tool_name'=>'text','seo_title'=>'text',
         // thesis details (paper page, citation tags, JSON-LD)
         'institution'=>'text','dissertation_name'=>'text','in_support_of'=>'text','degree'=>'text',
         // round 3 (§22-23): your role, venue ranking, keyword override
@@ -923,6 +1041,7 @@ const NAV = [
     {id:'privacy', label:'Privacy page'},
   ]},
   {group:'Site settings', items:[
+    {id:'files', label:'Files (PDFs, slides, images)'},
     {id:'layout', label:'Show or hide sections'},
     {id:'settings:seo', label:'Search and sharing'},
     {id:'indexnow', label:'Tell search engines'},
@@ -970,7 +1089,7 @@ const PAGES = {
   news:{title:'News', what:'Short dated updates, such as a paper accepted or a talk given.', where:'Homepage News: the newest 5, then "Older news".', at:'/#news', addText:'+ Add news item', sets:['st_newsawards'], heads:[['news','title','Section heading'],['news','nav','Name in the top menu'],['news','olderTitle','Label of the older news list']]},
   media:{title:'Press articles', what:'Articles about you. One with the same link as an award becomes that award\'s "Press" link.', where:'Homepage News and Awards & Honors.', at:'/#news', addText:'+ Add article'},
   blog:{title:'Blog posts', what:'Your blog posts. A post stays hidden while "Draft" is ticked.', where:'The Blog page, each post page, and "From the blog" on the homepage.', at:'/blog/', addText:'+ Write a new post', sets:['st_bloginnav'], heads:[['blog','teaserTitle','Heading on the homepage'],['blog','allPostsText','Link under the posts on the homepage'],['blog','nav','Name in the top menu'],['blog','title','Heading of the Blog page'],['blog','subtitle','Intro line of the Blog page'],['blog','emptyTitle','Blog page heading while there are no posts'],['blog','emptyText','Blog page text while there are no posts']]},
-  consultation:{title:'Contact', what:'The sentence under your email, and the headings of the Contact section.', where:'Homepage Contact.', at:'/#contact', saveText:'Save Contact', toast:'Contact', heads:[['contact','title','Section heading'],['contact','nav','Name in the top menu'],['contact','subtitle','Line under the heading (used only when the sentence below is empty)'],['contact','formTitle','Heading above the message form'],['contact','successText','Message after someone sends the form']]},
+  consultation:{title:'Contact', what:'The sentence under your email, the booking card with your calendar link, and the headings of the Contact section.', where:'Homepage Contact.', at:'/#contact', saveText:'Save Contact', toast:'Contact', heads:[['contact','title','Section heading'],['contact','nav','Name in the top menu'],['contact','subtitle','Line under the heading (used only when the sentence below is empty)'],['contact','formTitle','Heading above the message form'],['contact','successText','Message after someone sends the form']]},
   socials:{title:'Profile links', what:'Your Google Scholar, LinkedIn, GitHub and other profile links.', where:'Homepage Contact, the footer icons, and the icons under your name.', at:'/#contact', toast:'Profile links', heads:[['contact','profilesTitle','Heading above your profile links in Contact']]},
   footer:{title:'Footer', what:'The land acknowledgement and copyright lines, the CV link text and the footer icons switch.', where:'The bottom of every page.', at:'/#footer-onpage', toast:'Footer'},
   'about:page':{title:'About page', editor:'about', what:'Your biography paragraphs, and other people\'s pages about you.', where:'The About page only.', at:'/about/', parts:['paras','news'], note:'The About page also shows your education, roles, service, talks, research themes and nominations. You edit those in Experience, Research and Awards &amp; Honors.', saveText:'Save About page', toast:'About page', heads:[['aboutPage','nav','Name of the About page in menus and links'],['aboutPage','title','Name in the page path (breadcrumb)'],['references','title','References heading'],['references','subtitle','References text'],['references','note','Extra note under References']]},
@@ -980,7 +1099,8 @@ const PAGES = {
   layout:{title:'Show or hide sections', what:'Which homepage sections show, and in what order.', where:'Homepage and the top menu.', at:'/', saveText:'Save', toast:'Layout'},
   'settings:seo':{title:'Search and sharing', editor:'settings', what:'The title and description Google shows, and the text of link previews on social media.', where:'Search results and shared links. Not visible on your pages.', at:'/', parts:['seo'], saveText:'Save search and sharing', toast:'Search and sharing'},
   indexnow:{title:'Tell search engines', what:'Ask Bing and other search engines to visit the pages you changed, so they update in minutes instead of days.', where:'Search results on Bing, DuckDuckGo, Yahoo, Yandex and other engines that use IndexNow. Google finds your changes from the sitemap.', own:true},
-  visitors:{title:'Visitors', what:'How many people visit, by country, and the optional visitor line in the footer.', where:'This admin. The footer line only if you turn it on.', own:true},
+  files:{title:'Files', what:'Upload PDFs, slides, images and videos, copy their links, replace a PDF with a new version, or delete files you no longer use.', where:'Wherever you paste a file\'s link: a paper, a workshop line, a news item, a blog post.', own:true},
+  visitors:{title:'Visitors', what:'How many people visit, by country and by province or state, on a map, and the optional visitor line in the footer.', where:'This admin. The footer line only if you turn it on.', own:true},
   maintenance:{title:'Maintenance and backups', what:'Take the site offline for a short while, download a backup, apply an update or restore.', where:'Visitors see a short "back soon" page while it is on.', own:true},
   password:{title:'Password', what:'Change the password you use to sign in here.', where:'This admin only.', own:true},
   identity:{title:'Name and IDs for search engines', what:'Every name and profile detail, including the ones only search engines and AI tools read.', where:'Every page, and the hidden data that search engines read.', at:'/about/', toast:'Identity'},
@@ -1232,8 +1352,22 @@ window.seoHomeNow=async()=>{ toast('Updating the homepage text…'); const r=awa
 const slugOf=t=>String(t==null?'':t).trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
 
 // ---- file uploads (images + resume) ----
+// ---- Upload folders: the picker's choice (UP.folder), else the folder of the page the upload comes from ----
+const UP = {folder:null};
+function autoFolder(kind){
+  const p=PAGE||'', g=kind==='resume'?'pdf':kind;
+  if(g==='headshot') return 'photos';
+  if(p==='blog') return 'blog';
+  if(p==='publications') return g==='pdf'?'papers':g==='slides'?'slides':g==='video'?'videos':'images';
+  if(p==='gallery' || p==='hero' || p==='identity' || p==='identity:basic') return g==='image'?'photos':'documents';
+  if(p==='documents' || (p==='settings' && g==='pdf')) return 'documents';
+  if(p==='news' || p==='media' || p==='highlights') return 'news';
+  if(p==='software') return 'tools';
+  return {image:'images', pdf:'documents', slides:'slides', video:'videos'}[g] || 'documents';
+}
+function takeFolder(kind){ const f=UP.folder; UP.folder=null; return f!=null ? f : autoFolder(kind); }
 async function uploadFile(file, kind, cb, name){
-  const fd=new FormData(); fd.append('csrf',CSRF); fd.append('kind',kind); fd.append('file',file); if(name) fd.append('name',name);
+  const fd=new FormData(); fd.append('csrf',CSRF); fd.append('kind',kind); fd.append('file',file); if(name) fd.append('name',name); fd.append('folder',takeFolder(kind));
   toast('Uploading…');
   try{
     const r=await fetch('upload.php',{method:'POST',body:fd});
@@ -1245,6 +1379,7 @@ async function uploadFile(file, kind, cb, name){
 async function uploadFileFull(file, kind, extra, cb){
   const fd=new FormData(); fd.append('csrf',CSRF); fd.append('kind',kind); fd.append('file',file);
   Object.keys(extra||{}).forEach(k=>fd.append(k,extra[k]));
+  if(!(extra && ('replace' in extra || 'folder' in extra))) fd.append('folder',takeFolder(kind));
   toast('Uploading…');
   try{
     const r=await fetch('upload.php',{method:'POST',body:fd});
@@ -1410,8 +1545,9 @@ function renderSettings(){
     chk('st_themeprompt', s.themePrompt!==false, 'Ask first-time visitors to choose light or dark display', 'A small prompt in the corner. It never shows again once a visitor picks or closes it. The menu switch is always there.')+
     `</div>`+
     `<div class="item" data-part="latest"><div class="item-head"><b>Latest list (next to your photo)</b></div>`+
-    chk('st_showlatest', s.showLatest!==false, 'Show the Latest list next to your photo', 'Only items with "Show in the Latest list" ticked appear here. You can tick it on News items, awards, leadership roles and service items. If nothing is ticked, the list is hidden.')+
-    `<label for="st_latestcount">How many items the Latest list shows (1 to 3)</label><input id="st_latestcount" type="number" min="1" max="3" value="${escA(Math.min(3,Math.max(1,parseInt(s.latestCount,10)||2)))}">`+
+    chk('st_showlatest', s.showLatest!==false, 'Show the Latest list next to your photo', 'Choose its items below. If nothing is chosen, the list is hidden.')+
+    `<label for="st_latestcount">How many items the Latest list shows (1 to 3)</label><input id="st_latestcount" type="number" min="1" max="3" value="${escA(Math.min(3,Math.max(1,parseInt(s.latestCount,10)||2)))}" oninput="const b=document.querySelector('[data-latest-pick]'); if(b) b.outerHTML=lpHtml();">`+
+    lpHtml()+
     `</div>`+
     `<div class="item" data-part="herolinks"><div class="item-head"><b>Icons under your name</b></div>`+
     `<label for="st_herolinks">Icons under your name, in order. Use names from Profile links, separated by commas, and 'email' for your email.</label><input id="st_herolinks" value="${escA(heroLinksDefault(s).join(', '))}" placeholder="scholar, linkedin, github, email">`+
@@ -2104,6 +2240,75 @@ window.savePrivacy=()=>{
   DATA.settings=data; return postSection('settings',data,'Privacy page');
 };
 
+// ---- Highlights under the intro: one row per fact (text + optional link), with a live preview ----
+// The rows write the old one-per-line format ("text | link") into the hidden #h_highlights box, which
+// saveHero reads, so the saved data keeps its shape.
+function hlEditor(hl){
+  const rows=String(hl||'').split(/\r?\n/).map(l=>l.split('|').map(x=>x.trim())).filter(a=>a[0]);
+  const row=([t,u])=>`<div class="row hl-row" data-hl style="align-items:center;gap:6px;flex-wrap:wrap"><input data-hl-t value="${escA(t||'')}" placeholder="For example: Distinguished Paper Award (FSE 2026)" aria-label="Highlight text" style="flex:2 1 220px" oninput="hlSync()">`+
+    `<input data-hl-u value="${escA(u||'')}" placeholder="Link (optional)" aria-label="Highlight link (optional)" style="flex:1 1 160px" oninput="hlSync()">`+
+    `<button type="button" onclick="hlMove(this,-1)" aria-label="Move up">↑</button><button type="button" onclick="hlMove(this,1)" aria-label="Move down">↓</button><button type="button" class="del" onclick="hlDel(this)">Remove</button></div>`;
+  window.__hlRow=row;
+  return `<div class="hl-edit" style="margin-top:14px"><label style="margin-top:0">Highlights under the intro (optional)<span class="hint">Two or three short facts, shown in one line under your intro, for example an award or a role. A link is optional: paste a page of your site (/publications/…) or a full address.</span></label>`+
+    `<div id="h_hlrows">${rows.map(row).join('')}</div>`+
+    `<button type="button" onclick="hlAdd()">+ Add highlight</button>`+
+    `<textarea id="h_highlights" hidden>${escA(hl)}</textarea>`+
+    `<div class="hl-preview" style="margin-top:10px;padding:10px 12px;border:1px dashed var(--line2);border-radius:8px"><small style="margin:0">Preview on your site</small><div id="h_hlprev" style="margin-top:4px">${hlPreviewHtml(rows)}</div></div></div>`;
+}
+function hlPreviewHtml(rows){
+  return rows.length ? rows.map(([t,u])=>u?`<a href="${escA(u)}" target="_blank" rel="noopener">${escA(t)}</a>`:`<span>${escA(t)}</span>`).join('<span style="color:var(--muted)"> · </span>')
+    : `<span style="color:var(--muted)">No highlights: the site shows your award line here instead.</span>`;
+}
+window.hlSync=()=>{
+  const rows=[...document.querySelectorAll('#h_hlrows [data-hl]')].map(r=>[r.querySelector('[data-hl-t]').value.trim(), r.querySelector('[data-hl-u]').value.trim()]).filter(a=>a[0]);
+  const ta=document.getElementById('h_highlights'); if(ta){ ta.value=rows.map(([t,u])=>u?t+' | '+u:t).join('\n'); ta.dispatchEvent(new Event('input',{bubbles:true})); }
+  const pv=document.getElementById('h_hlprev'); if(pv) pv.innerHTML=hlPreviewHtml(rows);
+  if(typeof markDirty==='function') markDirty();
+};
+window.hlAdd=()=>{ const box=document.getElementById('h_hlrows'); box.insertAdjacentHTML('beforeend', window.__hlRow(['',''])); const i=box.lastElementChild.querySelector('[data-hl-t]'); if(i) i.focus(); };
+window.hlDel=(b)=>{ b.closest('[data-hl]').remove(); hlSync(); };
+window.hlMove=(b,d)=>{ const r=b.closest('[data-hl]'); const o=d<0?r.previousElementSibling:r.nextElementSibling; if(!o) return; if(d<0) r.parentNode.insertBefore(r,o); else r.parentNode.insertBefore(o,r); hlSync(); b.focus(); };
+
+// ---- Latest list: choose the items here (it sets "Show in the Latest list" on each item) ----
+// Same rule as buildLatest in src/App.tsx: ticked items in this order (News, awards, leadership roles,
+// service items, each in its list order), the first N shown. Shown items are left out of News.
+const LP = {changed:new Set()};
+function lpCandidates(){
+  const out=[];
+  const add=(sec,label,items,txt,when)=>items.forEach((x,i)=>{ if(x && txt(x)) out.push({sec,i,label,text:txt(x),when:when(x)||'',on:isTrue(x.pinned)}); });
+  add('news','News', Array.isArray(DATA.news)?DATA.news:[], x=>x.title, x=>x.date);
+  add('highlights','Award', (Array.isArray(DATA.highlights)?DATA.highlights:[]).filter(x=>x && (x.kind||'award')!=='nomination'), x=>x.title, x=>x.date||x.year);
+  add('leadership','Role', Array.isArray(DATA.leadership)?DATA.leadership:[], x=>[x.role,x.organization].filter(Boolean).join(', '), x=>x.date||x.period);
+  add('service','Service', Array.isArray(DATA.service)?DATA.service:[], x=>x.role, x=>x.date||x.period); // the site shows service items that have a role
+  return out;
+}
+function lpHtml(){
+  const s=DATA.settings||{}, n=Math.min(3,Math.max(1,parseInt((document.getElementById('st_latestcount')||{}).value||s.latestCount,10)||2));
+  const c=lpCandidates(), on=c.filter(x=>x.on), shown=on.slice(0,n);
+  const pv=shown.length?`<ul class="plist" style="margin:4px 0 0">`+shown.map(x=>`<li><span>${escA(x.text)}</span><small style="margin:0">${escA(x.when)}</small></li>`).join('')+`</ul>`:`<p class="lead" style="margin:4px 0">Nothing chosen, so the list is hidden.</p>`;
+  const over=on.length>n?`<p class="lead" style="margin:6px 0;color:var(--warn)">${on.length} items are chosen, but the list shows ${n}. The others (${escA(on.slice(n).map(x=>x.text).join('; '))}) do not show.</p>`:'';
+  const groups=['News','Award','Role','Service'].map(g=>{ const items=c.filter(x=>x.label===g); if(!items.length) return '';
+    const shownItems=g==='News'?items.slice(0,15):items;
+    return `<b style="display:block;font-size:13.5px;margin:12px 0 4px;color:var(--muted)">${g==='News'?'News items':g==='Award'?'Awards':g==='Role'?'Leadership roles':'Service items'}</b>`+
+      shownItems.map(x=>`<label style="display:flex;align-items:flex-start;gap:8px;text-transform:none;font-size:14px;margin:4px 0;color:var(--text)"><input type="checkbox" class="nodirty" style="width:auto;margin-top:3px" ${x.on?'checked':''} onchange="lpToggle('${x.sec}',${x.i},this.checked)"> <span>${escA(x.text)}${x.when?` <small style="margin:0;display:inline">${escA(x.when)}</small>`:''}</span></label>`).join('')+
+      (g==='News' && items.length>15?`<small>Showing the 15 newest news items.</small>`:'');
+  }).join('');
+  return `<div data-latest-pick style="margin-top:14px"><b>On your site now</b>${pv}${over}`+
+    `<p class="lead" style="margin:14px 0 0">Choose what shows. They appear in this order: news first, then awards, roles and service. A news item shown here is left out of the News section, so it is not listed twice.</p>${groups}</div>`;
+}
+window.lpToggle=(sec,i,on)=>{
+  const list=sec==='highlights' ? (DATA.highlights||[]).filter(x=>x && (x.kind||'award')!=='nomination') : DATA[sec];
+  const it=list && list[i]; if(!it) return;
+  if(on) it.pinned=true; else delete it.pinned;
+  LP.changed.add(sec); if(typeof markDirty==='function') markDirty();
+  const box=document.querySelector('[data-latest-pick]'); if(box) box.outerHTML=lpHtml();
+};
+async function lpSave(){
+  let ok=true;
+  for(const sec of [...LP.changed]){ const r=await postSection(sec, DATA[sec], 'Latest list ('+sec+')'); if(r===false) ok=false; else LP.changed.delete(sec); }
+  return ok;
+}
+
 // ---- Collaboration / consultation call-to-action ----
 const DEFAULT_CONSULTATION = {"description": "The best way to reach me is by email. You can also use the form below.", "points": [], "buttonLabel": "Get in touch", "bookingUrl": "", "email": "palash.roy@usask.ca"};
 function renderConsultation(){
@@ -2117,12 +2322,19 @@ function renderConsultation(){
     `<details class="more"><summary>More details</summary>`+
     `<label for="cn_email">Backup email, used only when no other email is set</label><input id="cn_email" value="${escA(c.email)}" placeholder="palash.roy@usask.ca">`+
     `</details>`+
-    `<details class="notused"><summary>Not used by the current site (kept for safety)</summary>`+
-    `<label for="cn_url">Booking link</label><input id="cn_url" value="${escA(c.bookingUrl)}" placeholder="https://calendly.com/…">`+
-    `<label for="cn_btn">Button text</label><input id="cn_btn" value="${escA(c.buttonLabel)}">`+
-    `<label>Bullet points</label>`+
-    `<div id="cn_points">`+(c.points||[]).map(p=>`<div class="row" data-r><input value="${escA(p)}" style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addCnPoint()">+ Add point</button>`+
-    `</details>`+
+    `</div>`+
+    `<div class="item" data-booking><div class="item-head"><b>Booking</b></div>`+
+    `<p class="lead" style="margin:4px 0 8px">With a booking link, Contact shows a card with your text and a button to your calendar, in place of the message form.</p>`+
+    `<label for="cn_url">Booking link<span class="hint">For example your Google Calendar booking page (https://calendar.app.google/…). Leave empty to show the message form instead.</span></label><input id="cn_url" value="${escA(c.bookingUrl)}" placeholder="https://calendar.app.google/…">`+
+    `<label for="cn_btitle">Heading of the card</label><input id="cn_btitle" value="${escA(c.bookingTitle||'')}" placeholder="Book a conversation">`+
+    `<label for="cn_btext">Text<span class="hint">Leave an empty line between paragraphs.</span></label><textarea id="cn_btext" rows="7">${escA(c.bookingText||'')}</textarea>`+
+    `<label for="cn_ptitle">Line above the topics</label><input id="cn_ptitle" value="${escA(c.pointsTitle||'')}" placeholder="You can book a time to talk about:">`+
+    `<label>Topics</label>`+
+    `<div id="cn_points">`+(c.points||[]).map(p=>`<div class="row" data-r><input value="${escA(p)}" style="flex:1" aria-label="Topic"><button class="del" onclick="this.parentNode.remove()">✕</button></div>`).join('')+`</div><button onclick="addCnPoint()">+ Add topic</button>`+
+    `<label for="cn_close">Closing line (optional)</label><input id="cn_close" value="${escA(c.bookingClosing||'')}">`+
+    `<label for="cn_btn">Button text</label><input id="cn_btn" value="${escA(c.buttonLabel)}" placeholder="Book a time">`+
+    `<label for="cn_note">Small line under the button</label><input id="cn_note" value="${escA(c.bookingNote||'')}" placeholder="Opens my Google Calendar booking page. Pick a time that suits you.">`+
+    chk('cn_form', c.showForm===true, 'Also show the message form under the card', 'Off: visitors use the booking button or your email.')+
     `</div>`+
     `<p class="ro">Your profile links in Contact come from <button type="button" class="linkbtn" onclick="navGo('socials')">Profile links</button>, and your documents from <button type="button" class="linkbtn" onclick="navGo('documents')">CV and documents</button>.</p>`+
     `<div class="bar"><button class="primary" onclick="saveConsultation()">Save Collaboration</button></div>`;
@@ -2130,7 +2342,12 @@ function renderConsultation(){
 window.addCnPoint=()=>{const d=document.getElementById('cn_points');const el=document.createElement('div');el.className='row';el.setAttribute('data-r','');el.innerHTML='<input style="flex:1"><button class="del" onclick="this.parentNode.remove()">✕</button>';d.appendChild(el);};
 window.saveConsultation=()=>{
   const points=[...document.querySelectorAll('#cn_points [data-r] input')].map(i=>i.value.trim()).filter(Boolean);
-  const data={description:v('cn_desc'),points,buttonLabel:v('cn_btn'),bookingUrl:v('cn_url'),email:v('cn_email').trim()};
+  const url=v('cn_url');
+  if(url && !/^https:\/\/\S+$/i.test(url)){ toast('The booking link must start with https://'); return false; }
+  const prev=(DATA.consultation && typeof DATA.consultation==='object' && !Array.isArray(DATA.consultation)) ? DATA.consultation : {};
+  const data=Object.assign({}, prev, {description:v('cn_desc'),points,buttonLabel:v('cn_btn'),bookingUrl:url,email:v('cn_email').trim(),
+    bookingTitle:v('cn_btitle'),bookingText:(document.getElementById('cn_btext')||{}).value||'',pointsTitle:v('cn_ptitle'),bookingClosing:v('cn_close'),bookingNote:v('cn_note'),
+    showForm:!!(document.getElementById('cn_form')||{}).checked});
   DATA.consultation=data; return postSection('consultation',data,pageToast('consultation','Collaboration'));
 };
 
@@ -2138,7 +2355,30 @@ window.saveConsultation=()=>{
 const VIS = {data:null, range:'d30', err:''};
 const VIS_RANGES = [['d30','Last 30 days'],['m12','Last 12 months'],['all','All time']];
 function visLine(){ const s=(DATA.settings && DATA.settings.visitorLine && typeof DATA.settings.visitorLine==='object') ? DATA.settings.visitorLine : {};
-  return {show:s.show===true, min:Math.max(1,parseInt(s.min,10)||10), text:(typeof s.text==='string' && s.text.trim()) ? s.text.trim() : 'Visitors from {n} countries'}; }
+  return {show:s.show===true, map:s.map===true, min:Math.max(1,parseInt(s.min,10)||10), text:(typeof s.text==='string' && s.text.trim() && s.text.trim()!=='Visitors from {n} countries') ? s.text.trim() : VIS_LINE_DEFAULT}; } // the old built-in text means "not changed"
+const VIS_LINE_DEFAULT = 'Visitors from {n} countries and {r} provinces or states'; // as in api/visitlib.php and App.tsx
+// World map (/worldmap.json from the website files: svg-maps/world by Victor Cazanave, CC BY 4.0), loaded once when the Visitors page opens.
+async function visMap(){ if(VIS.map || VIS.mapErr) return; try{ const r=await fetch('/worldmap.json',{cache:'force-cache'}); VIS.map=await r.json(); }catch(e){ VIS.mapErr=true; } if(current==='visitors') renderVisitors(); }
+function visMapSvg(rows,names){
+  const m=VIS.map; if(!m || !m.paths) return '';
+  const by={}; let max=1; rows.forEach(([cc,n])=>{ by[cc.toLowerCase()]=n; if(n>max) max=n; });
+  const paths=Object.keys(m.paths).map(id=>{ const n=by[id.slice(0,2)]||0; const a=n? (0.25+0.75*Math.sqrt(n/max)).toFixed(2) : 0;
+    const nm=(names[id.toUpperCase()]||m.paths[id].n);
+    return `<path d="${m.paths[id].d}" fill="${n?'#35c7ff':'#2a2d40'}" fill-opacity="${n?a:1}" stroke="#0c0d16" stroke-width="0.4"><title>${escA(nm)}${n?': '+n.toLocaleString('en')+' visit'+(n===1?'':'s'):''}</title></path>`; }).join('');
+  return `<svg viewBox="${escA(m.viewBox)}" role="img" aria-label="World map of visits by country" style="width:100%;height:auto;display:block;background:#0c0d16;border-radius:8px">${paths}</svg>`;
+}
+window.visGeoUpdate=async()=>{
+  if(VIS.geoBusy) return;
+  if(!window.confirm('Download the free DB-IP Lite region data onto your server?\n\nYour server downloads about 60 MB and keeps about 125 MB. It takes about a minute.')) return;
+  VIS.geoBusy=true; VIS.geoMsg=''; renderVisitors();
+  try{
+    const r=await fetch('index.php?action=geo_update',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({csrf:CSRF})});
+    const j=await r.json();
+    VIS.geoMsg=j.ok?'Region data is ready ('+j.month+'). New visits now count their province or state.':'Not done: '+(j.error||'the download failed');
+    VIS.geoOk=!!j.ok; if(VIS.data && j.geo) VIS.data.geo=j.geo;
+  }catch(e){ VIS.geoMsg='Not done: the request did not finish. Reload the page to see if the data arrived.'; VIS.geoOk=false; }
+  VIS.geoBusy=false; renderVisitors();
+};
 async function visLoad(){
   VIS.err='';
   try{
@@ -2150,7 +2390,7 @@ async function visLoad(){
 function renderVisitors(){
   const d=VIS.data, L=visLine();
   const rg=d && d.ranges ? d.ranges[VIS.range] : null;
-  let html=`<h2>Visitors</h2><p class="lead intro">Where your visitors come from.</p><p class="ro">Roughly where your visitors come from, by country. Counted on the homepage and blog, one visit per network per day.</p>`;
+  let html=`<h2>Visitors</h2><p class="lead intro">Where your visitors come from.</p><p class="ro">Roughly where your visitors come from, by country and by province or state. Counted on every page, one visit per network per day.</p>`;
   html+=`<div class="item" data-vis><div class="item-head"><b>Countries</b><div class="acts" role="group" aria-label="Time range">`+
     VIS_RANGES.map(([k,l])=>`<button type="button" aria-pressed="${VIS.range===k}" style="${VIS.range===k?'background:#35c7ff;color:#0c0d16;font-weight:600':''}" onclick="visRange('${k}')">${l}</button>`).join('')+`</div></div>`;
   if(!d && !VIS.err) html+=`<p class="lead" role="status">Loading…</p>`;
@@ -2169,27 +2409,50 @@ function renderVisitors(){
     html+=`<small>${d.since?`Counting since ${escA(d.since)} (UTC days).`:'Nothing counted yet. Counting starts when the new backend files are on the server.'}</small>`;
   }
   html+=`</div>`;
+  if(d && rg){
+    html+=`<div class="item" data-vis-map><div class="item-head"><b>Map</b></div>`+(VIS.map?visMapSvg(rg.rows,d.names):VIS.mapErr?`<p class="lead">The map could not be loaded.</p>`:`<p class="lead" role="status">Loading the map…</p>`)+
+      `<small>Darker blue means more visits. Point at a country to see its number. Map: svg-maps/world (CC BY 4.0).</small></div>`;
+    const rr=rg.regionRows||[], geo=d.geo||{};
+    html+=`<div class="item" data-vis-regions><div class="item-head"><b>Provinces and states</b></div>`;
+    if(rr.length){
+      const rmax=rr[0][2]||1;
+      html+=`<div style="display:flex;gap:28px;flex-wrap:wrap;margin:8px 0 14px"><div><div style="font-size:26px;font-weight:700" data-vis-regcount>${rg.regions.toLocaleString('en')}</div><small style="margin:0">provinces or states</small></div></div>`+
+        `<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr style="color:#a2a5b9;text-align:left"><th scope="col" style="padding:6px 4px;font-weight:600">Province or state</th><th scope="col" style="padding:6px 4px;font-weight:600">Country</th><th scope="col" style="padding:6px 4px;font-weight:600;text-align:right">Visits</th><th scope="col" style="padding:6px 4px;font-weight:600;width:30%">Share</th></tr></thead><tbody>`+
+        rr.slice(0,100).map(([cc,reg,n])=>`<tr style="border-top:1px solid #23263a"><td style="padding:6px 4px">${escA(reg)}</td><td style="padding:6px 4px;color:#a2a5b9">${escA(d.names[cc]||cc)}</td><td style="padding:6px 4px;text-align:right;font-variant-numeric:tabular-nums">${n.toLocaleString('en')}</td>`+
+          `<td style="padding:6px 4px"><div style="background:#0c0d16;border:1px solid #23263a;border-radius:4px;height:10px;overflow:hidden" aria-hidden="true"><div style="height:100%;width:${Math.max(1,Math.round(n*100/rmax))}%;background:#35c7ff"></div></div></td></tr>`).join('')+
+        `</tbody></table>`+(rr.length>100?`<small>Showing the top 100 of ${rr.length}.</small>`:'')+
+        (rg.total>rg.regionTotal?`<small>${(rg.total-rg.regionTotal).toLocaleString('en')} of the ${rg.total.toLocaleString('en')} visits in this period have no province or state (counted before the region data was added, or the lookup and the time zone disagreed, for example a VPN).</small>`:'');
+    } else html+=`<p class="lead">${geo.ok?'No province or state counted in this period yet. New visits are counted from now on.':'Not counted yet. Download the region data below to start.'}</p>`;
+    html+=`</div>`;
+    html+=`<div class="item" data-vis-geo><div class="item-head"><b>Region data</b></div>`+
+      (geo.ok?`<p class="lead" style="margin:4px 0" data-geo-ok>Ready: DB-IP Lite, ${escA(geo.built||'')} (${Math.round((geo.size||0)/1048576)} MB on your server).</p>`:`<p class="lead" style="margin:4px 0" data-geo-missing>Not set up yet. Without it, only countries are counted.</p>`)+
+      (VIS.geoMsg?`<p class="lead" style="margin:6px 0;color:${VIS.geoOk?'#5fd49a':'#ff6b6b'}" role="status">${escA(VIS.geoMsg)}</p>`:'')+
+      `<div style="margin-top:8px"><button type="button" ${geo.ok?'':'class="primary"'} data-geo-btn ${VIS.geoBusy?'disabled':''} onclick="visGeoUpdate()">${VIS.geoBusy?'Downloading… (about a minute)':geo.ok?'Update region data':'Download region data (about 60 MB)'}</button></div>`+
+      `<small>Your server looks up each visit's network address in this file, on the server itself. The address is not stored and not sent anywhere. A new version comes out each month; updating a few times a year is enough. IP geolocation by <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP</a> (CC BY 4.0).</small></div>`;
+  }
   html+=`<div class="item" data-vis><div class="item-head"><b>Line on the website</b></div>`+
-    chk('vis_show', L.show, 'Show "visitors from N countries" on the website', 'One small line in the footer of the homepage and blog, with N = all-time number of countries. Off by default.')+
+    chk('vis_show', L.show, 'Show "visitors from N countries and R provinces or states" on the website', 'One small line in the footer of the homepage and blog, with all-time numbers. Off by default: tick it and click Save to show it.')+
+    chk('vis_map', L.map, 'Also show a small world map with the countries your visitors came from', 'A quiet map, about 240 pixels wide, under the line. It loads only when someone scrolls to the footer.')+
     `<label for="vis_min">Minimum number of countries before the line appears</label><input id="vis_min" type="number" min="1" max="250" value="${escA(L.min)}">`+
-    `<label for="vis_text">Text ({n} is replaced by the number)</label><input id="vis_text" maxlength="80" value="${escA(L.text)}" placeholder="Visitors from {n} countries">`+
+    `<label for="vis_text">Text<span class="hint">{n} is the number of countries, {r} of provinces or states. While no province or state is counted, the "and {r} …" part is left out.</span></label><input id="vis_text" maxlength="120" value="${escA(L.text)}" placeholder="${escA(VIS_LINE_DEFAULT)}">`+
     `<small>Visitors may see a change up to an hour later.</small>`+
     `<div style="margin-top:14px"><button class="primary" onclick="visSave()">Save</button></div></div>`;
   html+=`<div class="item" data-vis><div class="item-head"><b>Privacy</b></div>`+
-    `<p class="lead" style="margin:4px 0">We count visits by country only. We do not store names or full IP addresses.</p>`+
-    `<details class="more"><summary>How visitors are counted</summary><p class="lead" style="margin:8px 0 4px">Only a date, a country and a count are stored. The country comes from the time zone the visitor's browser reports (for example America/Regina = Canada), not from the IP address, so VPN users or people abroad may be counted in another country. This counter uses no cookies, stores no IP addresses or browser details in the statistics, and sends nothing to outside services. To count each network once per day, a keyed hash of a shortened IP address (the network part only: IPv4 /24, IPv6 /48) is kept for the current day only, under a random key that is deleted with the hashes the next day; both can appear in that day's database backups. Visitors with Do Not Track or Global Privacy Control switched on, and known bots, are not counted.</p>`+
-    `<small>Because this counter stores nothing personal, it does not need a cookie banner of its own. (Google Analytics, which the website also loads, is separate and does set cookies.) If you like, add one sentence about the counter to your site, for example: "Visits are counted by country only, from the browser's time zone; the counter stores no cookies or IP addresses."</small></details></div>`;
+    `<p class="lead" style="margin:4px 0">We count visits by country and by province or state. We do not store names or IP addresses.</p>`+
+    `<details class="more"><summary>How visitors are counted</summary><p class="lead" style="margin:8px 0 4px">Only a date, a country, a province or state and a count are stored. The country comes from the time zone the visitor's browser reports (for example America/Regina = Canada), so VPN users or people abroad may be counted in another country. The province or state comes from looking up the visitor's address in the DB-IP Lite file on your own server; it is counted only when its country matches the time zone, and the address itself is not kept. This counter uses no cookies, stores no IP addresses or browser details in the statistics, and sends nothing to outside services. To count each network once per day, a keyed hash of a shortened IP address (the network part only: IPv4 /24, IPv6 /48) is kept for the current day only, under a random key that is deleted with the hashes the next day; both can appear in that day's database backups. Visitors with Do Not Track or Global Privacy Control switched on, and known bots, are not counted.</p>`+
+    `<small>Because this counter stores nothing personal, it does not need a cookie banner of its own. (Google Analytics, which the website also loads, is separate and does set cookies.) If you like, add one sentence about the counter to your site, for example: "Visits are counted by country and province or state only; the counter stores no cookies or IP addresses."</small></details></div>`;
   html+=`<div class="item" data-vis style="border-color:#7a2b36"><div class="item-head"><b>Reset statistics</b></div><p class="lead" style="margin:4px 0">Deletes every count. This cannot be undone.</p>`+
     `<button class="del" onclick="visReset()">Reset statistics</button></div>`;
   app().innerHTML=html; decorate();
   if(!d && !VIS.err && !VIS.loading){ VIS.loading=true; visLoad().finally(()=>{ VIS.loading=false; }); }
+  if(d && !VIS.map && !VIS.mapErr) visMap();
 }
 window.visRange=k=>{ VIS.range=k; renderVisitors(); };
 window.visSave=()=>{
   const base=(DATA.settings && typeof DATA.settings==='object' && !Array.isArray(DATA.settings)) ? DATA.settings : {};
-  const text=(v('vis_text')||'Visitors from {n} countries').slice(0,80);
+  const text=(v('vis_text')||VIS_LINE_DEFAULT).slice(0,120);
   if(text.indexOf('{n}')<0){ toast('The text needs {n} where the number goes'); return; }
-  const data=Object.assign({}, base, {visitorLine:{show:document.getElementById('vis_show').checked, min:Math.min(250,Math.max(1,parseInt(v('vis_min'),10)||10)), text}});
+  const data=Object.assign({}, base, {visitorLine:{show:document.getElementById('vis_show').checked, map:!!(document.getElementById('vis_map')||{}).checked, min:Math.min(250,Math.max(1,parseInt(v('vis_min'),10)||10)), text}});
   DATA.settings=data; postSection('settings',data,'Visitor line');
 };
 window.visReset=async()=>{
@@ -2248,28 +2511,219 @@ window.inxSend=async(all)=>{
   INX.busy=false; if(current==='indexnow') renderIndexNow();
 };
 
+// ---- Files (/uploads: list, upload, copy link, replace a PDF/PPTX, delete) ----
+const FLS = {data:null, err:'', busy:false, loading:false};
+// Where a content section shows up, for the "Used on" line (section -> admin page).
+const FILE_SECTION_PAGE = {publications:['Publications','publications'], about:['Experience or About page','exp'], documents:['CV and documents','documents'],
+  hero:['Top of the page','hero'], gallery:['Photos page','gallery'], blog:['Blog posts','blog'], news:['News','news'], highlights:['Awards & Honors','highlights'],
+  service:['Experience','exp'], leadership:['Leadership roles','leadership'], software:['Tools & Benchmarks','software'], customSections:['Extra homepage sections','custom'],
+  settings:['Site settings','settings'], identity:['Name and IDs','identity'], media:['Press articles','media'], faq:['FAQ page','faq'], research:['Research','research'],
+  footer:['Footer','footer'], consultation:['Contact','consultation'], socials:['Profile links','socials'], seo:['Search and sharing','settings:seo']};
+function fileSize(n){ n=+n||0; return n>=1048576 ? (Math.round(n/104857.6)/10)+' MB' : n>=1024 ? Math.round(n/1024)+' KB' : n+' bytes'; }
+function fileKind(ext){ return /^(pdf|pptx)$/.test(ext) ? 'slides' : /^(mp4|webm)$/.test(ext) ? 'video' : /^(jpe?g|png|webp|gif)$/.test(ext) ? 'image' : ''; }
+function fileUsed(used){
+  if(!used || !used.length) return `<span class="chip">Not linked anywhere</span>`;
+  return 'Used on: '+used.map(sec=>{ const m=FILE_SECTION_PAGE[sec]; return m ? `<button type="button" class="linkbtn" onclick="navGo('${m[1]}')">${escA(m[0])}</button>` : escA(sec); }).join(', ');
+}
+async function flsLoad(){
+  FLS.err='';
+  try{
+    const r=await fetch('index.php?action=files_list',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({csrf:CSRF})});
+    const j=await r.json(); if(!j.ok) throw new Error(j.error||'failed'); FLS.data=j;
+  }catch(e){ FLS.data=null; FLS.err=String(e.message||e); }
+  if(current==='files') renderFiles();
+}
+function renderFiles(){
+  const d=FLS.data;
+  let h=`<h2>Files</h2><p class="lead intro">Upload, replace and delete files.</p>`;
+  h+=`<div class="item" data-files><div class="item-head"><b>Upload a file</b></div>`+
+    `<p class="lead" style="margin:4px 0 8px">PDF or PowerPoint (up to 50 MB), image (JPG, PNG, WebP or GIF, up to 8 MB) or video (MP4 or WebM, up to 200 MB).</p>`+
+    `<label for="fl_folder">Folder</label><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="fl_folder" class="nodirty" style="flex:1 1 200px;margin:0">`+
+      `<option value="">Automatic (by file type: images, documents, slides, videos)</option>`+((d&&d.folders)||[]).map(f=>`<option value="${escA(f)}" ${FLS.folder===f?'selected':''}>uploads/${escA(f)}/</option>`).join('')+`</select>`+
+      `<button type="button" onclick="flsNewFolder()">New folder</button>`+(FLS.folder?`<button type="button" class="del" onclick="flsDelFolder('${escA(FLS.folder)}')">Delete this folder</button>`:'')+`</div>`+
+    `<label for="fl_name">Readable name (optional)<span class="hint">Used in the file's address, for example "poster workshop slides". Images keep a short random name.</span></label><input id="fl_name" class="nodirty" maxlength="40" placeholder="poster workshop slides">`+
+    `<div style="margin-top:10px"><button type="button" class="primary" data-direct="1" ${FLS.busy?'disabled':''} onclick="document.getElementById('fl_pick').click()">${FLS.busy?'Uploading…':'Choose a file and upload'}</button>`+
+    `<input type="file" id="fl_pick" class="nodirty" hidden accept=".pdf,.pptx,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm" onchange="flsUpload(this)"></div>`+
+    `<div id="fl_last">${FLS.last?`<p class="lead" style="margin:10px 0 0;color:#5fd49a" role="status">Uploaded: <a href="${escA(FLS.last)}" target="_blank" rel="noopener">${escA(FLS.last)}</a> <button type="button" onclick="flsCopy('${escA(FLS.last)}')">Copy link</button></p>`:''}</div>`+
+    `<details class="more"><summary>How to use a file's link</summary><p class="lead" style="margin:8px 0 4px">Click <b>Copy link</b>, then paste it into a link box, for example a paper's Slides box. In a text line, such as a workshop under Teaching &amp; Mentoring, write it as <code>[Workshop title](/uploads/…pdf)</code>.</p></details></div>`;
+  h+=`<div class="item" data-files><div class="item-head"><b>Your uploaded files</b></div>`;
+  if(!d && !FLS.err) h+=`<p class="lead" role="status">Loading…</p>`;
+  else if(FLS.err) h+=`<p class="lead" style="color:#ff6b6b" role="alert">Could not load the files (${escA(FLS.err)}). <button type="button" onclick="flsReload()">Try again</button></p>`;
+  else if(!d.uploads.length) h+=`<p class="lead">No uploaded files yet.</p>`;
+  else h+=(d.uploads.length>6?`<div style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:4px 0 8px"><input id="fl_q" class="nodirty" type="search" placeholder="Find a file by name" aria-label="Find a file by name" style="flex:1 1 220px;margin:0" oninput="flsFilter()">`+
+      `<label style="display:flex;align-items:center;gap:6px;margin:0;text-transform:none;font-size:14px"><input type="checkbox" id="fl_unused" class="nodirty" style="width:auto" onchange="flsFilter()"> Only files not linked anywhere</label>`+
+      `<small id="fl_count" style="margin:0">${d.uploads.length} files</small></div>`:'')+
+    `<ul class="filelist" style="list-style:none;margin:0;padding:0">`+d.uploads.map(f=>{
+      const canReplace=/^(pdf|pptx)$/.test(f.ext);
+      return `<li data-file="${escA(f.name)}" data-unused="${f.used&&f.used.length?'0':'1'}" style="border-top:1px solid #23263a;padding:10px 0;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">`+
+        `<div style="flex:1 1 260px;min-width:0"><a href="${escA(f.url)}" target="_blank" rel="noopener" style="word-break:break-all">${escA(f.name)}</a><br><small style="margin:0">${escA(fileSize(f.size))} · ${escA(new Date(f.time*1000).toLocaleDateString('en',{dateStyle:'medium'}))} · ${fileUsed(f.used)}</small></div>`+
+        `<div class="acts" style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" onclick="flsCopy('${escA(f.url)}')">Copy link</button>`+
+        (canReplace?`<button type="button" onclick="flsPickReplace('${escA(f.name)}')">Replace</button>`:'')+
+        `<button type="button" class="del" onclick="flsDelete('${escA(f.name)}')">Delete</button></div></li>`;
+    }).join('')+`</ul><input type="file" id="fl_rep" class="nodirty" hidden accept=".pdf,.pptx" onchange="flsReplace(this)">`+
+    `<small>Replace keeps the same link, so nothing else needs to change. It works for PDF and PowerPoint files; for an image or video, upload a new file and change the link.</small>`;
+  h+=`</div>`;
+  if(d && d.site && d.site.length){
+    h+=`<details class="more" data-files-site><summary>Files that come with the website upload (${d.site.length})</summary>`+
+      `<p class="lead" style="margin:8px 0">Your paper PDFs and slides in /papers and /slides. They are part of the website files, so the next website upload replaces them: change them by sending the new file to whoever builds the website, or upload a new file above and change the link.</p>`+
+      `<ul style="list-style:none;margin:0;padding:0">`+d.site.map(f=>`<li style="border-top:1px solid #23263a;padding:8px 0;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center"><div style="flex:1 1 260px;min-width:0"><a href="${escA(f.url)}" target="_blank" rel="noopener" style="word-break:break-all">${escA(f.url)}</a><br><small style="margin:0">${escA(fileSize(f.size))} · ${fileUsed(f.used)}</small></div><button type="button" onclick="flsCopy('${escA(f.url)}')">Copy link</button></li>`).join('')+`</ul></details>`;
+  }
+  app().innerHTML=h; decorate();
+  const fs=document.getElementById('fl_folder'); if(fs) fs.onchange=()=>{ FLS.folder=fs.value||null; renderFiles(); };
+  if(d && (FLS.folder)) flsFilter();
+  if(!d && !FLS.err && !FLS.loading){ FLS.loading=true; flsLoad().finally(()=>{ FLS.loading=false; }); }
+}
+window.flsReload=()=>{ FLS.data=null; FLS.err=''; renderFiles(); };
+async function flsPost(action, body){ const r=await fetch('index.php?action='+action,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(Object.assign({csrf:CSRF},body||{}))}); return r.json(); }
+// New folder: lowercase letters, digits and hyphens; "talks/2026" makes a folder inside another.
+async function newFolderPrompt(base){
+  const raw=window.prompt('Name of the new folder (lowercase letters, digits and hyphens, for example poster-workshop):', base?base+'/':'');
+  if(raw==null) return null;
+  const name=String(raw).trim().toLowerCase().replace(/\s+/g,'-').replace(/^\/+|\/+$/g,'');
+  if(!name) return null;
+  const j=await flsPost('files_mkdir',{folder:name});
+  if(!j.ok){ toast('Error: '+(j.error||'could not create the folder')); return null; }
+  toast('Folder uploads/'+j.folder+'/ created ✓'); return j.folder;
+}
+window.flsNewFolder=async()=>{ const f=await newFolderPrompt(''); if(f){ FLS.folder=f; FLS.data=null; renderFiles(); } };
+window.flsDelFolder=async(f)=>{
+  if(!window.confirm('Delete the empty folder uploads/'+f+'/?')) return;
+  const j=await flsPost('files_rmdir',{folder:f});
+  if(j.ok){ toast('Folder deleted ✓'); FLS.folder=null; FLS.data=null; renderFiles(); } else toast('Error: '+(j.error||'could not delete'));
+};
+window.flsFilter=()=>{
+  const q=((document.getElementById('fl_q')||{}).value||'').trim().toLowerCase(), un=!!(document.getElementById('fl_unused')||{}).checked;
+  const fo=FLS.folder||'';
+  let n=0; document.querySelectorAll('.filelist > li[data-file]').forEach(li=>{ const show=(!q || li.dataset.file.toLowerCase().includes(q)) && (!un || li.dataset.unused==='1') && (!fo || li.dataset.file.startsWith(fo+'/')); li.style.display=show?'':'none'; if(show) n++; });
+  const c=document.getElementById('fl_count'); if(c) c.textContent=n+' of '+document.querySelectorAll('.filelist > li[data-file]').length+' files';
+};
+window.flsCopy=async(u)=>{
+  try{ await navigator.clipboard.writeText(u); toast('Link copied: '+u); return; }catch(_){}
+  // Older browsers, or no clipboard permission: copy through a hidden text box, else show the link.
+  try{ const t=document.createElement('textarea'); t.value=u; t.className='nodirty'; t.setAttribute('readonly',''); t.style.position='fixed'; t.style.opacity='0'; document.body.appendChild(t); t.select();
+    const done=document.execCommand('copy'); t.remove(); if(done){ toast('Link copied: '+u); return; } }catch(_){}
+  window.prompt('Copy this link:', u);
+};
+window.flsUpload=(fi)=>{
+  const f=fi.files[0]; fi.value=''; if(!f) return;
+  const ext=(f.name.split('.').pop()||'').toLowerCase(), kind=fileKind(ext);
+  if(!kind){ toast('Use a PDF, PowerPoint (.pptx), image or video file'); return; }
+  const nm=(document.getElementById('fl_name')||{}).value||'';
+  FLS.busy=true; renderFiles();
+  const fold=(document.getElementById('fl_folder')||{}).value||'';
+  FLS.folder=fold||null;
+  const extra=Object.assign({folder:fold||autoFolder(kind)}, nm && kind!=='image' ? {name:nm} : {});
+  uploadFileFull(f, kind, extra, j=>{
+    FLS.last=j.url; FLS.data=null; FLS.busy=false; renderFiles();
+  }).finally(()=>{ if(FLS.busy){ FLS.busy=false; renderFiles(); } });
+};
+window.flsPickReplace=(name)=>{ FLS.replace=name; const i=document.getElementById('fl_rep'); if(i) i.click(); };
+window.flsReplace=(fi)=>{
+  const f=fi.files[0]; fi.value=''; const name=FLS.replace; if(!f || !name) return;
+  const ext=(f.name.split('.').pop()||'').toLowerCase(), old=(name.split('.').pop()||'').toLowerCase();
+  if(ext!==old){ toast('Pick a .'+old+' file to replace '+name); return; }
+  if(!window.confirm('Replace '+name+' with '+f.name+'?\n\nThe link stays the same, so every page that links to it shows the new file.')) return;
+  uploadFileFull(f, 'slides', {replace:name}, j=>{ toast('Replaced ✓ Same link: '+j.url); FLS.data=null; renderFiles(); });
+};
+window.flsDelete=async(name)=>{
+  const send=async(force)=>{ const r=await fetch('index.php?action=files_delete',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({csrf:CSRF,name,force})}); return r.json(); };
+  if(!window.confirm('Delete '+name+'?\n\nThis cannot be undone.')) return;
+  try{
+    let j=await send(false);
+    if(!j.ok && j.used){
+      const where=j.used.map(s=>(FILE_SECTION_PAGE[s]||[s])[0]).join(', ');
+      if(!window.confirm(name+' is still linked from: '+where+'.\n\nIf you delete it, those links stop working. Delete anyway?')) return;
+      j=await send(true);
+    }
+    if(j.ok){ toast('Deleted ✓'); FLS.data=null; renderFiles(); } else toast('Error: '+(j.error||'could not delete'));
+  }catch(e){ toast('Network error'); }
+};
+
+// ---- File picker: every "Upload" button next to a link box opens it ----
+// Shows the folder this page uploads to (autoFolder), the files already there (pick one to use its link),
+// other folders, "New folder", and "Upload a new file here" (the button's own upload then runs as before).
+const PICK_EXT = {image:/^(jpe?g|png|webp|gif)$/, pdf:/^pdf$/, slides:/^(pdf|pptx)$/, video:/^(mp4|webm)$/};
+function pickGroup(fi){ const a=(fi.getAttribute('accept')||'').toLowerCase(); return /image/.test(a)?'image':/video|mp4|webm/.test(a)?'video':/pptx|presentation/.test(a)?'slides':'pdf'; }
+const PICK = {open:false};
+document.addEventListener('click', e=>{
+  const b=e.target && e.target.closest ? e.target.closest('button.up') : null;
+  if(!b || b.dataset.direct==='1') return;
+  const fi=b.nextElementSibling; if(!fi || fi.type!=='file') return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  openPicker(b, fi);
+}, true);
+async function openPicker(btn, fi){
+  const group=pickGroup(fi), handler=fi.getAttribute('onchange')||'';
+  const kind=/Headshot/.test(handler)?'headshot':group;
+  const row=btn.parentNode, target=row ? row.querySelector('input:not([type=file])') : null;
+  Object.assign(PICK, {open:true, btn, fi, group, kind, target, folder:autoFolder(kind), canUse:!!target && !/BodyImage|Headshot/.test(handler), data:null});
+  pickerRender();
+  try{ const j=await flsPost('files_list',{}); if(j.ok){ PICK.data=j; FLS.data=j; } else PICK.err=j.error||'failed'; }catch(_){ PICK.err='Network error'; }
+  if(PICK.open) pickerRender();
+}
+function pickerClose(){ PICK.open=false; const m=document.getElementById('picker'); if(m) m.remove(); if(PICK.btn) PICK.btn.focus(); }
+function pickerRender(){
+  let m=document.getElementById('picker');
+  if(!m){ m=document.createElement('div'); m.id='picker'; m.setAttribute('role','dialog'); m.setAttribute('aria-modal','true'); m.setAttribute('aria-labelledby','pk_t');
+    m.style.cssText='position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;padding:6vh 12px;overflow:auto';
+    m.addEventListener('click',e=>{ if(e.target===m) pickerClose(); });
+    m.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.stopPropagation(); pickerClose(); } });
+    document.body.appendChild(m); }
+  const d=PICK.data, ext=PICK_EXT[PICK.group]||/./;
+  const folders=[...new Set([...(d&&d.folders)||[], PICK.folder])].filter(Boolean).sort();
+  const files=d ? d.uploads.filter(f=>ext.test(f.ext) && (f.name.startsWith(PICK.folder+'/'))) : [];
+  const what={image:'image',pdf:'PDF',slides:'PDF or PowerPoint file',video:'video'}[PICK.group];
+  m.innerHTML=`<div class="item" style="max-width:640px;width:100%;margin:0;background:var(--panel);box-shadow:0 10px 40px rgba(0,0,0,.5)">`+
+    `<div class="item-head"><b id="pk_t">Choose a ${escA(what)}</b><button type="button" onclick="pickerClose()" aria-label="Close">Close</button></div>`+
+    `<label for="pk_folder">Folder</label><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="pk_folder" class="nodirty" style="flex:1 1 220px;margin:0">${folders.map(f=>`<option value="${escA(f)}" ${f===PICK.folder?'selected':''}>uploads/${escA(f)}/${f===autoFolder(PICK.kind)?' (this page\'s folder)':''}</option>`).join('')}</select>`+
+    `<button type="button" onclick="pickerNewFolder()">New folder</button></div>`+
+    `<div style="margin:14px 0"><button type="button" class="primary" id="pk_up" onclick="pickerUpload()">Upload a new ${escA(what)} to uploads/${escA(PICK.folder)}/</button></div>`+
+    (PICK.canUse ? `<b style="font-size:14px">Or use a file already in this folder</b>`+
+      (!d ? (PICK.err?`<p class="lead" role="alert">Could not load the files (${escA(PICK.err)}).</p>`:`<p class="lead" role="status">Loading…</p>`) :
+       files.length ? `<ul style="list-style:none;margin:6px 0 0;padding:0;max-height:45vh;overflow:auto">`+files.map(f=>`<li style="border-top:1px solid var(--line);padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><a href="${escA(f.url)}" target="_blank" rel="noopener" style="flex:1 1 240px;min-width:0;word-break:break-all">${escA(f.name.split('/').pop())}</a><small style="margin:0">${escA(fileSize(f.size))}</small><button type="button" onclick="pickerUse('${escA(f.url)}')">Use this file</button></li>`).join('')+`</ul>`
+       : `<p class="lead" style="margin:6px 0">No ${escA(what)} in this folder yet.</p>`) : '')+
+    `</div>`;
+  const sel=m.querySelector('#pk_folder'); if(sel) sel.onchange=()=>{ PICK.folder=sel.value; pickerRender(); };
+  const first=m.querySelector('#pk_up'); if(first && !m.contains(document.activeElement)) first.focus();
+}
+window.pickerClose=pickerClose;
+window.pickerUpload=()=>{ const fi=PICK.fi; UP.folder=PICK.folder; PICK.open=false; const m=document.getElementById('picker'); if(m) m.remove(); fi.click(); window.addEventListener('focus',()=>setTimeout(()=>{ if(!fi.files || !fi.files.length) UP.folder=null; },800),{once:true}); };
+window.pickerUse=(url)=>{ const t=PICK.target; if(t){ t.value=url; t.dispatchEvent(new Event('input',{bubbles:true})); t.dispatchEvent(new Event('change',{bubbles:true})); if(typeof markDirty==='function') markDirty(); } toast('Using '+url); pickerClose(); };
+window.pickerNewFolder=async()=>{ const f=await newFolderPrompt(PICK.folder); if(f){ PICK.folder=f; if(PICK.data && !PICK.data.folders.includes(f)) PICK.data.folders.push(f); pickerRender(); } };
+
 // ---- Metrics ----
 function renderMetrics(){
   const m = DATA.metrics || {citations:0,hIndex:0,works:0};
   const auto = m.auto===true;
-  app().innerHTML = `<h2>Research Metrics</h2><p class="lead intro">Your citations and h-index, from OpenAlex once a day. They show as one small line under the Publications heading.</p>`+
+  const scholar=(listOf('socials','items',{items:[]})||[]).find(x=>x && /scholar\.google/i.test(String(x.url||'')));
+  const scholarUrl=(scholar && scholar.url) || m.profileUrl || 'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en';
+  const opt=(val,on,title,line)=>`<label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;font-size:15px;color:var(--text);margin:8px 0;padding:10px 12px;border:1px solid ${on?'var(--accent2)':'var(--line)'};border-radius:10px;cursor:pointer"><input type="radio" name="m_mode" value="${val}" style="width:auto;margin-top:4px" ${on?'checked':''} onchange="document.getElementById('m_auto').checked=(this.value==='openalex'); renderMetricsMode();"> <span><b>${title}</b><br><small style="margin:0">${line}</small></span></label>`;
+  app().innerHTML = `<h2>Research Metrics</h2><p class="lead intro">Your citations and h-index, shown as one small line under the Publications heading.</p>`+
     `<div class="item">`+
-    `<label style="display:flex;align-items:center;gap:8px;font-size:14px;color:#e8e8ef"><input type="checkbox" id="m_auto" style="width:auto" onchange="renderMetricsMode()" ${auto?'checked':''}> Update automatically from OpenAlex (using your ORCID)</label>`+
-    `<small>Automatic: the website updates the numbers itself once a day from OpenAlex; no rebuild needed. OpenAlex usually reports <b>fewer</b> citations than Google Scholar. Leave it off to show your own Google Scholar numbers.</small>`+
+    `<p class="lead" style="margin:0 0 4px" data-m-now>Your site shows: <b>${auto?'OpenAlex numbers (automatic)':escA((m.source||'Google Scholar')+' numbers you typed')}</b>.</p>`+
+    `<b style="display:block;margin-top:10px">Where should your citation numbers come from?</b>`+
+    opt('scholar',!auto,'Google Scholar (I type the numbers)','Usually the highest numbers. Update them whenever you like.')+
+    opt('openalex',auto,'OpenAlex (automatic, once a day)','Updated by your website from your ORCID. OpenAlex usually counts fewer citations than Google Scholar.')+
+    `<input type="checkbox" id="m_auto" hidden ${auto?'checked':''}>`+
     `<div id="m_live" style="${auto?'':'display:none'};margin-top:12px"><div id="m_live_box" aria-live="polite"><small>Loading the current OpenAlex numbers…</small></div></div>`+
     `<div id="m_manual" style="${auto?'display:none':''};margin-top:12px">`+
-    `<label>Citations</label><input id="m_citations" type="number" value="${escA(m.citations??'')}">`+
-    `<label>h-index</label><input id="m_hIndex" type="number" value="${escA(m.hIndex??'')}">`+
+    `<p class="lead" style="margin:0 0 6px"><a href="${escA(scholarUrl)}" target="_blank" rel="noopener">Open your Google Scholar profile ↗</a> and copy the "Cited by" total (All) and the h-index (All).</p>`+
+    `<label for="m_citations">Citations</label><input id="m_citations" type="number" min="0" value="${escA(auto?'':(m.citations??''))}" placeholder="for example 250">`+
+    `<label for="m_hIndex">h-index</label><input id="m_hIndex" type="number" min="0" value="${escA(auto?'':(m.hIndex??''))}" placeholder="for example 6">`+
     `<label>Number of works (not shown on the homepage)</label><input id="m_works" type="number" value="${escA(m.works??'')}">`+
-    `<label>Source (named in the metrics line, e.g. Google Scholar or OpenAlex)</label><input id="m_source" value="${escA(m.source||'Google Scholar')}">`+
-    `<label>Profile link (where the numbers come from)</label><input id="m_profile" value="${escA(m.profileUrl||'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en')}">`+
+    `<details class="more"><summary>Source name and link</summary>`+
+    `<label for="m_source">Source (named in the line on your site)</label><input id="m_source" value="${escA(!auto && m.source ? m.source : 'Google Scholar')}">`+
+    `<label for="m_profile">Link (where the numbers come from)</label><input id="m_profile" value="${escA(!auto && m.profileUrl ? m.profileUrl : scholarUrl)}">`+
+    `</details>`+
     `<label>Numbers as of (like 2026-11-21; shown as "updated Mon YYYY"). Last saved: ${escA(m.updated||'never')}</label><input id="m_updated" value="${escA(new Date().toISOString().slice(0,10))}" placeholder="YYYY-MM-DD">`+
     `</div></div>`+
     `<div class="bar"><button class="primary" onclick="saveMetrics()">Save Metrics</button></div>`+
-    `<small>Manual tip: open your Google Scholar profile and copy the "Cited by" total and h-index here.</small>`;
+    ``;
   loadMetricsLive(false);
 }
-window.renderMetricsMode=()=>{ const on=document.getElementById('m_auto').checked; document.getElementById('m_manual').style.display = on?'none':''; document.getElementById('m_live').style.display = on?'':'none'; };
+window.renderMetricsMode=()=>{ const on=document.getElementById('m_auto').checked; document.getElementById('m_manual').style.display = on?'none':''; document.getElementById('m_live').style.display = on?'':'none';
+  document.querySelectorAll('input[name=m_mode]').forEach(r=>{ r.closest('label').style.borderColor = r.checked?'var(--accent2)':'var(--line)'; });
+  if(typeof markDirty==='function') markDirty(); };
 // Current numbers served by api/metrics.php (cached on the server, refreshed once a day).
 async function loadMetricsLive(refresh){
   const box=document.getElementById('m_live_box'); if(!box) return;
@@ -2291,6 +2745,7 @@ window.loadMetricsLive=loadMetricsLive;
 window.saveMetrics=()=>{
   const prev = DATA.metrics||{};
   const auto = document.getElementById('m_auto').checked;
+  if(!auto && !(parseInt(document.getElementById('m_citations').value)>=0 && document.getElementById('m_citations').value!=='')){ toast('Type your citations from Google Scholar first'); document.getElementById('m_citations').focus(); return false; }
   const data = auto
     ? { auto:true, source:'OpenAlex' }
     : Object.assign({}, prev, {
@@ -2337,7 +2792,7 @@ function renderHero(){
     `<input type="hidden" id="h_name" value="${escA(h.name)}">`+
     `<label for="h_line2" style="margin-top:0">Title line under your name<span class="hint">Also shown on the About page.</span></label><input id="h_line2" value="${escA(h.title||h.titleLine||h.line2)}">`+
     `<label for="h_desc">Intro paragraph<span class="hint">The paragraph under your name at the top of the homepage.</span></label><textarea id="h_desc" style="min-height:120px">${escA(h.description)}</textarea>`+
-    `<label for="h_highlights">Highlights under the intro (optional, one per line)<span class="hint">They show as one short line under the intro. To add a link, write the text, a bar, then the link: Distinguished Paper Award | /publications/carbon-taxed-transformers/</span></label><textarea id="h_highlights" style="min-height:90px">${escA(hl)}</textarea>`+
+    hlEditor(hl)+
     `</div>`+headshotField('h',h.photo,h.photoSet,h.photoAlt)+
     `<div id="setslot"></div>`+
     `<p class="ro">The buttons under your intro come from <button type="button" class="linkbtn" onclick="navGo('documents')">CV and documents</button>. Your name comes from <button type="button" class="linkbtn" onclick="navGo('identity:basic')">Name, email and ORCID</button>.</p>`+
@@ -2444,7 +2899,7 @@ const FIELD_LABELS = {
     companion_of:['Belongs to this paper','For a poster or short version. Pick the main paper.'], track:['Track','For example: Research Track, Tool Track, Doctoral Symposium.'],
     keywords:['Keywords for search engines','One per line.'], display_keywords:['Keywords to show instead of the tags','Optional. Separated by commas.'],
     relevant_to:['Who this helps','One per line. Used by search tools.'], problem:['The problem it solves','One sentence. Used by search tools.'],
-    tool_name:['Name of the tool from this paper','For example CLEAR. Kept for your records; papers no longer show tool links.'], bibtex:['BibTeX','Made for you when empty.'],
+    seo_title:['Short title for search results (optional)','At most 60 characters, for example "LLMs for Generating Semantic and Cross-Language Clones". Search engines show it; your pages and shared links keep the full title.'], tool_name:['Name of the tool from this paper','For example CLEAR. Kept for your records; papers no longer show tool links.'], bibtex:['BibTeX','Made for you when empty.'],
     pages:['Pages'], first_page:['First page'], last_page:['Last page'], venue_full:['Full venue name','For example: Proceedings of the ACM on Software Engineering.'],
     publisher:['Publisher','For example: IEEE or ACM.'], volume:['Volume'], issue:['Issue'], published_date:['Date published','Like 2026-07-15.'], issn:['ISSN'],
     handle:['Library link','For a thesis, like https://hdl.handle.net/10388/16429. A thesis needs this instead of a DOI.'], institution:['University','The university that gave the degree.'],
@@ -2482,8 +2937,8 @@ const VIEW_LABELS = {
 };
 // Field groups in each list row: open groups first, then folds. Any field not listed goes into More details.
 const FIELD_GROUPS = {
-  publications:{ open:[['The basics',['title','authors','venue','venue_short','year','type','selected','award','venue_rank']],['Links and files',['doi','arxiv','pdf','slides_url','video','code_url','tool_url','artifact_url','dataset_url']],['Summary and topics',['abstract','description','tags','ml_topics','my_role']]],
-    more:['slug','authors_full','equal_contribution','companion_of','track','keywords','display_keywords','relevant_to','problem','tool_name','bibtex'],
+  publications:{ open:[['The basics',['title','authors','venue','venue_short','year','type','selected','award','venue_rank']],['Links and files',['pdf','arxiv','slides_url','video','doi','artifact_url','code_url','tool_url','dataset_url']],['Summary and topics',['abstract','description','tags','ml_topics','my_role']]],
+    more:['seo_title','slug','authors_full','equal_contribution','companion_of','track','keywords','display_keywords','relevant_to','problem','tool_name','bibtex'],
     closed:[['Citation details',['pages','venue_full','publisher','volume','issue','first_page','last_page','published_date','issn']],['Only for a thesis',['handle','institution','dissertation_name','in_support_of','degree']]], notused:['preprint'] },
   highlights:{ open:[['',['title','year','date','kind','organization','link','paper_slug','pinned']]], more:['description'], notused:['image'] },
   news:{ open:[['',['date','title','url','paper_slug','tag','pinned']]], more:['links'], notused:['icon','description'] },
@@ -2662,7 +3117,7 @@ const HOWTO = {
   hero:'Change the text and click <b>Save top of the page</b>. For a new photo, click <b>Upload new profile photo</b>, pick a file, then save.',
   'identity:basic':'Change a field and click <b>Save name and email</b>. Every page uses the new value at once.',
   identity:'Change a field and click <b>Save Identity</b>. Most fields here are only read by search engines and AI tools.',
-  'settings:latest':'Tick "Show in the Latest list" on a News item, award, leadership role or service item. Then set how many show here and save.',
+  'settings:latest':'Tick the items you want under "Choose what shows", set how many show, then click Save.',
   documents:'Click <b>+ Add document</b>, pick the kind, click <b>Upload PDF</b>, then <b>Save Documents</b>. To replace a file, upload again on that row and save.',
   research:'Edit the statement or a theme card, then <b>Save Research</b>. Use <b>Add a paper</b> to link a theme to its papers.',
   publications:'Click <b>+ Add paper</b>. Fill in title, authors, venue and year, then <b>Save Publications</b>. Tick <b>Feature on the homepage</b> for your top papers. Only add published or accepted papers.<br><br>The page address is filled in from the title on the first save. Keep it afterwards so links keep working. Put a replication package (for example on Zenodo) in <b>Replication package</b> on its paper, not as a new entry. A thesis needs a library link instead of a DOI. A paper that would break the pages is refused, and you are told why.',
@@ -2904,6 +3359,7 @@ window.savePage = async () => {
   if (setsChanged) { const r = await saveSettings({partial:true, label:label+' settings'}); if (r) commitDefaults(P.sets); ok = !!r && ok; }
   if (P.heads && changedAny(headIds(P))) { const r = await saveHeadings({partial:true, label:label+' heading'}); if (r) { commitDefaults(headIds(P)); refreshHeadSummary(P); } ok = !!r && ok; }
   else if (P.editor === null && !setsChanged) toast('Nothing to save');
+  if (LP.changed.size) { const r = await lpSave(); ok = r && ok; }
   if (ok) { DIRTY = false; const b = mainSave(); if (b) b.classList.remove('dirty'); }
   return ok;
 };
@@ -2930,6 +3386,7 @@ function renderSectionInner(){
   if(current==='maintenance'){ renderMaintenance(); return; }
   if(current==='visitors'){ VIS.data=null; VIS.err=''; renderVisitors(); return; }
   if(current==='indexnow'){ INX.data=null; INX.err=''; renderIndexNow(); return; }
+  if(current==='files'){ FLS.data=null; FLS.err=''; renderFiles(); return; }
   if(current==='documents'){ renderDocuments(); return; }
   if(current==='software'){ renderSoftware(); return; }
   if(current==='skills'){ renderSkills(); return; }
@@ -3188,6 +3645,7 @@ function renderStart(){
     tile('Add an award','Awards and scholarships',"openNew('highlights',{kind:'award',year:String(new Date().getFullYear())})")+
     tile('Write a blog post','It starts as a draft',"openNew('blog',{draft:true,date:todayISO()})")+
     tile('Upload a new CV','Replaces your CV file',"startTask('cv')")+
+    tile('Upload or replace a file','PDFs, slides, images',"navGo('files')")+
     tile('Change your intro or photo','Top of the page',"navGo('hero',()=>focusEl('h_desc'))")+
     tile('Add a job or role','Experience',"navGo('exp')")+
     tile('Add a talk','Experience, Invited Talks',"openNew('service:talk',{})")+
@@ -3230,7 +3688,7 @@ window.startTask=(k)=>{
 // ==== Find ====
 const KEYWORDS = {'service:reviewing':'reviewer journal conference TSE TOSEM program committee', documents:'cv resume pdf statement', highlights:'award prize scholarship nomination',
   leadership:'gsa president', 'service:committees':'committee senate council seat', hero:'intro photo picture headshot title', 'settings:seo':'google search title description sharing',
-  layout:'hide show order', consultation:'email contact form', socials:'scholar linkedin github orcid profile', visitors:'statistics countries', footer:'land acknowledgement treaty copyright', privacy:'privacy cookies gdpr data analytics policy', indexnow:'indexnow bing index crawl submit search engines update', maintenance:'backup restore offline update',
+  layout:'hide show order', consultation:'email contact form', socials:'scholar linkedin github orcid profile', visitors:'statistics countries', files:'files upload delete replace pdf slides pptx powerpoint image video document', footer:'land acknowledgement treaty copyright', privacy:'privacy cookies gdpr data analytics policy', indexnow:'indexnow bing index crawl submit search engines update', maintenance:'backup restore offline update',
   metrics:'citations h-index openalex', 'settings:latest':'pinned latest', 'settings:tags':'tags topics keywords', 'about:page':'biography about', 'identity:basic':'name email orcid published'};
 let FIND_RES=[];
 function findIndex(){

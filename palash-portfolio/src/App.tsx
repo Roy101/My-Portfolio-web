@@ -94,7 +94,8 @@ const DEFAULT_TITLE_LINE = "PhD Researcher in Computer Science · University of 
 // Owner identity (admin: Identity; same fallbacks as scripts/generate-seo.mjs). `ID` is set from
 // the content at the top of App's render, before any component that reads it renders.
 type Identity = { name: string; orcid: string; email: string; publishedAs: string; names: string[] };
-const ID_DEFAULT: Identity = { name: "Palash Ranjan Roy", orcid: "0000-0001-9470-4233", email: "palash.roy@usask.ca", publishedAs: "Palash Roy / Palash R. Roy", names: [] };
+// The built-in email is kept reversed in the code, so it is not in the JavaScript file as plain text.
+const ID_DEFAULT: Identity = { name: "Palash Ranjan Roy", orcid: "0000-0001-9470-4233", email: "ac.ksasu@yor.hsalap".split("").reverse().join(""), publishedAs: "Palash Roy / Palash R. Roy", names: [] };
 let ID: Identity = ID_DEFAULT;
 // CV link labels (admin: Footer -> CV link labels), set with ID.
 let CV_LABELS = { nav: "CV", footer: "" };
@@ -1563,6 +1564,31 @@ function RoleRows({ rows }: { rows: RoleRow[] }) {
 // ---------------------------------------------------------------------------
 // Contact
 // ---------------------------------------------------------------------------
+// Booking card in Contact (admin: Contact > Booking): shown when consultation.bookingUrl is set, in
+// place of the message form (the form can stay under it: consultation.showForm). Paragraphs are
+// separated by a blank line and may use [links](…) and **bold**; points are the topics list.
+function BookingCard({ c }: { c: any }) {
+  const url = fieldStr(c?.bookingUrl) ? normUrl(fieldStr(c.bookingUrl)) || "" : "";
+  if (!url) return null;
+  const title = noEmoji(c.bookingTitle) || "Book a conversation";
+  const paras = String(c.bookingText || "").split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+  const points: string[] = (Array.isArray(c.points) ? c.points : []).map((x: any) => noEmoji(x)).filter(Boolean);
+  const lead = noEmoji(c.pointsTitle) || "";
+  const label = noEmoji(c.buttonLabel) || "Book a time";
+  return (
+    <div className="booking-card">
+      <h3 className="sub-title" style={{ marginTop: 0 }}>{title}</h3>
+      {paras.map((x, i) => <p key={i} className="mt-0 mb-3">{rich(x)}</p>)}
+      {points.length > 0 && <>{lead && <p className="mt-4 mb-2 font-medium">{lead}</p>}<ul className="booking-points">{points.map((x, i) => <li key={i}>{rich(x)}</li>)}</ul></>}
+      {noEmoji(c.bookingClosing) && <p className="mt-4 mb-0">{rich(noEmoji(c.bookingClosing))}</p>}
+      <p className="mt-5 mb-0">
+        <a href={url} className="btn btn-solid" target="_blank" rel="noopener noreferrer" aria-label={`${label} (opens the booking calendar in a new tab)`}>{label}</a>
+      </p>
+      <p className="tiny muted mt-2 mb-0">{noEmoji(c.bookingNote) || "Opens my Google Calendar booking page. Pick a time that suits you."}</p>
+    </div>
+  );
+}
+
 function ContactForm({ successText }: { successText?: string }) {
   const [status, setStatus] = useState<"idle" | "sending" | "ok" | "error">("idle");
   const [err, setErr] = useState("");
@@ -1638,6 +1664,26 @@ function ContactForm({ successText }: { successText?: string }) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Email links without the address in the page code (spam robots read the HTML). The page first has a
+// link "Email" to the contact form carrying the address scrambled (data-em: base64 of the reversed
+// address); in a visitor's browser it then becomes the real mailto link. The prerender (webdriver)
+// and the admin's homepage snapshot keep the scrambled form, so the saved HTML never holds the address.
+// The static pages do the same with a few lines of script (EM_JS in scripts/generate-seo.mjs).
+// ---------------------------------------------------------------------------
+const emEnc = (e: string) => { try { return btoa(String(e).split("").reverse().join("")); } catch { return ""; } };
+function useEmailShown(): boolean {
+  const [ok, setOk] = useState(false);
+  useEffect(() => { if (!SNAPSHOT && !(navigator as any).webdriver) setOk(true); }, []);
+  return ok;
+}
+function EmailLink({ email, className, children, label = "Email", ariaLabel }: { email: string; className?: string; children?: React.ReactNode; label?: string; ariaLabel?: string }) {
+  const shown = useEmailShown();
+  if (!email) return null;
+  return shown
+    ? <a href={`mailto:${email}`} className={className} aria-label={ariaLabel}>{children ?? email}</a>
+    : <a href="/#contact" data-em={emEnc(email)} className={className} aria-label={ariaLabel}>{children ?? label}</a>;
+}
 function CopyEmail({ email }: { email: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -1645,8 +1691,8 @@ function CopyEmail({ email }: { email: string }) {
   };
   return (
     <span className="inline-flex items-center gap-3 flex-wrap">
-      <a href={`mailto:${email}`} className="text-[17px] font-medium inline-flex items-center min-h-[44px]">{email}</a>
-      <button type="button" onClick={copy} className="btn btn-ghost no-print" style={{ padding: "0 14px", fontSize: 14 }} aria-label={copied ? "Email address copied" : `Copy email address ${email}`}>
+      <EmailLink email={email} className="text-[17px] font-medium inline-flex items-center min-h-[44px]" />
+      <button type="button" onClick={copy} className="btn btn-ghost no-print" style={{ padding: "0 14px", fontSize: 14 }} aria-label={copied ? "Email address copied" : "Copy email address"}>
         {copied ? "Copied" : "Copy"}
       </button>
     </span>
@@ -1729,9 +1775,9 @@ function ProfileLinks({ items, email, className, compact }: { items: Profile[]; 
     <ul className={`profile-links${compact ? " profile-links-compact" : ""} ${className || ""}`}>
       {all.map((l, i) => (
         <li key={i}>
-          <a href={l.url} {...profileRel(l.url)} aria-label={l.platform === "email" ? `Email ${email}` : `${l.label} profile`}>
-            <ProfileIcon platform={l.platform} /><span>{l.label}</span>
-          </a>
+          {l.platform === "email"
+            ? <EmailLink email={String(l.url).replace(/^mailto:/i, "")} ariaLabel="Send an email"><ProfileIcon platform={l.platform} /><span>{l.label}</span></EmailLink>
+            : <a href={l.url} {...profileRel(l.url)} aria-label={`${l.label} profile`}><ProfileIcon platform={l.platform} /><span>{l.label}</span></a>}
         </li>
       ))}
     </ul>
@@ -1847,7 +1893,7 @@ function CustomSection({ data }: { data: any }) {
 const LAND_DEFAULT = "I live and work on Treaty 6 Territory and the Homeland of the Métis."; // same in scripts/generate-seo.mjs and api/seo/lib/gen.php
 function SiteFooter({ footer, email, cvUrl, profiles, siteLinks, onPage, onPageLabel, visitorLine }: {
   footer: any; email: string; cvUrl?: string; profiles: Profile[]; siteLinks: { label: string; url: string }[]; onPage: NavLink[]; onPageLabel: string;
-  visitorLine?: string | null;
+  visitorLine?: VisitorLine | null;
 }) {
   const year = new Date().getFullYear();
   // {year} is always the current year, {name} the owner's name (admin: Footer -> Copyright line).
@@ -1859,7 +1905,7 @@ function SiteFooter({ footer, email, cvUrl, profiles, siteLinks, onPage, onPageL
       <div className="wrap py-10 small muted">
         <div className="flex flex-wrap items-center gap-x-5">
           <span className="font-serif-display text-[17px] text-[var(--c-text)] mr-1">{noEmoji(footer?.name) || ID.name}</span>
-          <a href={`mailto:${email}`} className="inline-flex items-center min-h-[44px]">{email}</a>
+          <EmailLink email={email} className="inline-flex items-center min-h-[44px]" />
           {cvUrl && <a href={cvUrl} {...extProps(cvUrl)} className="inline-flex items-center min-h-[44px]">{cvFooterLabel(cvUrl)}</a>}
         </div>
         {footer?.showSocials !== false && profiles.length > 0 && <ProfileLinks items={profiles} compact />}
@@ -1875,12 +1921,15 @@ function SiteFooter({ footer, email, cvUrl, profiles, siteLinks, onPage, onPageL
         {land && <div className="mt-4 tiny">{land}</div>}
         <div className={land ? "mt-1 tiny" : "mt-4 tiny"}>{copyright}</div>
         {visitorLine && (
-          <p className="mt-2 tiny inline-flex items-center gap-1.5">
-            <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="12" cy="12" r="10" /><path d="M2 12h20" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-            </svg>
-            {visitorLine}
-          </p>
+          <figure className="visit-figure mt-3 mb-0">
+            {visitorLine.codes.length > 0 && <VisitorMap codes={visitorLine.codes} />}
+            <figcaption className="mt-1 tiny inline-flex items-center gap-1.5">
+              <svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" /><path d="M2 12h20" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+              </svg>
+              {visitorLine.text}
+            </figcaption>
+          </figure>
         )}
       </div>
     </footer>
@@ -2011,7 +2060,8 @@ function BlogPostView({ post }: { post: BlogPost }) {
   // "In this post": the post's top-level headings, when it has at least four.
   const toc = mdOutline(post.body || "").filter((h) => h.tag === 2);
   useEffect(() => {
-    if (post?.title) setPageHead({ title: `${post.title} | ${ID.name}`, path: `/blog/${eslug(post)}/`, description: clipDesc(post.summary ? noEmoji(String(post.summary)) : `${noEmoji(post.title)}: a post by ${ID.name}.`), noindex: isDraft(post) });
+    // "<post> | <name>", or the post title alone when that is over 60 characters (search engines cut longer titles).
+    if (post?.title) setPageHead({ title: `${post.title} | ${ID.name}`.length > 60 ? String(post.title) : `${post.title} | ${ID.name}`, path: `/blog/${eslug(post)}/`, description: clipDesc(post.summary ? noEmoji(String(post.summary)) : `${noEmoji(post.title)}: a post by ${ID.name}.`), noindex: isDraft(post) });
   }, [post]);
   return (
     <article>
@@ -2129,27 +2179,68 @@ function useVisitBeacon(enabled: boolean) {
     });
   }, [enabled]);
 }
-// "Visitors from N countries" (settings.visitorLine {show, min, text}); fetched lazily.
+// "Visitors from N countries and R provinces or states" (settings.visitorLine {show, min, text}); fetched lazily.
+// {n} is the number of countries, {r} of provinces/states; while R is 0 the "and {r} ..." part is left out.
+const VISIT_LINE_DEFAULT = "Visitors from {n} countries and {r} provinces or states"; // as in api/visitlib.php
 // Only when /api/content.php says the counter exists (remote._visit), like the beacon.
-function useVisitorLine(cfg: any, available: boolean): string | null {
+type VisitorLine = { text: string; codes: string[] };
+function useVisitorLine(cfg: any, available: boolean): VisitorLine | null {
   const show = available && !SNAPSHOT && !!cfg && typeof cfg === "object" && isTrue(cfg.show);
   const [n, setN] = useState<number | null>(null);
+  const [r, setR] = useState(0);
+  const [codes, setCodes] = useState<string[]>([]);
   useEffect(() => {
     if (!show || typeof window === "undefined") return;
     if ((navigator as any).webdriver) return; // keep it out of the prerendered HTML
     return afterLoadIdle(() => {
       fetch("/api/visit.php?summary", { credentials: "omit" })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { const v = Number(d && d.countries); if (Number.isFinite(v) && v > 0) setN(Math.floor(v)); })
+        .then((d) => { const v = Number(d && d.countries), w = Number(d && d.regions); if (Number.isFinite(w) && w > 0) setR(Math.floor(w));
+          if (d && Array.isArray(d.codes)) setCodes(d.codes.filter((c: any) => typeof c === "string" && /^[A-Z]{2}$/.test(c))); if (Number.isFinite(v) && v > 0) setN(Math.floor(v)); })
         .catch(() => {});
     });
   }, [show]);
   if (!show || n === null) return null;
   const min = Math.max(1, Math.round(Number(cfg.min)) || 10);
   if (n < min) return null;
-  const text = typeof cfg.text === "string" && cfg.text.includes("{n}") ? cfg.text.trim().slice(0, 80) : "Visitors from {n} countries";
-  const out = text.replace("{n}", n.toLocaleString("en"));
-  return noEmoji(n === 1 ? out.replace(/\bcountries\b/, "country") : out) || null;
+  let text = typeof cfg.text === "string" && cfg.text.includes("{n}") && cfg.text.trim() !== "Visitors from {n} countries" ? cfg.text.trim().slice(0, 120) : VISIT_LINE_DEFAULT;
+  if (r === 0) text = text.replace(/\s*(?:,|and|&)?\s*\{r\}[^{]*$/, "").trim();
+  let out = text.replace("{n}", n.toLocaleString("en")).replace("{r}", r.toLocaleString("en"));
+  if (n === 1) out = out.replace(/\bcountries\b/, "country");
+  if (r === 1) out = out.replace(/\bprovinces or states\b/, "province or state").replace(/\bprovinces\b/, "province");
+  const line = noEmoji(out);
+  return line ? { text: line, codes: cfg.map === true ? codes : [] } : null;
+}
+
+// Small world map under the visitor line (settings.visitorLine.map): land in a quiet grey, the countries
+// visitors came from in the accent color, no borders or labels. The shapes (/worldmap.json, about
+// 34 KB compressed; svg-maps by Victor Cazanave, CC BY 4.0) load only when the footer comes near the screen.
+function VisitorMap({ codes }: { codes: string[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [map, setMap] = useState<{ viewBox: string; paths: Record<string, { n: string; d: string }> } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !codes.length) return;
+    let done = false;
+    const load = () => { if (done) return; done = true; fetch("/worldmap.json").then((r) => (r.ok ? r.json() : null)).then((m) => { if (m && m.paths) setMap(m); }).catch(() => {}); };
+    if (!("IntersectionObserver" in window)) { load(); return; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); load(); } }, { rootMargin: "300px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [codes.length]);
+  if (!codes.length) return null;
+  const on = new Set(codes.map((c) => c.toLowerCase()));
+  const names = map ? Object.keys(map.paths).filter((id) => on.has(id)).map((id) => map.paths[id].n).sort() : [];
+  const label = `Map of the ${codes.length} ${codes.length === 1 ? "country" : "countries"} visitors came from${names.length ? ": " + names.join(", ") : ""}`;
+  return (
+    <div ref={ref} className="visit-map">
+      {map && (
+        <svg viewBox={map.viewBox} role="img" aria-label={label} focusable="false">
+          {Object.keys(map.paths).map((id) => <path key={id} d={map.paths[id].d} className={on.has(id.slice(0, 2)) ? "on" : undefined} />)}
+        </svg>
+      )}
+    </div>
+  );
 }
 
 // Live citation numbers in automatic (OpenAlex) mode: /api/metrics.php serves them from a
@@ -2530,6 +2621,7 @@ export default function App() {
   );
 
   // ---- Contact ----
+  const hasBooking = !!(fieldStr(consultation.bookingUrl) && normUrl(fieldStr(consultation.bookingUrl)));
   const contactLine = [consultation.description, headings.contact?.subtitle]
     .map((s) => noEmoji(s)).find((s) => s && !/\bopen to\b/i.test(s)) || "Email is the quickest way to reach me. The form below sends a message to the same inbox.";
 
@@ -2745,8 +2837,11 @@ export default function App() {
           </div>
           {!hidden.has("contact") && (
             <div>
-              <h3 className="sub-title" style={{ marginTop: 0 }}>{hx("contact", "formTitle", "Send a message")}</h3>
-              <ContactForm successText={hx("contact", "successText", "")} />
+              {hasBooking && <BookingCard c={consultation} />}
+              {(!hasBooking || isTrue(consultation.showForm)) && <>
+                <h3 className="sub-title" style={hasBooking ? undefined : { marginTop: 0 }}>{hx("contact", "formTitle", "Send a message")}</h3>
+                <ContactForm successText={hx("contact", "successText", "")} />
+              </>}
             </div>
           )}
         </div>
@@ -2788,9 +2883,9 @@ export default function App() {
               <ul className="profile-links hero-links" aria-label="Profiles and email">
                 {heroProfiles.map((l) => (
                   <li key={l.platform}>
-                    <a href={l.url} {...profileRel(l.url)} aria-label={l.platform === "email" ? `Email ${email}` : `${l.label} profile`}>
-                      <ProfileIcon platform={l.platform} /><span>{l.label}</span>
-                    </a>
+                    {l.platform === "email"
+                      ? <EmailLink email={String(l.url).replace(/^mailto:/i, "")} ariaLabel="Send an email"><ProfileIcon platform={l.platform} /><span>{l.label}</span></EmailLink>
+                      : <a href={l.url} {...profileRel(l.url)} aria-label={`${l.label} profile`}><ProfileIcon platform={l.platform} /><span>{l.label}</span></a>}
                   </li>
                 ))}
               </ul>

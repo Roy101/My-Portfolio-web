@@ -494,7 +494,7 @@ final class SeoGen
             'pages' => $pages, 'pagesText' => jreplace('/\s*[-–]+\s*/', '–', $pages, false), 'authors' => $authors, 'award' => self::stripEmoji($g('award')),
             'abstract' => str($g('abstract')), 'description' => self::stripEmoji($g('description')),
             'problem' => str($g('problem')), 'relevant' => js_filter(array_map('str', $rel), fn($x) => $x !== ''), 'keywords' => js_filter(array_map('str', $kwRaw), fn($x) => $x !== ''),
-            'code' => $this->safeUrl($g('code_url')), 'tool' => $this->safeUrl($g('tool_url')), 'toolName' => self::stripEmoji($g('tool_name')), 'artifact' => $this->safeUrl($g('artifact_url')), 'dataset' => $this->safeUrl($g('dataset_url')),
+            'code' => $this->safeUrl($g('code_url')), 'tool' => $this->safeUrl($g('tool_url')), 'toolName' => self::stripEmoji($g('tool_name')), 'seoTitle' => self::stripEmoji($g('seo_title')), 'artifact' => $this->safeUrl($g('artifact_url')), 'dataset' => $this->safeUrl($g('dataset_url')),
             'video' => $media($g('video')), 'slides' => $media($g('slides_url')), 'handle' => $handle, 'institution' => $institution,
             'dissertationName' => $diss, 'inSupportOf' => $inSup,
             'tags' => $tags, 'ml' => $ml, 'equal' => $equal, 'bibtex' => str($g('bibtex')), 'track' => str($g('track')), 'themes' => $themes,
@@ -883,7 +883,6 @@ final class SeoGen
             'alternateName' => $this->ALT_NAMES,
             'description' => $this->PERSON_DESC,
             'jobTitle' => $this->JOB_TITLE,
-            'email' => 'mailto:' . $this->EMAIL,
             'image' => $this->PERSON_IMAGES ?: [['@type' => 'ImageObject', 'url' => $this->IMAGE, 'contentUrl' => $this->IMAGE, 'caption' => $this->NAME]],
             'affiliation' => $this->AFFILIATION,
             'memberOf' => $this->MEMBER_OF,
@@ -1121,9 +1120,15 @@ final class SeoGen
         [$a, $inner] = $this->S['ICON_SPECIAL'][$p] ?? $this->S['ICON_SPECIAL']['globe'];
         return $open($a) . $inner . '</svg>';
     }
+    /** As emLink in scripts/generate-seo.mjs: "Email" link to the contact form, address scrambled in data-em. */
+    private function emLink(string $label, string $inner = ''): string
+    {
+        $enc = base64_encode(strrev($this->EMAIL));
+        return '<a href="/#contact" data-em="' . $enc . '">' . $inner . ($inner !== '' ? '<span>' . self::esc($label) . '</span>' : self::esc($label)) . '</a>';
+    }
     private function profileLink(array $p): string
     {
-        return '<a href="' . self::esc($p['url']) . '"' . (preg_match('/^https?:/i', (string)$p['url']) ? ' rel="me"' : '') . ' aria-label="' . self::esc($p['k'] === 'email' ? 'Email ' . $this->EMAIL : $p['label'] . ' profile') . '">' . $this->icon($p['k']) . '<span>' . self::esc($p['label']) . '</span></a>';
+        return '<a href="' . self::esc($p['url']) . '"' . (preg_match('/^https?:/i', (string)$p['url']) ? ' rel="me"' : '') . ' aria-label="' . self::esc($p['k'] === 'email' ? 'Send an email' : $p['label'] . ' profile') . '">' . $this->icon($p['k']) . '<span>' . self::esc($p['label']) . '</span></a>';
     }
     private function profileByKind(string $k): ?array { return js_find($this->profileLinks, fn($p) => $p['k'] === $k); }
     private function footerHtml(): string
@@ -1131,7 +1136,7 @@ final class SeoGen
         $cv = $this->cvDoc;
         $o = "<footer class=\"site\"><div class=\"wrap\">\n";
         $fname = self::stripEmoji(js_get($this->footer, 'name'));
-        $o .= '<div class="row"><span class="f-name">' . self::esc($fname !== '' ? $fname : $this->NAME) . '</span><a href="mailto:' . self::esc($this->EMAIL) . '">' . self::esc($this->EMAIL) . '</a>'
+        $o .= '<div class="row"><span class="f-name">' . self::esc($fname !== '' ? $fname : $this->NAME) . '</span>' . $this->emLink('Email')
             . ($cv ? '<a href="' . self::esc($cv['url']) . '"' . ($this->CV_IS_PDF ? ' type="application/pdf"' : '') . '>' . self::esc($this->CV_FOOT) . '</a>' : '') . "</div>\n";
         $o .= (js_get($this->footer, 'showSocials') !== false && $this->profileLinks ? '<ul class="prof" aria-label="Profiles">' . implode('', array_map(fn($p) => '<li>' . $this->profileLink($p) . '</li>', $this->profileLinks)) . '</ul>' : '') . "\n";
         $o .= '<nav class="row pages" aria-label="Site pages">' . implode('', array_map(fn($x) => '<a href="' . $x[1] . '">' . self::esc($x[0]) . '</a>', $this->FOOTER_PAGES)) . "</nav>\n";
@@ -1171,6 +1176,8 @@ final class SeoGen
         $h .= "<link rel=\"preload\" href=\"/fonts/source-serif-4-latin-600-normal.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n<link rel=\"preload\" href=\"/fonts/inter-latin-400-normal.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n";
         foreach ($a['fonts'] as $w) $h .= '<link rel="preload" href="/fonts/inter-latin-' . $w . "-normal.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n";
         $h .= $a['head'] . ($a['beacon'] && $this->VISIT_URL !== '' ? '<script src="' . $this->VISIT_URL . "\" defer></script>\n" : '') . '<script>' . $S['THEME_JS'] . "</script>\n";
+        // The analytics loader from index.html (shared.json ANALYTICS_JS; an older build has none).
+        if ($a['beacon'] && isset($S['ANALYTICS_JS']) && $S['ANALYTICS_JS'] !== '') $h .= '<script>' . $S['ANALYTICS_JS'] . "</script>\n";
         $h .= '<style>' . $S['CSS'] . ($a['wide'] ? "\nmain>.wide{max-width:none}" : '') . "</style>\n";
         $h .= ($a['jsonld'] ? self::ldScript($a['jsonld']) . "\n" : '') . "</head>\n<body>\n<a class=\"skip\" href=\"#main\">Skip to content</a>\n<header class=\"site\"><div class=\"wrap\">\n";
         $h .= '<a class="wordmark" href="/">' . self::esc($this->NAME) . "</a>\n";
@@ -1179,7 +1186,7 @@ final class SeoGen
         $h .= '<details class="menu"><summary>' . $S['MENU_ICON'] . '<span>Menu</span></summary><nav aria-label="Site menu">' . $nav . ($cv ? '<a class="m-cv" href="' . self::esc($cv['url']) . '">' . self::esc($this->CV_NAV) . '</a>' : '')
             . ($this->ON_HOME ? '<span class="grp">On the homepage</span>' : '') . implode('', array_map(fn($x) => '<a href="' . $x[2] . '">' . self::esc($x[1]) . '</a>', $this->ON_HOME)) . "</nav></details>\n";
         $h .= "</div>\n</div></header>\n<main id=\"main\" class=\"wrap\">\n" . $a['crumbs'] . $a['body'] . "\n</main>\n" . $this->footerHtml() . "\n";
-        $h .= '<script>' . $S['TOGGLE_JS'] . ($this->SHOW_PROMPT ? $S['PROMPT_JS'] : '') . "</script>\n</body>\n</html>\n";
+        $h .= '<script>' . $S['TOGGLE_JS'] . ($S['EM_JS'] ?? '') . ($this->SHOW_PROMPT ? $S['PROMPT_JS'] : '') . "</script>\n</body>\n</html>\n";
         return $h;
     }
 
@@ -1326,13 +1333,15 @@ final class SeoGen
         $h .= $m('citation_language', 'en');
         return $h;
     }
+    /** Same as paperTitle() in scripts/generate-seo.mjs: at most 60 characters. */
     private function paperTitle(array $p): string
     {
-        $pre = js_includes($p['title'], ':') ? js_trim(explode(':', $p['title'])[0]) : '';
-        $c = [$p['title'] . ' · ' . $p['venueShort'] . ' | ' . $this->NAME, $p['title'] . ' · ' . $p['venueShort'], $p['title'] . ' | ' . $this->NAME, $p['title']];
-        if ($pre !== '' && js_len($pre) >= 6) { $c[] = $pre . ' · ' . $p['venueShort'] . ' | ' . $this->NAME; $c[] = $pre . ' · ' . $p['venueShort']; }
+        $m = jmatch('/^(.+?\?)\s/', $p['title']) ?? jmatch('/^(.+?):\s/', $p['title']);
+        $pre = $m ? js_trim((string)$m[1]) : '';
+        $forms = fn($t) => [$t . ' · ' . $p['venueShort'] . ' | ' . $this->NAME, $t . ' · ' . $p['venueShort'], $t . ' | ' . $this->NAME, $t];
+        $c = array_merge($p['seoTitle'] !== '' ? $forms($p['seoTitle']) : [], $forms($p['title']), ($pre !== '' && js_len($pre) >= 6) ? $forms($pre) : []);
         foreach ($c as $t) if (js_len($t) <= 60) return $t;
-        return $p['title'];
+        return self::clip($p['seoTitle'] !== '' ? $p['seoTitle'] : $p['title'], 60);
     }
     private function articleNode(array $p): array
     {
@@ -1753,7 +1762,7 @@ final class SeoGen
             . ($this->nominations ? "<h2>Nominations</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($n) => '<li>' . $e(js_or(self::stripEmoji(js_get($n, 'description')), self::stripEmoji(js_get($n, 'title')))) . (str(js_get($n, 'organization')) !== '' ? ' <span class="small">(' . $e(self::stripEmoji(js_get($n, 'organization'))) . ')</span>' : '') . '</li>', $this->nominations)) . '</ul>' : '') . "\n"
             . ($this->newsRows ? "<h2>In the news</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($n) => $roleRow($n['kind'] === 'profile' ? 'Profile' : self::newsDate($n['date']), '<a href="' . $e($n['url']) . '">' . $e($n['title']) . '</a>' . ($n['publisher'] !== '' ? ', ' . $e($n['publisher']) : '')), $this->newsRows)) . '</ul>' : '') . "\n"
             . ($refNote ? '<h2>' . $e(js_or(self::stripEmoji(js_get($refs, 'title')), 'References')) . "</h2>\n" . implode("\n", array_map(fn($r) => '<p>' . $this->inlineMd($r) . '</p>', $refNote)) : '') . "\n"
-            . "<h2>Profiles and contact</h2>\n<ul class=\"plain\"><li>Email: <a href=\"mailto:" . $e($this->EMAIL) . '">' . $e($this->EMAIL) . '</a></li>' . implode('', array_map(fn($i) => '<li>' . $e($i['propertyID']) . ': ' . (($i['url'] ?? '') !== '' ? '<a href="' . $e($i['url']) . '">' . $e($i['value']) . '</a>' : $e($i['value'])) . '</li>', $this->IDS)) . '</ul>';
+            . "<h2>Profiles and contact</h2>\n<ul class=\"plain\"><li>Email: " . $this->emLink('Email me') . '</li>' . implode('', array_map(fn($i) => '<li>' . $e($i['propertyID']) . ': ' . (($i['url'] ?? '') !== '' ? '<a href="' . $e($i['url']) . '">' . $e($i['value']) . '</a>' : $e($i['value'])) . '</li>', $this->IDS)) . '</ul>';
         $person = $this->personNode(true); unset($person['mainEntityOfPage']);
         $this->write('about/index.html', $this->page([
             'title' => js_or($this->seoPage('about', 'title'), 'About ' . $this->NAME . ': Biography, Education, Awards'), 'canonical' => $this->SITE . '/about/', 'ogType' => 'profile',
@@ -1848,19 +1857,19 @@ final class SeoGen
     public const PRIVACY_DEFAULT = [
         'This page explains what this website collects when you visit, and why. It never sells your information. The only outside companies that receive data are Google (Google Analytics and YouTube videos) and Microsoft (Clarity), as explained below.',
         '## Visit counts',
-        'The site counts visits by country, to see roughly where readers come from. The country comes from the time zone your browser reports, not from your IP address. This counter sets no cookies and keeps no IP addresses in its statistics. To count each network only once a day, it keeps a scrambled (hashed) short form of the network address for that day only, then deletes it. If your browser sends Do Not Track or Global Privacy Control, you are not counted.',
+        'The site counts visits by country and by province or state, to see roughly where readers come from. The country comes from the time zone your browser reports. The province or state comes from your network address, looked up on this website\'s own server in the free DB-IP Lite list ([IP geolocation by DB-IP](https://db-ip.com)); the address is not sent anywhere for this. This counter sets no cookies and keeps no IP addresses in its statistics. To count each network only once a day, it keeps a scrambled (hashed) short form of the network address for that day only, then deletes it. If your browser sends Do Not Track or Global Privacy Control, you are not counted.',
         '## Google Analytics',
-        'The homepage and the blog also use Google Analytics, which shows which pages people read. Google Analytics sets cookies and sends Google your IP address and browser details. Google signals and advertising features are turned off. If your browser sends Do Not Track or Global Privacy Control, Google Analytics does not load at all. The other pages do not use it.',
+        'Every page also uses Google Analytics, which shows which pages people read. Google Analytics sets cookies and sends Google your IP address and browser details. Google signals and advertising features are turned off. If your browser sends Do Not Track or Global Privacy Control, Google Analytics does not load at all.',
         '## Microsoft Clarity',
-        'The homepage and the blog also use Microsoft Clarity, which shows how visitors use the page, for example where they click and how far they scroll, and can replay a visit. What you type into the contact form is hidden from it. Clarity sets cookies and sends Microsoft your IP address and browser details. Like Google Analytics, it does not load if your browser sends Do Not Track or Global Privacy Control.',
+        'Every page also uses Microsoft Clarity, which shows how visitors use the page, for example where they click and how far they scroll, and can replay a visit. What you type into the contact form is hidden from it. Clarity sets cookies and sends Microsoft your IP address and browser details. Like Google Analytics, it does not load if your browser sends Do Not Track or Global Privacy Control.',
         '## Contact form',
         'If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address.',
         '## Server logs',
         'Like almost every website, the hosting company keeps standard server logs (IP address, page, browser and time) to keep the site safe and running.',
         '## Other things on the page',
-        "- Fonts and images load from this website, not from other companies.\n- Videos use YouTube's privacy-enhanced mode. When a video is shown, your browser loads it from YouTube (Google), which sees your IP address.\n- Your light or dark theme choice is saved in your own browser only.",
+        "- Fonts and images load from this website, not from other companies.\n- Videos use YouTube's privacy-enhanced mode. When a video is shown, your browser loads it from YouTube (Google), which sees your IP address.\n- Your light or dark theme choice is saved in your own browser only.\n- The small visitor map in the footer uses map shapes from [svg-maps](https://github.com/VictorCazanave/svg-maps) by Victor Cazanave (CC BY 4.0).",
         '## Questions',
-        'To ask what is known about you, or to have a message you sent deleted, email [{email}](mailto:{email}).',
+        'To ask what is known about you, or to have a message you sent deleted, get in touch through the [Contact section](/#contact).',
     ];
     private function privacyUpdated(): string
     {
@@ -1967,7 +1976,7 @@ final class SeoGen
         $mt = js_get($this->settings, 'maintenance');
         $MT = self::esc(js_or(self::stripEmoji(js_is_object($mt) ? js_get($mt, 'title') : ''), 'Back soon'));
         $EM = self::esc($this->EMAIL);
-        $this->write('maintenance.html', "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>$MT | $N</title>\n<meta name=\"robots\" content=\"noindex\">\n<meta name=\"description\" content=\"The website of $N is undergoing maintenance.\">\n<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n<script>" . $this->S['THEME_JS'] . "</script>\n<style>" . $this->S['CSS'] . "\n.maint{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding-top:48px;padding-bottom:48px}\n.maint .until:empty{display:none}\n.maint ul.prof a{color:var(--muted);display:inline-flex;align-items:center;gap:6px;min-height:40px}\n.maint ul.prof a:hover{color:var(--accent)}</style>\n</head>\n<body>\n<main id=\"main\" class=\"wrap maint\">\n<h1>$N</h1>\n<p class=\"meta\">" . self::esc($this->NAME_LINE) . "</p>\n<p><!--MAINT-MESSAGE-->The site is undergoing maintenance. It will be back soon.<!--/MAINT-MESSAGE--></p>\n<p class=\"small until\"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>\n<ul class=\"prof\" aria-label=\"Contact and profiles\"><li><a href=\"mailto:$EM\">" . $this->icon('email') . "<span>$EM</span></a></li><li>" . $this->profileLink($scholar) . '</li><li>' . $this->profileLink($orcid) . "</li></ul>\n</main>\n</body>\n</html>\n");
+        $this->write('maintenance.html', "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>$MT | $N</title>\n<meta name=\"robots\" content=\"noindex\">\n<meta name=\"description\" content=\"The website of $N is undergoing maintenance.\">\n<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n<script>" . $this->S['THEME_JS'] . "</script>\n<style>" . $this->S['CSS'] . "\n.maint{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding-top:48px;padding-bottom:48px}\n.maint .until:empty{display:none}\n.maint ul.prof a{color:var(--muted);display:inline-flex;align-items:center;gap:6px;min-height:40px}\n.maint ul.prof a:hover{color:var(--accent)}</style>\n</head>\n<body>\n<main id=\"main\" class=\"wrap maint\">\n<h1>$N</h1>\n<p class=\"meta\">" . self::esc($this->NAME_LINE) . "</p>\n<p><!--MAINT-MESSAGE-->The site is undergoing maintenance. It will be back soon.<!--/MAINT-MESSAGE--></p>\n<p class=\"small until\"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>\n<ul class=\"prof\" aria-label=\"Contact and profiles\"><li>" . $this->emLink('Email', $this->icon('email')) . '</li><li>' . $this->profileLink($scholar) . '</li><li>' . $this->profileLink($orcid) . "</li></ul>\n</main>\n<script>" . ($this->S['EM_JS'] ?? '') . "</script>\n</body>\n</html>\n");
     }
 
     // ---------------------------------------------------------------- 404
@@ -2046,7 +2055,7 @@ final class SeoGen
             $this->LABS_LINE,
             $eqPapers ? $this->PRON[0] . ' ' . $this->PRON[2] . ' co-first author (equal contribution) of ' . implode(' and of ', array_map(fn($p) => $this->shortName($p) . ' (' . $p['venueShort'] . '; with ' . implode(' and ', js_filter($p['authors'], fn($a) => self::isEqual($p, $a) && !self::isOwner($a))) . ')', $eqPapers)) . '.' : '',
             $this->DISAMBIGUATION,
-            "Each paper below has an HTML page with the abstract and BibTeX and a Markdown version (linked here). Contact: {$this->EMAIL}.",
+            "Each paper below has an HTML page with the abstract and BibTeX and a Markdown version (linked here). Contact: {$this->SITE}/#contact.",
         ], fn($x) => $x !== ''));
         $UMB = $this->S['UMBRELLA_TAGS'];
         if (js_some($this->pubs, fn($p) => count($p['tags']) > 0)) {

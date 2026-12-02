@@ -174,6 +174,9 @@ export const FIXTURES = [
   // Text pasted from Word/Docs: non-breaking spaces on "blank" lines, before list dashes and at line ends.
   { name: "privacy-nbsp", apply: (c) => { c.settings = { ...(c.settings || {}), privacyUpdated: "2027-03-04",
     privacyText: "First part.\u00a0\n\u00a0\nSecond part.\n\u2003\n##\u00a0Heading\n\n\u00a0- one\u00a0\n- two\n\n\u3000Last\u202fline\ufeff" }; } },
+  // Short titles for search results: one set (with emoji and an over-long one), and titles with "?" / ":".
+  { name: "paper-seo-titles", apply: (c) => { const it = Array.isArray(c.publications) ? c.publications : (c.publications && c.publications.items) || [];
+    it.forEach((p, i) => { if (i === 0) p.seo_title = "Short \u{1F600} title & <b>"; if (i === 1) p.seo_title = "A very long short title that is still longer than sixty characters in total"; if (i === 2) p.title = "Is this a question? Then a long subtitle follows here for testing"; }); } },
   { name: "land-custom", apply: (c) => { c.footer = { ...(c.footer || {}), landAck: "  We are on <Treaty 6> & Métis land \u{1F33F}  " }; } },
   { name: "land-hidden", apply: (c) => { c.footer = { ...(c.footer || {}), landAck: "" }; } },
   { name: "cv-not-pdf", apply: (c) => { c.documents = { items: [{ label: "CV", url: "https://example.org/cv", kind: "cv" }] }; } },

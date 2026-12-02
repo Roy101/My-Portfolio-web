@@ -131,12 +131,13 @@ function owner_file_slug(): string
     return 'palash-ranjan-roy';
 }
 
-$dir = __DIR__ . '/../uploads';
-if (!is_dir($dir)) { @mkdir($dir, 0755, true); }
+$root = __DIR__ . '/../uploads';
+if (!is_dir($root)) { @mkdir($root, 0755, true); }
+$dir = $root;
 
 // Defense in depth: never execute anything served from /uploads. Rewritten when an older version is found.
 const UPLOADS_HTACCESS_VERSION = '# pr-uploads-htaccess v3';
-$ht = $dir . '/.htaccess';
+$ht = $root . '/.htaccess'; // also covers every folder inside /uploads
 if (!is_file($ht) || strpos((string)@file_get_contents($ht), UPLOADS_HTACCESS_VERSION) === false) {
     $rules = UPLOADS_HTACCESS_VERSION . "\n"
         . "# Written by admin/upload.php. Uploaded files are served as plain downloads; nothing here may run as code.\n"
@@ -159,7 +160,37 @@ if (!is_file($ht) || strpos((string)@file_get_contents($ht), UPLOADS_HTACCESS_VE
     @file_put_contents($ht, $rules);
 }
 
-if ($kind === 'headshot') out(headshot_store($f['tmp_name'], $ext, $dir, ($_POST['crop'] ?? 'square') !== 'none'));
+// Folder inside /uploads (admin: the file picker, or the page the upload comes from): up to three levels
+// of lowercase letters, digits and hyphens. Without one, each kind has its own folder.
+const UPLOAD_FOLDERS = ['image' => 'images', 'headshot' => 'photos', 'pdf' => 'documents', 'slides' => 'slides', 'video' => 'videos'];
+$folder = is_string($_POST['folder'] ?? null) ? trim($_POST['folder'], '/') : '';
+if ($folder === '' && !isset($_POST['replace'])) $folder = UPLOAD_FOLDERS[$kind] ?? '';
+if ($folder !== '' && !preg_match('#^[a-z0-9][a-z0-9-]{0,39}(/[a-z0-9][a-z0-9-]{0,39}){0,2}$#D', $folder)) fail(400, 'Folder names may use lowercase letters, digits and hyphens only');
+if ($folder !== '' && !isset($_POST['replace'])) {
+    $dir = $root . '/' . $folder;
+    if (!is_dir($dir) && !@mkdir($dir, 0755, true)) fail(500, 'Could not create the folder ' . $folder);
+}
+$urlBase = '/uploads/' . ($folder !== '' && !isset($_POST['replace']) ? $folder . '/' : '');
+
+if ($kind === 'headshot') out(headshot_store($f['tmp_name'], $ext, $dir, ($_POST['crop'] ?? 'square') !== 'none', $urlBase));
+
+// Replace an existing file in /uploads with a new version at the same link (admin: Files > Replace).
+// Only PDF and PPTX: they are not cached for long, so visitors get the new version at once (images and
+// videos are cached for up to a year, so a new upload with a new name is used for those instead).
+if (isset($_POST['replace'])) {
+    $old = is_string($_POST['replace']) ? $_POST['replace'] : '';
+    if (!preg_match('#^([a-z0-9][a-z0-9-]{0,39}/){0,3}[A-Za-z0-9][A-Za-z0-9._-]{0,180}$#D', $old) || strpos($old, '..') !== false || !is_file($root . '/' . $old)) fail(400, 'That file is not in /uploads');
+    $dir = $root;
+    $oldExt = strtolower((string)pathinfo($old, PATHINFO_EXTENSION));
+    if (!in_array($oldExt, ['pdf', 'pptx'], true)) fail(400, 'Only PDF and PowerPoint files can be replaced. Upload a new file instead.');
+    if ($ext !== $oldExt) fail(400, 'The new file must be the same type as the old one (.' . $oldExt . ')');
+    $tmp = $dir . '/.replace-' . bin2hex(random_bytes(6));
+    if (!move_uploaded_file($f['tmp_name'], $tmp)) fail(500, 'Could not save the uploaded file');
+    @chmod($tmp, 0644);
+    if (!@rename($tmp, $dir . '/' . $old)) { @unlink($tmp); fail(500, 'Could not replace the file'); }
+    clearstatcache();
+    out(['ok' => true, 'url' => '/uploads/' . $old, 'replaced' => true]);
+}
 
 $name = $prefix . bin2hex(random_bytes(8)) . '.' . $ext;
 $dest = $dir . '/' . $name;
@@ -169,7 +200,7 @@ if ($kind === 'image' && ($clean = strip_image_metadata((string)file_get_content
 } elseif (!move_uploaded_file($f['tmp_name'], $dest)) fail(500, 'Could not save the uploaded file');
 @chmod($dest, 0644);
 
-out(['ok' => true, 'url' => '/uploads/' . $name]);
+out(['ok' => true, 'url' => $urlBase . $name]);
 
 /**
  * Profile photo: square crop (centred; optional), then WebP copies at 200/240/480/640 px (JPEG
@@ -177,14 +208,14 @@ out(['ok' => true, 'url' => '/uploads/' . $name]);
  * Every file is named after the SHA-256 of its bytes. Returns the response for the admin, which
  * stores hero.photo (the JPEG) and hero.photoSet {jpg, w, h, type, srcset: [{w, url}]}.
  */
-function headshot_store(string $tmp, string $ext, string $dir, bool $square): array
+function headshot_store(string $tmp, string $ext, string $dir, bool $square, string $urlBase = '/uploads/'): array
 {
-    $save = function (string $bytes, string $suffix) use ($dir): string {
+    $save = function (string $bytes, string $suffix) use ($dir, $urlBase): string {
         $n = 'headshot-' . substr(hash('sha256', $bytes), 0, 16) . $suffix;
         $p = $dir . '/' . $n;
         if (!is_file($p) && @file_put_contents($p, $bytes) === false) fail(500, 'Could not save the photo');
         @chmod($p, 0644);
-        return '/uploads/' . $n;
+        return $urlBase . $n;
     };
     $info = @getimagesize($tmp);
     $w0 = (int)($info[0] ?? 0); $h0 = (int)($info[1] ?? 0);

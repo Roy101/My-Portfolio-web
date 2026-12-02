@@ -326,19 +326,19 @@ const PRIVACY_UPDATED = (str(settings.privacyText) && isoDay(settings.privacyUpd
 const PRIVACY_DEFAULT = [
   "This page explains what this website collects when you visit, and why. It never sells your information. The only outside companies that receive data are Google (Google Analytics and YouTube videos) and Microsoft (Clarity), as explained below.",
   "## Visit counts",
-  "The site counts visits by country, to see roughly where readers come from. The country comes from the time zone your browser reports, not from your IP address. This counter sets no cookies and keeps no IP addresses in its statistics. To count each network only once a day, it keeps a scrambled (hashed) short form of the network address for that day only, then deletes it. If your browser sends Do Not Track or Global Privacy Control, you are not counted.",
+  "The site counts visits by country and by province or state, to see roughly where readers come from. The country comes from the time zone your browser reports. The province or state comes from your network address, looked up on this website's own server in the free DB-IP Lite list ([IP geolocation by DB-IP](https://db-ip.com)); the address is not sent anywhere for this. This counter sets no cookies and keeps no IP addresses in its statistics. To count each network only once a day, it keeps a scrambled (hashed) short form of the network address for that day only, then deletes it. If your browser sends Do Not Track or Global Privacy Control, you are not counted.",
   "## Google Analytics",
-  "The homepage and the blog also use Google Analytics, which shows which pages people read. Google Analytics sets cookies and sends Google your IP address and browser details. Google signals and advertising features are turned off. If your browser sends Do Not Track or Global Privacy Control, Google Analytics does not load at all. The other pages do not use it.",
+  "Every page also uses Google Analytics, which shows which pages people read. Google Analytics sets cookies and sends Google your IP address and browser details. Google signals and advertising features are turned off. If your browser sends Do Not Track or Global Privacy Control, Google Analytics does not load at all.",
   "## Microsoft Clarity",
-  "The homepage and the blog also use Microsoft Clarity, which shows how visitors use the page, for example where they click and how far they scroll, and can replay a visit. What you type into the contact form is hidden from it. Clarity sets cookies and sends Microsoft your IP address and browser details. Like Google Analytics, it does not load if your browser sends Do Not Track or Global Privacy Control.",
+  "Every page also uses Microsoft Clarity, which shows how visitors use the page, for example where they click and how far they scroll, and can replay a visit. What you type into the contact form is hidden from it. Clarity sets cookies and sends Microsoft your IP address and browser details. Like Google Analytics, it does not load if your browser sends Do Not Track or Global Privacy Control.",
   "## Contact form",
   "If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address.",
   "## Server logs",
   "Like almost every website, the hosting company keeps standard server logs (IP address, page, browser and time) to keep the site safe and running.",
   "## Other things on the page",
-  "- Fonts and images load from this website, not from other companies.\n- Videos use YouTube's privacy-enhanced mode. When a video is shown, your browser loads it from YouTube (Google), which sees your IP address.\n- Your light or dark theme choice is saved in your own browser only.",
+  "- Fonts and images load from this website, not from other companies.\n- Videos use YouTube's privacy-enhanced mode. When a video is shown, your browser loads it from YouTube (Google), which sees your IP address.\n- Your light or dark theme choice is saved in your own browser only.\n- The small visitor map in the footer uses map shapes from [svg-maps](https://github.com/VictorCazanave/svg-maps) by Victor Cazanave (CC BY 4.0).",
   "## Questions",
-  "To ask what is known about you, or to have a message you sent deleted, email [{email}](mailto:{email}).",
+  "To ask what is known about you, or to have a message you sent deleted, get in touch through the [Contact section](/#contact).",
 ].join("\n\n");
 // Title line under the name (admin: Home / Hero -> Title line); any text is used as entered.
 const NAME_LINE = ((l) => (EXPECTED && !/expected/i.test(l) ? `${l} · expected ${EXPECTED}` : l))(
@@ -401,7 +401,7 @@ function normalize(p, i) {
     firstPage: str(p.first_page) || (fp && /^\d+$/.test(fp) ? fp : ""), lastPage: str(p.last_page) || (lp && /^\d+$/.test(lp) ? lp : ""),
     pages, pagesText: pages.replace(/\s*[-–]+\s*/, "–"), authors, award: stripEmoji(p.award), abstract: str(p.abstract), description: stripEmoji(p.description),
     problem: str(p.problem), relevant: (p.relevant_to || []).map(str).filter(Boolean), keywords: (p.keywords || []).map(str).filter(Boolean),
-    code: safeUrl(p.code_url), tool: safeUrl(p.tool_url), toolName: stripEmoji(p.tool_name), artifact: safeUrl(p.artifact_url), dataset: safeUrl(p.dataset_url),
+    code: safeUrl(p.code_url), tool: safeUrl(p.tool_url), toolName: stripEmoji(p.tool_name), seoTitle: stripEmoji(p.seo_title), artifact: safeUrl(p.artifact_url), dataset: safeUrl(p.dataset_url),
     video: media(p.video), slides: media(p.slides_url), handle, institution,
     dissertationName: stripEmoji(p.dissertation_name) || (level === "msc" ? "M.Sc. thesis" : level === "phd" ? "Ph.D. thesis" : "Thesis"),
     inSupportOf: stripEmoji(p.in_support_of) || stripEmoji(p.degree) || eduDegree || "",
@@ -651,7 +651,6 @@ function personNode(full = true) {
     alternateName: ALT_NAMES,
     description: PERSON_DESC,
     jobTitle: JOB_TITLE,
-    email: `mailto:${EMAIL}`,
     image: PERSON_IMAGES.length ? PERSON_IMAGES : [{ "@type": "ImageObject", url: IMAGE, contentUrl: IMAGE, caption: NAME }],
     affiliation: AFFILIATION,
     memberOf: MEMBER_OF,
@@ -1005,6 +1004,21 @@ ul.prof{display:flex;flex-wrap:wrap;gap:0 18px;margin:4px 0 0;padding:0;list-sty
 @media (max-width:639px){.tp{left:0;right:0;bottom:0;max-width:none;border-radius:0;border-width:1px 0 0;padding:8px 8px 8px 16px;gap:8px}#tp-l{font-size:14px}.tp-m{flex:1 1 auto;gap:8px}.tp-b{flex:1 1 auto;flex-wrap:nowrap;gap:4px}.tp-b button{flex:1 1 auto;padding:0 8px;font-size:14px;white-space:nowrap}.tp .tp-x{margin-left:auto}}
 @media print{header.site nav,header.site .hdr-r,.links,.skip,.tp,.tagf,ul.docs,ul.prof{display:none}body{background:#fff;color:#000}a{color:#000}main a[href^="http"]::after{content:" (" attr(href) ")";font-size:12px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}`;
+// Google Analytics + Microsoft Clarity loader, taken from index.html (one copy): every generated page
+// gets the same script, so visitors who land on a paper page are counted too. It loads after the first
+// interaction or 3 s, and never for Do Not Track / Global Privacy Control (see /privacy/).
+const ANALYTICS_JS = (() => {
+  const m = readFileSync(path.join(ROOT, "index.html"), "utf8").match(/<!-- Google Analytics and Microsoft Clarity[^>]*-->\s*<script>([\s\S]*?)<\/script>/);
+  if (!m) throw new Error("index.html: the analytics loader was not found");
+  return m[1].replace(/^\n+|\s+$/g, "");
+})();
+// Email links without the address in the page code (spam robots read the HTML): a link "Email" to the
+// contact form carries the address scrambled (data-em: base64 of the reversed address), and EM_JS turns
+// it into the real mailto link in the visitor's browser. Same as EmailLink in src/App.tsx and emLink()
+// in api/seo/lib/gen.php.
+const emEnc = (e) => Buffer.from(str(e).split("").reverse().join(""), "latin1").toString("base64");
+const emLink = (label, inner = "") => `<a href="/#contact" data-em="${emEnc(EMAIL)}">${inner}${inner ? `<span>${esc(label)}</span>` : esc(label)}</a>`;
+const EM_JS = `(function(){var a=document.querySelectorAll("a[data-em]");for(var i=0;i<a.length;i++){try{var e=atob(a[i].getAttribute("data-em")).split("").reverse().join("");a[i].href="mailto:"+e;var s=a[i].querySelector("span");if(s)s.textContent=e;else a[i].textContent=e;a[i].removeAttribute("data-em");}catch(x){}}})();`;
 const THEME_JS = `(function(){try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}})();`;
 // Theme toggle: same storage key ("theme") and data-theme attribute as the React site.
 const TOGGLE_JS = `(function(){var b=document.getElementById("tt");if(!b)return;var r=document.documentElement;function dark(){return r.dataset.theme?r.dataset.theme==="dark":!!(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)}function lab(){var l=dark()?"Switch to light theme":"Switch to dark theme";b.setAttribute("aria-label",l);b.title=l}lab();b.addEventListener("themechange",lab);b.addEventListener("click",function(){var n=dark()?"light":"dark";r.dataset.theme=n;try{localStorage.setItem("theme",n)}catch(e){}lab();var p=document.getElementById("tp");if(p){p.remove();r.style.scrollPaddingBottom=""}})})();`;
@@ -1107,7 +1121,7 @@ if (!profileLinks.length) {
     ["dblp", "https://dblp.org/pid/355/4465.html"], ["github", "https://github.com/Roy101"], ["linkedin", "https://www.linkedin.com/in/palashranjanroy/"],
   ].map(([k, url]) => ({ k, label: PLATFORM_LABEL[k], url }));
 }
-const profileLink = (p) => `<a href="${esc(p.url)}"${/^https?:/i.test(p.url) ? ` rel="me"` : ""} aria-label="${esc(p.k === "email" ? `Email ${EMAIL}` : `${p.label} profile`)}">${icon(p.k)}<span>${esc(p.label)}</span></a>`;
+const profileLink = (p) => `<a href="${esc(p.url)}"${/^https?:/i.test(p.url) ? ` rel="me"` : ""} aria-label="${esc(p.k === "email" ? "Send an email" : `${p.label} profile`)}">${icon(p.k)}<span>${esc(p.label)}</span></a>`;
 const profileByKind = (k) => profileLinks.find((p) => p.k === k);
 const FOOTER_PAGES = [
   [NAV_ITEMS[1][1], "/publications/"],
@@ -1130,7 +1144,7 @@ const CV_FOOT = idStr(footer.cvLabel) || (CV_IS_PDF || !cvDoc ? "CV (PDF)" : "CV
 // Same layout and link styles as SiteFooter in src/App.tsx: name · email · CV, profile logos,
 // a divider, the site pages, then "On the homepage" and the copyright in small text.
 const footerHtml = () => `<footer class="site"><div class="wrap">
-<div class="row"><span class="f-name">${esc(stripEmoji(footer.name) || NAME)}</span><a href="mailto:${esc(EMAIL)}">${esc(EMAIL)}</a>${cvDoc ? `<a href="${esc(cvDoc.url)}"${CV_IS_PDF ? ` type="application/pdf"` : ""}>${esc(CV_FOOT)}</a>` : ""}</div>
+<div class="row"><span class="f-name">${esc(stripEmoji(footer.name) || NAME)}</span>${emLink("Email")}${cvDoc ? `<a href="${esc(cvDoc.url)}"${CV_IS_PDF ? ` type="application/pdf"` : ""}>${esc(CV_FOOT)}</a>` : ""}</div>
 ${footer.showSocials !== false && profileLinks.length ? `<ul class="prof" aria-label="Profiles">${profileLinks.map((p) => `<li>${profileLink(p)}</li>`).join("")}</ul>` : ""}
 <nav class="row pages" aria-label="Site pages">${FOOTER_PAGES.map(([l, u]) => `<a href="${u}">${esc(l)}</a>`).join("")}</nav>
 <nav class="row onhome" aria-labelledby="f-onhome"><span id="f-onhome">On the homepage:</span>${FOOTER_ON_HOME.map(([, l, u]) => `<a href="${u}">${esc(l)}</a>`).join("")}</nav>
@@ -1168,8 +1182,7 @@ ${canonical ? `<meta property="og:url" content="${esc(canonical)}">\n` : ""}<met
 <link rel="alternate" type="application/atom+xml" title="Blog feed" href="/blog/feed.xml">
 <link rel="preload" href="/fonts/source-serif-4-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
-${fonts.map((w) => `<link rel="preload" href="/fonts/inter-latin-${w}-normal.woff2" as="font" type="font/woff2" crossorigin>\n`).join("")}${head}${beacon && VISIT_ON ? `<script src="${VISIT_URL}" defer></script>\n` : ""}<script>${THEME_JS}</script>
-<style>${CSS}${wide ? "\nmain>.wide{max-width:none}" : ""}</style>
+${fonts.map((w) => `<link rel="preload" href="/fonts/inter-latin-${w}-normal.woff2" as="font" type="font/woff2" crossorigin>\n`).join("")}${head}${beacon && VISIT_ON ? `<script src="${VISIT_URL}" defer></script>\n` : ""}<script>${THEME_JS}</script>\n${beacon ? `<script>${ANALYTICS_JS}</script>\n` : ""}<style>${CSS}${wide ? "\nmain>.wide{max-width:none}" : ""}</style>
 ${jsonld ? ldScript(jsonld) + "\n" : ""}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -1185,7 +1198,7 @@ ${cvDoc ? `<a class="btn" href="${esc(cvDoc.url)}">${esc(CV_NAV)}</a>\n` : ""}<b
 ${crumbs}${body}
 </main>
 ${footerHtml()}
-<script>${TOGGLE_JS}${SHOW_PROMPT ? PROMPT_JS : ""}</script>
+<script>${TOGGLE_JS}${EM_JS}${SHOW_PROMPT ? PROMPT_JS : ""}</script>
 </body>
 </html>
 `;
@@ -1325,11 +1338,15 @@ function highwire(p) {
 // full title + venue + name, full title + venue, full title, then the part before the colon
 // ("MergeSE", "GPTCloneBench") + venue. A paper title that is itself longer than 60 characters is
 // kept whole rather than cut (the full title is what people search for).
+// <title> of a paper page, at most 60 characters (search engines cut longer ones). The owner's short
+// title (seo_title) comes first; else the full title, then the part before ":" or "?", each with the
+// venue and the name while they fit; else the title cut at a word. og:title keeps the full title.
+// Same as paperTitle() in api/seo/lib/gen.php.
 function paperTitle(p) {
-  const pre = p.title.includes(":") ? p.title.split(":")[0].trim() : "";
-  const c = [`${p.title} · ${p.venueShort} | ${NAME}`, `${p.title} · ${p.venueShort}`, `${p.title} | ${NAME}`, p.title,
-    ...(pre && pre.length >= 6 ? [`${pre} · ${p.venueShort} | ${NAME}`, `${pre} · ${p.venueShort}`] : [])];
-  return c.find((t) => t.length <= 60) || p.title;
+  const pre = (p.title.match(/^(.+?\?)\s/) || p.title.match(/^(.+?):\s/) || [])[1]?.trim() || "";
+  const forms = (t) => [`${t} · ${p.venueShort} | ${NAME}`, `${t} · ${p.venueShort}`, `${t} | ${NAME}`, t];
+  const c = [...(p.seoTitle ? forms(p.seoTitle) : []), ...forms(p.title), ...(pre && pre.length >= 6 ? forms(pre) : [])];
+  return c.find((t) => t.length <= 60) || clip(p.seoTitle || p.title, 60);
 }
 function articleNode(p) {
   const container = p.type === "journal"
@@ -1695,7 +1712,7 @@ ${nominations.length ? `<h2>Nominations</h2>\n<ul class="plain">${nominations.ma
 ${newsRows.length ? `<h2>In the news</h2>\n<ul class="roles">${newsRows.map((n) => roleRow(n.kind === "profile" ? "Profile" : newsDate(n.date), `<a href="${esc(n.url)}">${esc(n.title)}</a>${n.publisher ? `, ${esc(n.publisher)}` : ""}`)).join("")}</ul>` : ""}
 ${refNote.length ? `<h2>${esc(stripEmoji(refs.title) || "References")}</h2>\n${refNote.map((r) => `<p>${inlineMd(r)}</p>`).join("\n")}` : ""}
 <h2>Profiles and contact</h2>
-<ul class="plain"><li>Email: <a href="mailto:${esc(EMAIL)}">${esc(EMAIL)}</a></li>${IDS.map((i) => `<li>${esc(i.propertyID)}: ${i.url ? `<a href="${esc(i.url)}">${esc(i.value)}</a>` : esc(i.value)}</li>`).join("")}</ul>`;
+<ul class="plain"><li>Email: ${emLink("Email me")}</li>${IDS.map((i) => `<li>${esc(i.propertyID)}: ${i.url ? `<a href="${esc(i.url)}">${esc(i.value)}</a>` : esc(i.value)}</li>`).join("")}</ul>`;
   write("about/index.html", page({
     title: seoPage("about", "title") || `About ${NAME}: Biography, Education, Awards`, canonical: `${SITE}/about/`, ogType: "profile",
     ogTitle: seoPage("about", "ogTitle") || `About ${NAME} | PhD Researcher, University of Saskatchewan`,
@@ -1891,8 +1908,9 @@ ${blogPosts.length ? blogPosts.map((b) => `<article class="post"><p class="small
 <p class="meta">${esc(NAME_LINE)}</p>
 <p><!--MAINT-MESSAGE-->The site is undergoing maintenance. It will be back soon.<!--/MAINT-MESSAGE--></p>
 <p class="small until"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>
-<ul class="prof" aria-label="Contact and profiles"><li><a href="mailto:${esc(EMAIL)}">${icon("email")}<span>${esc(EMAIL)}</span></a></li><li>${profileLink(scholar)}</li><li>${profileLink(orcid)}</li></ul>
+<ul class="prof" aria-label="Contact and profiles"><li>${emLink("Email", icon("email"))}</li><li>${profileLink(scholar)}</li><li>${profileLink(orcid)}</li></ul>
 </main>
+<script>${EM_JS}</script>
 </body>
 </html>
 `);
@@ -1947,7 +1965,7 @@ const prose = [
   LABS_LINE,
   eqPapers.length ? `${PRON[0]} ${PRON[2]} co-first author (equal contribution) of ${eqPapers.map((p) => `${shortName(p)} (${p.venueShort}; with ${p.authors.filter((a) => isEqual(p, a) && !isOwner(a)).join(" and ")})`).join(" and of ")}.` : "",
   DISAMBIGUATION,
-  `Each paper below has an HTML page with the abstract and BibTeX and a Markdown version (linked here). Contact: ${EMAIL}.`,
+  `Each paper below has an HTML page with the abstract and BibTeX and a Markdown version (linked here). Contact: ${SITE}/#contact.`,
 ].filter(Boolean).join("\n\n");
 const paperLine = (p) => `- [${p.title}](${SITE}/publications/${p.slug}.md): ${p.venueShort}${p.type === "doctoral_symposium" && !/doctoral/i.test(p.venueShort) ? " (Doctoral Symposium)" : ""}.${p.award ? ` ${p.award}.` : ""}${eqSentence(p) ? ` ${eqSentence(p)}` : ""}${((c) => (c ? ` ${c}` : ""))(clip(p.problem || p.description || firstSentence(p.abstract), 240))}${p.doi ? ` DOI ${p.doi}.` : ""}${p.arxiv ? ` arXiv ${p.arxiv}.` : ""}${p.handle ? ` Handle ${p.handle}.` : ""}`.replace(/\s+$/, "");
 // Papers grouped by the two umbrella areas, AI for Software Engineering (AI4SE) and Software
@@ -2063,7 +2081,7 @@ ${urls.map(([u, pr, lm, imgs = []]) => `  <url><loc>${locEsc(u)}</loc>${lm ? `<l
 {
   const exp = new Date(Date.now() + 365 * 86400000).toISOString().replace(/\.\d{3}Z$/, "Z");
   mkdirSync(path.join(DIST, ".well-known"), { recursive: true });
-  writeFileSync(path.join(DIST, ".well-known", "security.txt"), `Contact: mailto:${EMAIL}
+  writeFileSync(path.join(DIST, ".well-known", "security.txt"), `Contact: ${SITE}/#contact
 Expires: ${exp}
 Preferred-Languages: en
 Canonical: ${SITE}/.well-known/security.txt
@@ -2084,7 +2102,7 @@ for (const f of ["sitemap-index.xml", "about.html", "_redirects"]) rmSync(path.j
     FALLBACK_THEMES: FALLBACK_THEMES.map((t) => ({ id: t.id, name: t.name, source: t.re.source, flags: t.re.flags })),
     DEFAULT_TAGS, UMBRELLA_TAGS, MONTHS_LONG, DOC_LABELS, KNOWN_TYPES, TYPE_LABEL, EQ_NOTE,
     KW_BROAD: [...KW_BROAD], KW_UMBRELLA: [...KW_UMBRELLA], KW_KIND: [...KW_KIND], KW_GENERIC: [...KW_GENERIC], KW_SPECIFIC,
-    CSS, THEME_JS, TOGGLE_JS, PROMPT_JS, FILTER_JS, MENU_ICON, SUN, MOON, ICON_PATHS, ICON_SPECIAL, PLATFORM_LABEL, PLATFORM_ORDER,
+    CSS, THEME_JS, ANALYTICS_JS, EM_JS, TOGGLE_JS, PROMPT_JS, FILTER_JS, MENU_ICON, SUN, MOON, ICON_PATHS, ICON_SPECIAL, PLATFORM_LABEL, PLATFORM_ORDER,
     GALLERY_SIZES, VARIANT_WIDTHS,
   };
   const sharedJson = JSON.stringify(shared);

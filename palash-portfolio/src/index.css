@@ -636,3 +636,17 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 /* Nav CV button: desktop only (the mobile drawer has its own CV button). */
 .nav-cv { display: none; }
 @media (min-width: 768px) { .nav-cv { display: inline-flex; } }
+
+/* Contact: booking card (BookingCard in App.tsx) */
+.booking-card { border: 1px solid var(--c-border); border-radius: 12px; padding: 22px 24px; background: var(--c-surface, transparent); }
+.booking-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.booking-points li { position: relative; padding-left: 22px; }
+.booking-points li::before { content: ""; position: absolute; left: 4px; top: 0.62em; width: 7px; height: 7px; border-radius: 50%; background: var(--c-accent); }
+@media (max-width: 479px) { .booking-card { padding: 18px 16px; } }
+
+/* Footer: small visitor map (VisitorMap in App.tsx). Quiet land, accent for visited countries. */
+.visit-figure { margin-left: 0; margin-right: 0; }
+.visit-map { width: 240px; max-width: 100%; aspect-ratio: 1010 / 666; color: var(--c-muted); }
+.visit-map svg { display: block; width: 100%; height: 100%; }
+.visit-map path { fill: currentColor; opacity: 0.22; }
+.visit-map path.on { fill: var(--c-accent); opacity: 1; }
