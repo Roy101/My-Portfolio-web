@@ -114,14 +114,14 @@ RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php -f
 RewriteRule ^(?:index\.html)?$ api/seo/serve.php [L]
 RewriteCond %{DOCUMENT_ROOT}/.seo-static !-f
 RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php -f
-RewriteRule ^(?:publications(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?(?:/(?:index\.html|cite\.bib)?)?|publications/[a-z0-9]+(?:-[a-z0-9]+)*\.md|publications\.md|faq(?:/(?:index\.html)?)?|faq\.md|about(?:/(?:index\.html)?)?|photos(?:/(?:index\.html)?)?|privacy(?:/(?:index\.html)?)?|blog(?:/(?:index\.html)?)?|blog/feed\.xml|blog/[^/]+(?:/(?:index\.html)?)?|sitemap\.xml|llms\.txt|llms-full\.txt)$ api/seo/serve.php [L]
+RewriteRule ^(?:publications(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?(?:/(?:index\.html|cite\.bib)?)?|publications/[a-z0-9]+(?:-[a-z0-9]+)*\.md|publications\.md|faq(?:/(?:index\.html)?)?|faq\.md|about(?:/(?:index\.html)?)?|photos(?:/(?:index\.html)?)?|privacy(?:/(?:index\.html)?)?|leadership(?:/(?:index\.html)?)?|blog(?:/(?:index\.html)?)?|blog/feed\.xml|blog/[^/]+(?:/(?:index\.html)?)?|sitemap\.xml|llms\.txt|llms-full\.txt)$ api/seo/serve.php [L]
 
 # 4) Generated static pages: /publications/, /publications/<slug>/, /faq/, /about/, /photos/
 #    and the prerendered blog. Add the trailing slash (the canonical form), then serve index.html.
 RewriteCond %{DOCUMENT_ROOT}/$1/index.html -f
-RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|blog(?:/[^/]+)?)$ /$1/ [R=301,L]
+RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|leadership|blog(?:/[^/]+)?)$ /$1/ [R=301,L]
 RewriteCond %{DOCUMENT_ROOT}/$1/index.html -f
-RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|blog(?:/[^/]+)?)/$ /$1/index.html [L]
+RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|leadership|blog(?:/[^/]+)?)/$ /$1/index.html [L]
 
 # 5) Markdown mirrors point search engines at their HTML page (rel=canonical header).
 RewriteRule ^publications/([a-z0-9-]+)\.md$ - [E=MD_CANONICAL:/publications/$1/]

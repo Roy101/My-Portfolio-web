@@ -1705,7 +1705,7 @@ ${edu.length ? `<h2>Education</h2>\n<ul class="plain">${edu.map((e) => { const t
 ${teachRows.length ? `<h2>Teaching and mentoring</h2>\n<ul class="roles">${teachRows.map((t) => { const what = `${esc(t.role)}${t.org ? `, ${esc(t.org)}` : ""}${t.description || t.details ? `<br><span class="small">${esc([t.description, t.details].filter(Boolean).join(" "))}</span>` : ""}`; return t.bullets.length ? `<li><span class="d">${esc(t.period)}</span><div>${what}<ul>${t.bullets.map((h) => `<li>${inlineMd(h)}</li>`).join("")}</ul></div></li>` : roleRow(t.period, what); }).join("")}</ul>` : ""}
 ${researchRows.length ? `<h2>Research positions</h2>\n<ul class="plain">${researchRows.map((e) => `<li>${esc(stripEmoji(e.role))}, ${esc(placeFmt(e.place))}${expBullets(e).length ? `<ul>${expBullets(e).map((h) => `<li>${inlineMd(h)}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ul>` : ""}
 ${talks.length ? `<h2>Invited talks</h2>\n<ul class="roles">${talks.map((t) => roleRow(t.period, `${t.url ? `<a href="${esc(t.url)}">${esc(t.title)}</a>` : esc(t.title)}${t.venue ? `, ${esc(t.venue)}` : ""}${talkRole(t) ? ` <span class="small">(${esc(talkRole(t))})</span>` : ""}`)).join("")}</ul>` : ""}
-${lead.length ? `<h2>Leadership</h2>\n<ul class="roles">${lead.map(leadRow).join("")}</ul>` : ""}
+${lead.length ? `<h2>Leadership</h2>\n<ul class="roles">${lead.map(leadRow).join("")}</ul>\n<p><a href="/leadership/">Leadership outcomes and committee seats</a></p>` : ""}
 ${awards.length ? `<h2>Awards</h2>\n<ul class="plain">${awards.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
 ${serviceRows.length || reviewerLine ? `<h2>Service</h2>\n<ul class="roles">${serviceRows.map((r) => roleRow(r.period, `${r.url ? `<a href="${esc(r.url)}">${esc(r.role)}</a>` : esc(r.role)}${r.org ? `, ${esc(r.org)}` : ""}${r.description ? `<br><span class="small">${inlineMd(r.description)}</span>` : ""}`)).join("")}${reviewerLine ? roleRow(fmtPeriod(reviewer.period), `${esc(stripEmoji(reviewer.role) || "Reviewer")}: ${inlineMd(stripEmoji(reviewer.venues))}`) : ""}</ul>` : ""}
 ${nominations.length ? `<h2>Nominations</h2>\n<ul class="plain">${nominations.map((n) => `<li>${esc(stripEmoji(n.description) || stripEmoji(n.title))}${str(n.organization) ? ` <span class="small">(${esc(stripEmoji(n.organization))})</span>` : ""}</li>`).join("")}</ul>` : ""}
@@ -1791,6 +1791,48 @@ ${photos.map(fig).join("\n")}
             ...(/^\d{4}(-\d{2}){0,2}$/.test(ph.date) ? { dateCreated: ph.date } : {}),
           })) },
         websiteNode, { ...personNode(false), image: PERSON_IMAGES }, breadcrumbLd([["Home", `${SITE}/`], [PH_T, `${SITE}/photos/`]]),
+      ],
+    },
+  }));
+}
+
+// ---------------------------------------------------------------- leadership
+// /leadership/: every leadership role with all its outcomes (highlights) and the committee seats held
+// in it (service items whose `under` is the role's id), then the other committee and organizing work.
+// The homepage shows each role with its first outcomes and links here (#anchor). Same as
+// leadershipOut() in api/seo/lib/gen.php; leadAnchor() as in src/App.tsx.
+const leadAnchor = (l) => (str(l.id) ? slugify(l.id) : slugify(`${stripEmoji(l.role)} ${stripEmoji(l.organization)}`));
+const LEAD_ROLES = mergeRoles(leadership);
+if (LEAD_ROLES.length) {
+  const LP_T = htitle("leadershipPage", "Leadership and service");
+  const gov = serviceItems.filter((x) => /^(governance|organizing)$/i.test(str(x.category)));
+  const ids = new Set(LEAD_ROLES.map((l) => str(l.id)).filter(Boolean));
+  const seatsOf = (l) => (str(l.id) ? gov.filter((x) => str(x.under) === str(l.id)) : []);
+  const other = gov.filter((x) => !ids.has(str(x.under)));
+  const section = (l) => {
+    const periods = l.periods.join(", ");
+    const org = safeUrl(l.link) ? `<a href="${esc(l.link)}">${esc(stripEmoji(l.organization))}</a>` : esc(stripEmoji(l.organization));
+    const hl = (Array.isArray(l.highlights) ? l.highlights : []).filter((h) => typeof h === "string").map(stripEmoji).filter(Boolean);
+    const seats = seatsOf(l);
+    return `<section id="${esc(leadAnchor(l))}">
+<h2>${esc(stripEmoji(l.role))}, ${org}</h2>
+${periods ? `<p class="meta">${esc(periods)}</p>\n` : ""}${str(l.description) ? `<p>${inlineMd(stripEmoji(l.description))}</p>\n` : ""}${hl.length ? `<h3>Outcomes</h3>\n<ul>${hl.map((h) => `<li>${inlineMd(h)}</li>`).join("")}</ul>\n` : ""}${seats.length ? `<h3>Committee seats</h3>\n<ul>${seats.map((x) => `<li>${esc(stripEmoji(x.role))}${fmtPeriod(x.period) && fmtPeriod(x.period) !== periods ? `, ${esc(fmtPeriod(x.period))}` : ""}</li>`).join("")}</ul>\n` : ""}</section>`;
+  };
+  const otherRow = (x) => `<li><span class="d">${esc(fmtPeriod(x.period))}</span><span>${safeUrl(x.link || x.url) ? `<a href="${esc(x.link || x.url)}">${esc(stripEmoji(x.role))}</a>` : esc(stripEmoji(x.role))}${roleOrg(x) ? `, ${esc(roleOrg(x))}` : ""}${str(x.description) ? `<br><span class="small">${inlineMd(stripEmoji(x.description))}</span>` : ""}</span></li>`;
+  const body = `<h1>${esc(LP_T)}</h1>
+<p>${hsub("leadershipPage") ? inlineMd(hsub("leadershipPage")) : `Leadership roles of ${esc(NAME)}, with what each role achieved and the committee seats held in it.`}</p>
+${LEAD_ROLES.map(section).join("\n")}
+${other.length ? `<h2>Other committee and organizing work</h2>\n<ul class="roles">${other.map(otherRow).join("")}</ul>\n` : ""}<p><a href="/about/">About ${esc(NAME)}</a></p>`;
+  write("leadership/index.html", page({
+    title: seoPage("leadership", "title") || `${LP_T} | ${NAME}`, canonical: `${SITE}/leadership/`, ogTitle: seoPage("leadership", "ogTitle"),
+    description: metaDesc(seoPage("leadership", "description") || `${LP_T} of ${NAME}: ${LEAD_ROLES.map((l) => `${stripEmoji(l.role)}, ${stripEmoji(l.organization)}`).join("; ")}.`),
+    crumbs: `<p class="crumbs"><a href="/">Home</a> / ${esc(LP_T)}</p>\n`, body,
+    jsonld: {
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "ProfilePage", "@id": `${SITE}/leadership/#webpage`, url: `${SITE}/leadership/`, name: `${LP_T} | ${NAME}`, inLanguage: "en",
+          isPartOf: { "@id": WEBSITE_ID }, about: { "@id": PERSON_ID }, mainEntity: { "@id": PERSON_ID } },
+        websiteNode, breadcrumbLd([["Home", `${SITE}/`], [LP_T, `${SITE}/leadership/`]]),
       ],
     },
   }));
@@ -2062,6 +2104,7 @@ const urls = [
   ...pubs.map((p) => [p.url, "0.8", paperLastmod(p)]),
   ...(faqItems.length ? [[`${SITE}/faq/`, "0.6", newest(readJson("faq", {}).updated, PUBS_LASTMOD)]] : []),
   [`${SITE}/about/`, "0.6", newest(about.updated, HOME_LASTMOD)],
+  ...(LEAD_ROLES.length ? [[`${SITE}/leadership/`, "0.5", newest(HOME_LASTMOD)]] : []),
   // lastmod is always a full date (YYYY-MM-DD): gallery.json `updated`, else the newest photo with
   // a full date. Year- or month-only photo dates are not a modification date, so then none is given.
   ...(photos.length ? [[`${SITE}/photos/`, "0.5", newest(readJson("gallery", {}).updated, photos.map((p) => p.date)), imgLocs(photos.map((p) => p.src))]] : []),

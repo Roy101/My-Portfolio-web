@@ -756,6 +756,7 @@ final class SeoGen
         $this->faqOut();
         $this->aboutOut();
         $this->photosOut();
+        $this->leadershipOut();
         $this->privacyOut();
         $this->feedOut();
         $this->blogFallback();
@@ -1755,7 +1756,7 @@ final class SeoGen
             . ($this->teachRows ? "<h2>Teaching and mentoring</h2>\n<ul class=\"roles\">" . implode('', array_map(function ($t) use ($roleRow, $e) { $what = $e($t['role']) . ($t['org'] !== '' ? ', ' . $e($t['org']) : '') . ($t['description'] !== '' || $t['details'] !== '' ? '<br><span class="small">' . $e(implode(' ', js_filter([$t['description'], $t['details']], fn($v) => $v !== ''))) . '</span>' : ''); return $t['bullets'] ? '<li><span class="d">' . $e($t['period']) . '</span><div>' . $what . '<ul>' . implode('', array_map(fn($h) => '<li>' . $this->inlineMd($h) . '</li>', $t['bullets'])) . '</ul></div></li>' : $roleRow($t['period'], $what); }, $this->teachRows)) . '</ul>' : '') . "\n"
             . ($this->researchRows ? "<h2>Research positions</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($x) => '<li>' . $e(self::stripEmoji(js_get($x, 'role'))) . ', ' . $e(self::placeFmt(js_get($x, 'place'))) . (self::expBullets($x) ? '<ul>' . implode('', array_map(fn($h) => '<li>' . $this->inlineMd($h) . '</li>', self::expBullets($x))) . '</ul>' : '') . '</li>', $this->researchRows)) . '</ul>' : '') . "\n"
             . ($this->talks ? "<h2>Invited talks</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($t) => $roleRow($t['period'], ($t['url'] !== '' ? '<a href="' . $e($t['url']) . '">' . $e($t['title']) . '</a>' : $e($t['title'])) . ($t['venue'] !== '' ? ', ' . $e($t['venue']) : '') . (self::talkRole($t) !== '' ? ' <span class="small">(' . $e(self::talkRole($t)) . ')</span>' : '')), $this->talks)) . '</ul>' : '') . "\n"
-            . ($lead ? "<h2>Leadership</h2>\n<ul class=\"roles\">" . implode('', array_map($leadRow, $lead)) . '</ul>' : '') . "\n"
+            . ($lead ? "<h2>Leadership</h2>\n<ul class=\"roles\">" . implode('', array_map($leadRow, $lead)) . "</ul>\n<p><a href=\"/leadership/\">Leadership outcomes and committee seats</a></p>" : '') . "\n"
             . ($this->awards ? "<h2>Awards</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($a) => '<li>' . $e($a) . '</li>', $this->awards)) . '</ul>' : '') . "\n"
             . ($this->serviceRows || $this->reviewerLine !== '' ? "<h2>Service</h2>\n<ul class=\"roles\">" . implode('', array_map(fn($r) => $roleRow($r['period'], ($r['url'] !== '' ? '<a href="' . $e($r['url']) . '">' . $e($r['role']) . '</a>' : $e($r['role'])) . ($r['org'] !== '' ? ', ' . $e($r['org']) : '') . ($r['description'] !== '' ? '<br><span class="small">' . $this->inlineMd($r['description']) . '</span>' : '')), $this->serviceRows))
                 . ($this->reviewerLine !== '' ? $roleRow(self::fmtPeriod(js_get($this->reviewer, 'period')), $e(js_or(self::stripEmoji(js_get($this->reviewer, 'role')), 'Reviewer')) . ': ' . $this->inlineMd(self::stripEmoji(js_get($this->reviewer, 'venues')))) : '') . '</ul>' : '') . "\n"
@@ -1846,6 +1847,60 @@ final class SeoGen
                 ['@type' => 'ImageGallery', '@id' => $this->SITE . '/photos/#gallery', 'url' => $this->SITE . '/photos/', 'name' => 'Photos of ' . $this->NAME, 'inLanguage' => 'en',
                     'isPartOf' => ['@id' => $this->WEBSITE_ID], 'about' => ['@id' => $this->PERSON_ID], 'associatedMedia' => $media],
                 $this->websiteNode, $this->personNode(false) + ['image' => $this->PERSON_IMAGES], $this->breadcrumbLd([['Home', $this->SITE . '/'], [$PH_T, $this->SITE . '/photos/']]),
+            ]],
+        ]));
+    }
+
+    // ---------------------------------------------------------------- leadership
+    // Same as the leadership block in scripts/generate-seo.mjs.
+    private function leadAnchor($l): string
+    {
+        return str(js_get($l, 'id')) !== '' ? self::slugify(js_get($l, 'id')) : self::slugify(self::stripEmoji(js_get($l, 'role')) . ' ' . self::stripEmoji(js_get($l, 'organization')));
+    }
+    private function leadershipOut(): void
+    {
+        $roles = self::mergeRoles($this->leadership);
+        if (!$roles) return;
+        $e = fn($s) => self::esc($s);
+        $LP_T = $this->htitle('leadershipPage', 'Leadership and service');
+        $gov = js_filter($this->serviceItems, fn($x) => jtest('/^(governance|organizing)$/i', str(js_get($x, 'category'))));
+        $ids = [];
+        foreach ($roles as $l) if (str(js_get($l, 'id')) !== '') $ids[str(js_get($l, 'id'))] = true;
+        $section = function ($l) use ($e, $gov) {
+            $periods = implode(', ', $l['periods']);
+            $org = $this->safeUrl(js_get($l, 'link')) !== '' ? '<a href="' . $e(js_get($l, 'link')) . '">' . $e(self::stripEmoji(js_get($l, 'organization'))) . '</a>' : $e(self::stripEmoji(js_get($l, 'organization')));
+            $h = js_get($l, 'highlights');
+            $hl = js_filter(array_map(fn($x) => self::stripEmoji($x), js_filter(js_is_array($h) ? $h : [], fn($x) => is_string($x))), fn($x) => $x !== '');
+            $id = str(js_get($l, 'id'));
+            $seats = $id !== '' ? js_filter($gov, fn($x) => str(js_get($x, 'under')) === $id) : [];
+            $seatLi = function ($x) use ($e, $periods) { $p = self::fmtPeriod(js_get($x, 'period')); return '<li>' . $e(self::stripEmoji(js_get($x, 'role'))) . ($p !== '' && $p !== $periods ? ', ' . $e($p) : '') . '</li>'; };
+            return '<section id="' . $e($this->leadAnchor($l)) . "\">\n<h2>" . $e(self::stripEmoji(js_get($l, 'role'))) . ', ' . $org . "</h2>\n"
+                . ($periods !== '' ? '<p class="meta">' . $e($periods) . "</p>\n" : '')
+                . (str(js_get($l, 'description')) !== '' ? '<p>' . $this->inlineMd(self::stripEmoji(js_get($l, 'description'))) . "</p>\n" : '')
+                . ($hl ? "<h3>Outcomes</h3>\n<ul>" . implode('', array_map(fn($x) => '<li>' . $this->inlineMd($x) . '</li>', $hl)) . "</ul>\n" : '')
+                . ($seats ? "<h3>Committee seats</h3>\n<ul>" . implode('', array_map($seatLi, $seats)) . "</ul>\n" : '') . '</section>';
+        };
+        $other = js_filter($gov, fn($x) => !isset($ids[str(js_get($x, 'under'))]));
+        $otherRow = function ($x) use ($e) {
+            $u = $this->safeUrl(js_or(js_get($x, 'link'), js_get($x, 'url')));
+            $title = $u !== '' ? '<a href="' . $e(js_or(js_get($x, 'link'), js_get($x, 'url'))) . '">' . $e(self::stripEmoji(js_get($x, 'role'))) . '</a>' : $e(self::stripEmoji(js_get($x, 'role')));
+            $org = self::roleOrg($x);
+            return '<li><span class="d">' . $e(self::fmtPeriod(js_get($x, 'period'))) . '</span><span>' . $title . ($org !== '' ? ', ' . $e($org) : '') . (str(js_get($x, 'description')) !== '' ? '<br><span class="small">' . $this->inlineMd(self::stripEmoji(js_get($x, 'description'))) . '</span>' : '') . '</span></li>';
+        };
+        $sub = $this->hsub('leadershipPage');
+        $body = '<h1>' . $e($LP_T) . "</h1>\n<p>" . ($sub !== '' ? $this->inlineMd($sub) : 'Leadership roles of ' . $e($this->NAME) . ', with what each role achieved and the committee seats held in it.') . "</p>\n"
+            . implode("\n", array_map($section, $roles)) . "\n"
+            . ($other ? "<h2>Other committee and organizing work</h2>\n<ul class=\"roles\">" . implode('', array_map($otherRow, $other)) . "</ul>\n" : '')
+            . '<p><a href="/about/">About ' . $e($this->NAME) . '</a></p>';
+        $names = implode('; ', array_map(fn($l) => self::stripEmoji(js_get($l, 'role')) . ', ' . self::stripEmoji(js_get($l, 'organization')), $roles));
+        $this->write('leadership/index.html', $this->page([
+            'title' => js_or($this->seoPage('leadership', 'title'), $LP_T . ' | ' . $this->NAME), 'canonical' => $this->SITE . '/leadership/', 'ogTitle' => $this->seoPage('leadership', 'ogTitle'),
+            'description' => $this->metaDesc(js_or($this->seoPage('leadership', 'description'), $LP_T . ' of ' . $this->NAME . ': ' . $names . '.')),
+            'crumbs' => '<p class="crumbs"><a href="/">Home</a> / ' . $e($LP_T) . "</p>\n", 'body' => $body,
+            'jsonld' => ['@context' => 'https://schema.org', '@graph' => [
+                ['@type' => 'ProfilePage', '@id' => $this->SITE . '/leadership/#webpage', 'url' => $this->SITE . '/leadership/', 'name' => $LP_T . ' | ' . $this->NAME, 'inLanguage' => 'en',
+                    'isPartOf' => ['@id' => $this->WEBSITE_ID], 'about' => ['@id' => $this->PERSON_ID], 'mainEntity' => ['@id' => $this->PERSON_ID]],
+                $this->websiteNode, $this->breadcrumbLd([['Home', $this->SITE . '/'], [$LP_T, $this->SITE . '/leadership/']]),
             ]],
         ]));
     }
@@ -2139,6 +2194,7 @@ final class SeoGen
         foreach ($this->pubs as $p) $urls[] = [$p['url'], '0.8', $this->paperLastmod($p)];
         if ($this->faqItems) $urls[] = [$SITE . '/faq/', '0.6', self::newest(js_get($this->readJson('faq', []), 'updated'), $this->PUBS_LASTMOD, $this->sectionDate('faq'))];
         $urls[] = [$SITE . '/about/', '0.6', self::newest(js_get($this->about, 'updated'), $this->HOME_LASTMOD, array_map(fn($s) => $this->sectionDate($s), ['about', 'service', 'leadership', 'highlights']))];
+        if (self::mergeRoles($this->leadership)) $urls[] = [$SITE . '/leadership/', '0.5', self::newest($this->HOME_LASTMOD, $this->sectionDate('leadership'), $this->sectionDate('service'))];
         if ($this->photos) $urls[] = [$SITE . '/photos/', '0.5', self::newest(js_get($this->readJson('gallery', []), 'updated'), array_map(fn($p) => $p['date'], $this->photos), $this->sectionDate('gallery')), $imgLocs(array_map(fn($p) => $p['src'], $this->photos))];
         if ($this->blogPosts) {
             $urls[] = [$SITE . '/blog/', '0.5', self::newest(array_map(fn($b) => $this->blogLastmod($b), $this->blogPosts), $this->sectionDate('blog'))];

@@ -650,3 +650,8 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 .visit-map svg { display: block; width: 100%; height: 100%; }
 .visit-map path { fill: currentColor; opacity: 0.22; }
 .visit-map path.on { fill: var(--c-accent); opacity: 1; }
+/* Footer with the visitor map: the map and its line in a right-hand column from 768px. */
+@media (min-width: 768px) {
+  .footer-cols { display: grid; grid-template-columns: minmax(0, 1fr) 240px; column-gap: 48px; align-items: start; }
+  .footer-cols .visit-figure { margin-top: 0; }
+}

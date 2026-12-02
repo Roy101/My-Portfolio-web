@@ -4,7 +4,7 @@
  "created": "2026-12-02",
  "notes": [
   "Apply \"2026-12 round 7\" first.",
-  "Contact: the message form is replaced by a card \"Book a conversation\" with your text for international students and research collaborators, five topics, and a \"Book a time\" button to your Google Calendar booking page (https://calendar.app.google/ZXjzDTKo7avb846A8).",
+  "Contact: the message form is replaced by a short card \"Book a conversation\" (giving back to Bangladesh and to Canada by guiding students, and research collaborations), three topics, and a \"Book a time\" button to your Google Calendar booking page (https://calendar.app.google/ZXjzDTKo7avb846A8).",
   "The sentence under your email becomes \"The best way to reach me is by email, or you can book a time to talk.\"",
   "Edit everything later in Contact > Booking. To bring the message form back, tick \"Also show the message form under the card\", or empty the booking link.",
   "Anything you already changed yourself is shown as a conflict and left unticked."
@@ -28,25 +28,23 @@
     },
     "bookingText": {
      "from": null,
-     "to": "As an international student, I know how much the right guidance can help when you are studying far from home. As a way of giving back to Canada and to the community that welcomed me, I am glad to share my experience and to support students in their academic, professional and personal journeys.\n\nI also welcome conversations with researchers, academics and industry professionals about external research collaborations, knowledge exchange and new research opportunities."
+     "to": "As a way of giving back to Bangladesh and to Canada, I'm glad to guide students planning or starting graduate studies abroad. I also welcome research collaborations."
     },
     "pointsTitle": {
      "from": null,
-     "to": "You can book a time with me for:"
+     "to": "Book a time to talk about:"
     },
     "points": {
      "from": [],
      "to": [
-      "Guidance and mentorship for international students",
-      "Academic and career discussions",
-      "Sharing experiences and navigating student life",
-      "External research collaborations",
-      "Professional networking and knowledge exchange"
+      "Graduate studies abroad",
+      "Research collaborations",
+      "Academic and career advice"
      ]
     },
     "bookingClosing": {
      "from": null,
-     "to": "I look forward to meaningful conversations and to building a supportive, collaborative community."
+     "to": ""
     },
     "buttonLabel": {
      "from": "Get in touch",
@@ -54,7 +52,7 @@
     },
     "bookingNote": {
      "from": null,
-     "to": "Opens my Google Calendar booking page, where you can pick a time that suits you."
+     "to": "Opens my Google Calendar booking page."
     },
     "showForm": {
      "from": null,
@@ -64,20 +62,18 @@
    "base_if_missing": {
     "description": "The best way to reach me is by email, or you can book a time to talk.",
     "points": [
-     "Guidance and mentorship for international students",
-     "Academic and career discussions",
-     "Sharing experiences and navigating student life",
-     "External research collaborations",
-     "Professional networking and knowledge exchange"
+     "Graduate studies abroad",
+     "Research collaborations",
+     "Academic and career advice"
     ],
     "buttonLabel": "Book a time",
     "bookingUrl": "https://calendar.app.google/ZXjzDTKo7avb846A8",
     "email": "palash.roy@usask.ca",
     "bookingTitle": "Book a conversation",
-    "bookingText": "As an international student, I know how much the right guidance can help when you are studying far from home. As a way of giving back to Canada and to the community that welcomed me, I am glad to share my experience and to support students in their academic, professional and personal journeys.\n\nI also welcome conversations with researchers, academics and industry professionals about external research collaborations, knowledge exchange and new research opportunities.",
-    "pointsTitle": "You can book a time with me for:",
-    "bookingClosing": "I look forward to meaningful conversations and to building a supportive, collaborative community.",
-    "bookingNote": "Opens my Google Calendar booking page, where you can pick a time that suits you.",
+    "bookingText": "As a way of giving back to Bangladesh and to Canada, I'm glad to guide students planning or starting graduate studies abroad. I also welcome research collaborations.",
+    "pointsTitle": "Book a time to talk about:",
+    "bookingClosing": "",
+    "bookingNote": "Opens my Google Calendar booking page.",
     "showForm": false
    }
   }

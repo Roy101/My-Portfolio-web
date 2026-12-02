@@ -1460,8 +1460,8 @@ function NewsList({ rows }: { rows: NewsRow[] }) {
 // one row with all its periods. Governance committees sit under the leadership role
 // they came with (by overlapping years), as sub-lines.
 // ---------------------------------------------------------------------------
-type RoleItem = { role: string; org: string; period: string; description?: string; link?: string; place?: string; src: "exp" | "lead" | "service"; committees?: any[]; talk?: boolean; category?: string; under?: string; id?: string; bullets?: string[]; order?: number };
-type RoleRow = { role: string; org: string; orgNode?: React.ReactNode; periods: string[]; notes: { period: string; text: string }[]; year: number; span: [number, number]; subs: { role: string; period: string }[]; link?: string; src: RoleItem["src"]; id?: string; bullets: string[]; order?: number };
+type RoleItem = { role: string; org: string; period: string; description?: string; link?: string; place?: string; src: "exp" | "lead" | "service"; committees?: any[]; talk?: boolean; category?: string; under?: string; id?: string; bullets?: string[]; order?: number; homeN?: number; anchor?: string };
+type RoleRow = { role: string; org: string; orgNode?: React.ReactNode; periods: string[]; notes: { period: string; text: string }[]; year: number; span: [number, number]; subs: { role: string; period: string }[]; link?: string; src: RoleItem["src"]; id?: string; bullets: string[]; order?: number; homeN?: number; anchor?: string };
 // Optional `order` (1 = first) places a row within its Experience group; rows without it follow, newest first.
 const orderOf = (v: any): number | undefined => { const n = Number(String(v ?? "").trim()); return String(v ?? "").trim() !== "" && Number.isFinite(n) ? n : undefined; };
 const normKey = (s: any) => noEmoji(s).toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -1509,7 +1509,7 @@ function mergeRoles(items: RoleItem[]): RoleRow[] {
     rows.push({
       role: noEmoji(it.role), org: it.org, periods: periodsIn, notes: note ? [{ period, text: note }] : [],
       year: maxYear(it.period), span: yearSpan(it.period), subs: (it.committees || []).map((c: any) => typeof c === "string" ? { role: noEmoji(c), period: "" } : { role: noEmoji(c?.role || c?.title), period: fmtPeriod(c?.period) }).filter((c) => c.role),
-      link: it.link, src: it.src, id: it.id, bullets: (it.bullets || []).slice(), order: it.order,
+      link: it.link, src: it.src, id: it.id, bullets: (it.bullets || []).slice(), order: it.order, homeN: it.homeN, anchor: it.anchor,
       orgNode: it.src === "lead" ? <>{it.link ? <a href={it.link} {...extProps(it.link)}>{it.org}</a> : it.org}{it.place ? `, ${noEmoji(it.place)}` : ""}</>
         : it.link ? (it.org ? <a href={it.link} {...extProps(it.link)}>{it.org}</a> : <a href={it.link} {...extProps(it.link)} aria-label={`Link: ${noEmoji(it.role)}`}>Link</a>) : undefined,
     });
@@ -1529,11 +1529,16 @@ function mergeRoles(items: RoleItem[]): RoleRow[] {
   const ord = (r: RoleRow) => (r.order === undefined ? Infinity : r.order);
   return rows.sort((a, b) => (ord(a) - ord(b) || 0) || nowOnly(b) - nowOnly(a) || b.year - a.year || (b.span[0] || 0) - (a.span[0] || 0));
 }
-function RoleRows({ rows }: { rows: RoleRow[] }) {
+// compact (homepage Leadership): a leadership role shows its first outcomes (home_outcomes, default 3)
+// and no committee seats; a link goes to /leadership/#anchor with everything.
+function RoleRows({ rows, compact = false }: { rows: RoleRow[]; compact?: boolean }) {
   return (
     <ul className="row-list">
       {rows.map((r, i) => {
         const multi = r.notes.length > 1;
+        const short = compact && r.src === "lead";
+        const shownN = r.homeN ?? 3;
+        const moreLabel = short ? [r.bullets.length > shownN ? `All ${r.bullets.length} outcomes` : "", r.subs.length ? `${r.subs.length} committee seat${r.subs.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") : "";
         return (
           <li key={i} className="row">
             {/* An undated role gets a quiet dash, so the date column never looks broken. */}
@@ -1544,8 +1549,9 @@ function RoleRows({ rows }: { rows: RoleRow[] }) {
               {r.notes.length > 0 && (multi
                 ? <ul className="row-notes">{r.notes.map((n, j) => <li key={j}>{n.period && <span className="nowrap">{n.period}: </span>}{rich(n.text)}</li>)}</ul>
                 : <div className="row-meta mt-0.5" style={{ maxWidth: "68ch" }}>{rich(r.notes[0].text)}</div>)}
-              {r.bullets.length > 0 && <ul className="row-bullets">{r.bullets.map((b, j) => <li key={j}>{rich(b)}</li>)}</ul>}
-              {r.subs.length > 0 && (<>
+              {r.bullets.length > 0 && shownN > 0 && <ul className="row-bullets">{(short ? r.bullets.slice(0, shownN) : r.bullets).map((b, j) => <li key={j}>{rich(b)}</li>)}</ul>}
+              {moreLabel && <p className="row-more mt-2 mb-0"><a href={`/leadership/#${r.anchor || ""}`}>{moreLabel}<span aria-hidden="true"> →</span></a></p>}
+              {!short && r.subs.length > 0 && (<>
                 {/* Bullets and seats are two lists: a small label keeps them apart. A seat's period is
                     left out when it is the row's own period. */}
                 {r.bullets.length > 0 && <p className="row-subhead">Seats held</p>}
@@ -1902,7 +1908,9 @@ function SiteFooter({ footer, email, cvUrl, profiles, siteLinks, onPage, onPageL
   const copyright = noEmoji(footer?.copyright).replace(/\{(year|name)\}/g, (_, k) => (k === "year" ? String(year) : ID.name)) || `© ${year} ${ID.name}`;
   return (
     <footer className="site-footer border-t border-[var(--c-border)] mt-16 md:mt-24">
-      <div className="wrap py-10 small muted">
+      {/* With the visitor map: two columns on wide screens (the map on the right), stacked on phones. */}
+      <div className={`wrap py-10 small muted${visitorLine && visitorLine.codes.length ? " footer-cols" : ""}`}>
+        <div className="footer-main min-w-0">
         <div className="flex flex-wrap items-center gap-x-5">
           <span className="font-serif-display text-[17px] text-[var(--c-text)] mr-1">{noEmoji(footer?.name) || ID.name}</span>
           <EmailLink email={email} className="inline-flex items-center min-h-[44px]" />
@@ -1920,6 +1928,7 @@ function SiteFooter({ footer, email, cvUrl, profiles, siteLinks, onPage, onPageL
         )}
         {land && <div className="mt-4 tiny">{land}</div>}
         <div className={land ? "mt-1 tiny" : "mt-4 tiny"}>{copyright}</div>
+        </div>
         {visitorLine && (
           <figure className="visit-figure mt-3 mb-0">
             {visitorLine.codes.length > 0 && <VisitorMap codes={visitorLine.codes} />}
@@ -2561,7 +2570,7 @@ export default function App() {
   });
   if (!hidden.has("leadership")) leadershipRolesData.forEach((r: any) => {
     if (!r || !r.role || isTrue(r.aboutOnly)) return;
-    raw.push({ role: r.role, org: noEmoji(r.organization), place: r.place, period: r.period, link: r.link, src: "lead", committees: Array.isArray(r.committees) ? r.committees : undefined, id: r.id ? String(r.id) : undefined, description: fieldStr(r.description) || undefined, bullets: asList(r.highlights).map(noEmoji).filter(Boolean), order: orderOf(r.order) });
+    raw.push({ role: r.role, org: noEmoji(r.organization), place: r.place, period: r.period, link: r.link, src: "lead", homeN: (() => { const n = parseInt(String(r.home_outcomes ?? ""), 10); return Number.isFinite(n) && n >= 0 ? n : 3; })(), anchor: r.id ? slugify(String(r.id)) : slugify(`${noEmoji(r.role)} ${noEmoji(r.organization)}`), committees: Array.isArray(r.committees) ? r.committees : undefined, id: r.id ? String(r.id) : undefined, description: fieldStr(r.description) || undefined, bullets: asList(r.highlights).map(noEmoji).filter(Boolean), order: orderOf(r.order) });
   });
   if (!hidden.has("service")) academicServiceData.forEach((s: any) => {
     if (!s || !s.role) return;
@@ -2767,7 +2776,7 @@ export default function App() {
             Leadership & Service → Reviewing (one line) → Invited Talks → Skills & Methods. */}
         {teachRows.length > 0 && <><Sub>{hx("experience", "teachingTitle", "Teaching & Mentoring")}</Sub><RoleRows rows={teachRows} /></>}
         {positionRows.length > 0 && <><Sub>{hx("experience", "positionsTitle", "Research & Professional Positions")}</Sub><RoleRows rows={positionRows} /></>}
-        {govRows.length > 0 && <><Sub>{titleText(["leadership"], "Leadership & Service", /^university governance\s*(&|and)\s*leadership$/i)}</Sub><RoleRows rows={govRows} /></>}
+        {govRows.length > 0 && <><Sub>{titleText(["leadership"], "Leadership & Service", /^university governance\s*(&|and)\s*leadership$/i)}</Sub><RoleRows rows={govRows} compact /></>}
         {reviewRows.length > 0 && (
           <>
             <Sub>{titleText(["service"], "Reviewing", /^reviewing\s*(&|and)\s*service$/i)}</Sub>

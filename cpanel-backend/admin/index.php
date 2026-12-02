@@ -775,7 +775,7 @@ $schemas = [
     'news'         => ['date'=>'text','icon'=>'text','title'=>'text','description'=>'area','url'=>'url','paper_slug'=>'text','links'=>'inlinks','tag'=>'select','pinned'=>'bool'],
     'media'        => ['outlet'=>'text','date'=>'text','title'=>'text','url'=>'url'],
     'gallery'      => ['image'=>'image','title'=>'text','description'=>'area','altText'=>'text','caption'=>'area','featuresOwner'=>'tri','date'=>'text','creditText'=>'text'],
-    'leadership'   => ['period'=>'text','date'=>'text','role'=>'text','organization'=>'text','place'=>'text','link'=>'text','description'=>'area','highlights'=>'lines','order'=>'text','id'=>'text','aboutOnly'=>'bool','pinned'=>'bool'],
+    'leadership'   => ['period'=>'text','date'=>'text','role'=>'text','organization'=>'text','place'=>'text','link'=>'text','description'=>'area','highlights'=>'lines','home_outcomes'=>'text','order'=>'text','id'=>'text','aboutOnly'=>'bool','pinned'=>'bool'],
     'service'      => ['period'=>'text','date'=>'text','role'=>'text','description'=>'area','details'=>'area','venue'=>'text','venues'=>'text','category'=>'select','under'=>'text','link'=>'text','order'=>'text','pinned'=>'bool'],
     'references'   => ['name'=>'text','title'=>'text','image'=>'image','text'=>'area'],
     'blog'         => ['title'=>'text','slug'=>'text','date'=>'text','tags'=>'text','summary'=>'area','cover'=>'image','coverAlt'=>'text','coverWidth'=>'text','coverHeight'=>'text','coverSrcset'=>'text','body'=>'area','draft'=>'bool'],
@@ -1080,7 +1080,7 @@ const PAGES = {
   'about:teaching':{title:'Teaching & Mentoring', editor:'about', what:'Teaching jobs, such as teaching assistant or lab instructor.', where:'Homepage Experience, Teaching & Mentoring part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['teaching']}, preset:{category:'teaching'}, saveText:'Save teaching roles', toast:'Teaching & Mentoring', addText:'+ Add teaching role', heads:[['experience','teachingTitle','Heading of this part']]},
   'service:supervision':{title:'Students you supervise', editor:'service', what:'Students and mentees you supervise.', where:'Homepage Experience, Teaching & Mentoring part (after your teaching roles), and the About page.', at:'/#experience', items:{keep:['supervision']}, preset:{category:'supervision'}, saveText:'Save students', toast:'Students', addText:'+ Add student', heads:[['experience','teachingTitle','Heading of this part']]},
   'about:jobs':{title:'Research & Professional Positions', editor:'about', what:'Your research and work positions, with smaller roles as bullet points.', where:'Homepage Experience, Research & Professional Positions part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['research']}, preset:{category:'research'}, saveText:'Save positions', toast:'Positions', addText:'+ Add position', heads:[['experience','positionsTitle','Heading of this part']]},
-  leadership:{title:'Leadership roles', what:'Leadership roles such as GSA President.', where:'Homepage Experience, Leadership & Service part, and the About page.', at:'/#leadership', saveText:'Save leadership roles', addText:'+ Add leadership role', heads:[['leadership','title','Heading of this part (empty shows Leadership & Service)']]},
+  leadership:{title:'Leadership roles', what:'Leadership roles such as GSA President.', where:'Homepage Experience (the first outcomes of each role), the Leadership page (everything) and the About page.', at:'/#leadership', saveText:'Save leadership roles', addText:'+ Add leadership role', heads:[['leadership','title','Heading of this part (empty shows Leadership & Service)'],['leadershipPage','title','Heading of the Leadership page'],['leadershipPage','subtitle','Intro line of the Leadership page (optional)']]},
   'service:committees':{title:'Committee seats and organizing', editor:'service', what:'Committees you sit on and events you help run. A seat can show under one of your leadership roles.', where:'Homepage Experience, Leadership & Service part, and the About page.', at:'/#leadership', items:{keep:['governance','organizing'], unknown:true}, preset:{category:'governance'}, saveText:'Save committee seats', toast:'Committee seats', addText:'+ Add committee seat', heads:[['leadership','title','Heading of this part (empty shows Leadership & Service)']]},
   'service:reviewing':{title:'Reviewing', editor:'service', what:'The journals and conferences you review for.', where:'Homepage Experience, one "Reviewer" line, and the About page.', at:'/#service', items:{keep:['reviewing']}, preset:{category:'reviewing'}, saveText:'Save reviewing', toast:'Reviewing', addText:'+ Add a separate reviewing line', newName:'reviewing line', heads:[['service','title','Heading of this part (empty shows Reviewing)']]},
   'service:talk':{title:'Invited Talks', editor:'service', what:'Talks you were invited to give.', where:'Homepage Experience, Invited Talks part, and the About page.', at:'/#experience', items:{keep:['talk']}, preset:{category:'talk'}, saveText:'Save talks', toast:'Invited Talks', addText:'+ Add talk', heads:[['experience','talksTitle','Heading of this part']]},
@@ -1182,6 +1182,7 @@ const HSECTIONS = [
   {id:'faq',label:'FAQ page'},
   {id:'aboutPage',label:'About page'},
   {id:'privacy',label:'Privacy page'},
+  {id:'leadershipPage',label:'Leadership page'},
   {id:'notFound',label:'Page not found'},
   {id:'media',label:'In the News (old design)'},
   {id:'pictures',label:'Gallery (old design)'},
@@ -1192,13 +1193,14 @@ const HSECTIONS = [
 const HS_GROUPS = [
   ['Homepage sections',['about','portfolio','software','experience','highlights','news','blog','contact']],
   ['Parts inside sections',['skills','leadership','service','documents','latest']],
-  ['Other pages',['aboutPage','references','faq','photos','privacy','notFound']],
+  ['Other pages',['aboutPage','references','faq','photos','privacy','leadershipPage','notFound']],
 ];
 const HS_UNUSED = ['media','pictures','consultation'];
 // Blocks whose menu name and description the site uses.
 const HS_NAV_USED = {about:1,portfolio:1,software:1,experience:1,highlights:1,news:1,blog:1,contact:1,photos:1,faq:1,aboutPage:1,privacy:1};
 // Where each section's "Description" (subtitle) appears; the other sections do not show one.
 const SUBTITLE_USE = {
+  leadershipPage:'Description (an optional intro line on the Leadership page)',
   privacy:'Description (an optional intro line above the text on the Privacy page)',
   blog:'Description (the intro line on the Blog page)',
   references:'Description (the References text on the About page)',
@@ -1221,7 +1223,7 @@ const HEXTRA = {
 };
 const H_AREA = {subtitle:1,pageIntro:1,note:1,emptyText:1,mentors:1,text:1};
 // Current live values, used to prefill the editor so a first save never blanks the site.
-const DEFAULT_HEADINGS = {"privacy": {"nav": "Privacy", "badge": "", "title": "Privacy", "subtitle": ""}, "about": {"nav": "Research", "badge": "", "title": "Research", "subtitle": ""}, "portfolio": {"nav": "Publications", "badge": "", "title": "Publications", "subtitle": "", "selectedTitle": "Featured publications", "otherTitle": "Other publications"}, "news": {"nav": "News", "badge": "", "title": "News", "subtitle": ""}, "leadership": {"nav": "Leadership", "badge": "", "title": "University Governance & Leadership", "subtitle": ""}, "service": {"nav": "Service", "badge": "", "title": "Reviewing & Service", "subtitle": ""}, "highlights": {"nav": "Awards", "badge": "", "title": "Awards & Honors", "subtitle": ""}, "media": {"nav": "Media", "badge": "", "title": "Media Coverage", "subtitle": ""}, "pictures": {"nav": "Gallery", "badge": "", "title": "Gallery", "subtitle": ""}, "references": {"nav": "References", "badge": "", "title": "References", "subtitle": "References are available on request.", "note": "Colleagues and mentors include [Dr. Kevin Schneider](https://artsandscience.usask.ca/profile/KSchneider), [Dr. Chanchal Roy](https://clones.usask.ca/), [Dr. Julita Vassileva](https://artsandscience.usask.ca/profile/JVassileva), [Dr. Farouq Al-Omari](https://www.tru.ca/science/departments/engineering/Faculty.html), [Dr. Banani Roy](https://www.cs.usask.ca/people/faculty%20profiles/banani-roy.php), [Dr. Takfarinas Saber](https://research.universityofgalway.ie/en/persons/takfarinas-saber/) and [Dr. Cody Phillips](https://www.qut.edu.au/about/our-people/academic-profiles/cody.phillips).", "mentors": ""}, "contact": {"nav": "Contact", "badge": "", "title": "Contact", "subtitle": ""}, "consultation": {"nav": "Collaborate", "badge": "", "title": "Collaboration", "subtitle": ""}, "blog": {"nav": "Blog", "badge": "", "title": "Blog", "subtitle": "Research notes and paper walkthroughs.", "teaserTitle": "From the blog"}, "experience": {"nav": "Experience", "badge": "", "title": "Experience", "subtitle": ""}, "software": {"nav": "Tools & Benchmarks", "badge": "", "title": "Tools & Benchmarks", "subtitle": ""}, "skills": {"nav": "Skills & Methods", "badge": "", "title": "Skills & Methods", "subtitle": ""}, "documents": {"nav": "Documents", "badge": "", "title": "Documents", "subtitle": ""}, "photos": {"nav": "Photos", "badge": "", "title": "Photos", "subtitle": ""}, "faq": {"nav": "Research FAQ", "badge": "", "title": "Research FAQ", "subtitle": ""}, "aboutPage": {"nav": "About", "badge": "", "title": "About", "subtitle": ""}, "latest": {"nav": "Latest", "badge": "", "title": "Latest", "subtitle": "", "allLabel": "All news"}, "notFound": {"nav": "", "badge": "", "title": "Page not found", "subtitle": ""}};
+const DEFAULT_HEADINGS = {"leadershipPage": {"nav": "Leadership", "badge": "", "title": "Leadership and service", "subtitle": ""}, "privacy": {"nav": "Privacy", "badge": "", "title": "Privacy", "subtitle": ""}, "about": {"nav": "Research", "badge": "", "title": "Research", "subtitle": ""}, "portfolio": {"nav": "Publications", "badge": "", "title": "Publications", "subtitle": "", "selectedTitle": "Featured publications", "otherTitle": "Other publications"}, "news": {"nav": "News", "badge": "", "title": "News", "subtitle": ""}, "leadership": {"nav": "Leadership", "badge": "", "title": "University Governance & Leadership", "subtitle": ""}, "service": {"nav": "Service", "badge": "", "title": "Reviewing & Service", "subtitle": ""}, "highlights": {"nav": "Awards", "badge": "", "title": "Awards & Honors", "subtitle": ""}, "media": {"nav": "Media", "badge": "", "title": "Media Coverage", "subtitle": ""}, "pictures": {"nav": "Gallery", "badge": "", "title": "Gallery", "subtitle": ""}, "references": {"nav": "References", "badge": "", "title": "References", "subtitle": "References are available on request.", "note": "Colleagues and mentors include [Dr. Kevin Schneider](https://artsandscience.usask.ca/profile/KSchneider), [Dr. Chanchal Roy](https://clones.usask.ca/), [Dr. Julita Vassileva](https://artsandscience.usask.ca/profile/JVassileva), [Dr. Farouq Al-Omari](https://www.tru.ca/science/departments/engineering/Faculty.html), [Dr. Banani Roy](https://www.cs.usask.ca/people/faculty%20profiles/banani-roy.php), [Dr. Takfarinas Saber](https://research.universityofgalway.ie/en/persons/takfarinas-saber/) and [Dr. Cody Phillips](https://www.qut.edu.au/about/our-people/academic-profiles/cody.phillips).", "mentors": ""}, "contact": {"nav": "Contact", "badge": "", "title": "Contact", "subtitle": ""}, "consultation": {"nav": "Collaborate", "badge": "", "title": "Collaboration", "subtitle": ""}, "blog": {"nav": "Blog", "badge": "", "title": "Blog", "subtitle": "Research notes and paper walkthroughs.", "teaserTitle": "From the blog"}, "experience": {"nav": "Experience", "badge": "", "title": "Experience", "subtitle": ""}, "software": {"nav": "Tools & Benchmarks", "badge": "", "title": "Tools & Benchmarks", "subtitle": ""}, "skills": {"nav": "Skills & Methods", "badge": "", "title": "Skills & Methods", "subtitle": ""}, "documents": {"nav": "Documents", "badge": "", "title": "Documents", "subtitle": ""}, "photos": {"nav": "Photos", "badge": "", "title": "Photos", "subtitle": ""}, "faq": {"nav": "Research FAQ", "badge": "", "title": "Research FAQ", "subtitle": ""}, "aboutPage": {"nav": "About", "badge": "", "title": "About", "subtitle": ""}, "latest": {"nav": "Latest", "badge": "", "title": "Latest", "subtitle": "", "allLabel": "All news"}, "notFound": {"nav": "", "badge": "", "title": "Page not found", "subtitle": ""}};
 
 const FMT_HINT = `<details class="tip"><summary>How to add links and bold text</summary><p>Links: write <code>[text](https://address)</code>. Bold: <code>**word**</code>. Italic: <code>*word*</code>. A plain web address becomes a link by itself.</p></details>`;
 // Kept so older references still work; its text now lives on Start here, under Tips.
@@ -2916,7 +2918,7 @@ const FIELD_LABELS = {
   gallery:{ image:['Photo'], altText:['What the photo shows','Read aloud to people who cannot see it. Name yourself when you are in it.'], caption:['Caption','Optional line under the photo. When empty, the text above is used.'],
     featuresOwner:['Are you in this photo?'], creditText:['Photo credit','Optional, like the photographer or "University of Saskatchewan".'], date:['Date','A year or a month, like 2026 or Jun 2026. Leave empty if unsure.'] },
   leadership:{ role:['Role'], organization:['Organization'], period:['When','Shown as written, like 2025 – 2026.'], place:['Where'],
-    description:['One line under the role','For example: Elected to lead the association for more than 4,000 graduate students.'], highlights:['Bullet points under this role','One per line. Keep to about four.'],
+    description:['One line under the role','For example: Elected to lead the association for more than 4,000 graduate students.'], highlights:['Outcomes of this role','One per line. All of them show on the Leadership page; the homepage shows the first few.'], home_outcomes:['Outcomes shown on the homepage','How many of the outcomes above show on the homepage (default 3; 0 shows none). A link leads to the Leadership page with all of them and the committee seats.'],
     id:['Short name','So committee seats can show under this role. For example: gsa.'], aboutOnly:['Show only on the About page'], date:['Start date','Optional, like 2025-05-01. Used to sort the Latest list.'] },
   service:{ role:['Role'], category:['Kind','Changing it moves this item to another page.'], venues:['Journals and conferences'],
     venue:['Event or venue'], details:['Longer note','Shown only on the About page.'], under:['Shown under this role'],
@@ -2944,7 +2946,7 @@ const FIELD_GROUPS = {
   news:{ open:[['',['date','title','url','paper_slug','tag','pinned']]], more:['links'], notused:['icon','description'] },
   media:{ open:[['',['outlet','date','title','url']]] },
   gallery:{ open:[['',['image','title','caption','altText','description']]], more:['featuresOwner','date','creditText'] },
-  leadership:{ open:[['',['role','organization','period','place','link','description','highlights','pinned']]], more:['id','order','date','aboutOnly'] },
+  leadership:{ open:[['',['role','organization','period','place','link','description','highlights','home_outcomes','pinned']]], more:['id','order','date','aboutOnly'] },
   service:{ open:[['',['role','period','description','venue','venues','category','under','link','pinned']]], more:['details','order','date'] },
   blog:{ open:[['',['title','date','summary','cover','coverAlt','body','draft','tags']]], more:['slug','coverWidth','coverHeight','coverSrcset'] },
   faq:{ open:[['',['q','a']]] },
@@ -4101,7 +4103,8 @@ function mPlanHtml(){
   p.forEach(g=>g.changes.forEach(c=>{ total++; if(c.checked) sel++; if(c.kind==='conflict') conf++; }));
   let html=`<div class="item"><div class="item-head"><b>Preview</b></div>`+
     `<p class="lead" style="margin:4px 0">${total} possible change(s), ${sel} selected${conf?`, ${conf} conflict(s) left unselected because you edited those fields yourself`:''}. Untick anything you want to keep as it is.</p>`;
-  if(!total) html+=`<p class="lead">Nothing to do: the database already matches this update.</p>`;
+  if(!total) html+=`<p class="lead">Nothing to do: your content already matches this update.</p>`+
+    (maint.mig>=0 && !mIsApplied((Array.isArray(MIGRATIONS)?MIGRATIONS:[])[maint.mig]) ? `<button type="button" class="primary" data-mark-done onclick="mMarkDone()">Mark this update as done</button>` : '');
   p.forEach((g,gi)=>{
     if(!g.changes.length && !g.info.length) return;
     html+=`<div style="margin-top:12px"><b style="font-size:13px;color:#7ec8e3">${escA(g.section||'')}</b> <small style="display:inline;color:#6b6f85">${escA(g.op)}</small>`+
@@ -4234,6 +4237,16 @@ async function mWriteSections(state,sections,label){
   log.unshift({ok:!bad,text:label+': '+(sections.length-bad)+' of '+sections.length+' section(s) saved'+(bad?'. Some sections failed; nothing else was changed. You can restore the downloaded backup below.':'. Changes are live now.')});
   return log;
 }
+// An update with nothing to change: record it as applied (no content changes, so no backup needed).
+window.mMarkDone=async()=>{
+  const mig=(Array.isArray(MIGRATIONS)?MIGRATIONS:[])[maint.mig]; if(!mig || !mig.data || !mig.data.id) return;
+  const s0=(DATA.settings && typeof DATA.settings==='object' && !Array.isArray(DATA.settings)) ? DATA.settings : {};
+  const list=(Array.isArray(s0.appliedMigrations)?s0.appliedMigrations:[]).filter(x=>x && x.id!==mig.data.id);
+  list.push({id:mig.data.id, created:mig.data.created||'', at:new Date().toISOString().slice(0,10)});
+  const data=Object.assign({}, s0, {appliedMigrations:list});
+  const r=await postSection('settings', data, 'Update "'+(mig.data.title||mig.file)+'" marked as done');
+  if(r!==false){ DATA.settings=data; maint.plan=null; mDefaulted=false; renderMaintenance(); }
+};
 window.mApply=async()=>{
   if(maint.busy || !maint.plan || !maint.snapshot) return;
   const mig=MIGRATIONS[maint.mig];
