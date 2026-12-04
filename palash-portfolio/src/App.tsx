@@ -1573,6 +1573,10 @@ function RoleRows({ rows, compact = false }: { rows: RoleRow[]; compact?: boolea
 // Booking card in Contact (admin: Contact > Booking): shown when consultation.bookingUrl is set, in
 // place of the message form (the form can stay under it: consultation.showForm). Paragraphs are
 // separated by a blank line and may use [links](…) and **bold**; points are the topics list.
+const OLD_CONTACT_LINES = new Set([
+  "I'm open to research collaborations, guest talks, and mentoring. If you're working on something at the intersection of software engineering, machine learning, and program analysis \u2014 or just want to talk shop \u2014 reach out.",
+  "I am open to research collaboration, talks and student mentoring, particularly on code clones, model merging and efficient language models for software engineering.",
+]);
 function BookingCard({ c }: { c: any }) {
   const url = fieldStr(c?.bookingUrl) ? normUrl(fieldStr(c.bookingUrl)) || "" : "";
   if (!url) return null;
@@ -2631,8 +2635,10 @@ export default function App() {
 
   // ---- Contact ----
   const hasBooking = !!(fieldStr(consultation.bookingUrl) && normUrl(fieldStr(consultation.bookingUrl)));
+  // Two old built-in sentences (before the redesign) are skipped word for word; anything the owner
+  // writes shows as written (an earlier rule dropped every sentence containing "open to").
   const contactLine = [consultation.description, headings.contact?.subtitle]
-    .map((s) => noEmoji(s)).find((s) => s && !/\bopen to\b/i.test(s)) || "Email is the quickest way to reach me. The form below sends a message to the same inbox.";
+    .map((s) => noEmoji(s)).find((s) => s && !OLD_CONTACT_LINES.has(s.replace(/\s+/g, " ").trim())) || "Email is the quickest way to reach me. The form below sends a message to the same inbox.";
 
   const Sub = ({ children, id }: { children: React.ReactNode; id?: string }) => <h3 className="sub-title" id={id}>{children}</h3>;
 
