@@ -1161,10 +1161,12 @@ function readSoftware(items: any[], pubs: Publication[]): SoftwareRow[] {
   items.forEach((s) => {
     if (!s || !s.name || isTrue(s.hidden)) return;
     const p = bySlug(s.paper_slug);
-    if (!p || NOT_TOOL_PAPER.has(pubType(p))) return;
     const pk = String(s.publication_kind || "").toLowerCase();
     const kind = pk || String(s.kind || "").toLowerCase();
-    if (pk ? !/^(tool|benchmark|dataset)$/.test(pk) : pubShortTitle(p).toLowerCase() !== noEmoji(s.name).toLowerCase()) return;
+    // A tool of its own (no paper_slug, kind tool, with a website) is listed too (as in generate-seo.mjs).
+    const alone = !p && !fieldStr(s.paper_slug) && kind === "tool" && !!(fieldStr(s.url) && normUrl(fieldStr(s.url)));
+    if (!alone && (!p || NOT_TOOL_PAPER.has(pubType(p)))) return;
+    if (p && (pk ? !/^(tool|benchmark|dataset)$/.test(pk) : pubShortTitle(p).toLowerCase() !== noEmoji(s.name).toLowerCase())) return;
     const links: { label: string; url: string }[] = [];
     const add = (raw: any, label: string) => {
       const u = fieldStr(raw) && normUrl(fieldStr(raw));
@@ -1175,11 +1177,11 @@ function readSoftware(items: any[], pubs: Publication[]): SoftwareRow[] {
     const gh = /^https?:\/\/(www\.)?github\.com\//i.test(fieldStr(s.url));
     add(s.url, gh ? "Code" : kind === "tool" ? "Live tool" : "Dataset");
     add(s.dataset_url, "Dataset");
-    add(p.dataset_url, "Dataset");
-    add(s.code_url, "Code");
+    if (p) add(p.dataset_url, "Dataset");
+    add(s.code_url, /^https?:\/\/(www\.)?pypi\.org\//i.test(fieldStr(s.code_url)) ? "Python package" : "Code");
     add(s.artifact_url, "Replication package");
-    add(p.artifact_url, "Replication package");
-    rows.push({ name: noEmoji(s.name), note: s.description ? noEmoji(s.description) : undefined, kind, from: venueInline(pubVenueShort(p)), fromHref: `#pub-${pubSlug(p)}`, links });
+    if (p) add(p.artifact_url, "Replication package");
+    rows.push({ name: noEmoji(s.name), note: s.description ? noEmoji(s.description) : undefined, kind, from: p ? venueInline(pubVenueShort(p)) : undefined, fromHref: p ? `#pub-${pubSlug(p)}` : undefined, links });
   });
   return rows;
 }

@@ -1,6 +1,117 @@
 {
   "items": [
     {
+      "title": "Clones Are Social: Predicting Cross-Author Code Duplication from Developer Collaboration Networks",
+      "authors": "P. R. Roy, Z. Zhang, J. Vassileva, B. Roy, C. K. Roy, K. A. Schneider and T. Saber",
+      "authors_full": [
+        "Palash Ranjan Roy",
+        "Zixian Zhang",
+        "Julita Vassileva",
+        "Banani Roy",
+        "Chanchal K. Roy",
+        "Kevin A. Schneider",
+        "Takfarinas Saber"
+      ],
+      "venue": "49th IEEE/ACM International Conference on Software Engineering (ICSE)",
+      "venue_short": "ICSE 2027",
+      "venue_full": "Proceedings of the 49th IEEE/ACM International Conference on Software Engineering",
+      "year": "2027",
+      "type": "conference",
+      "slug": "clones-are-social",
+      "venue_rank": "CORE A*",
+      "selected": true,
+      "description": "Links code duplication to developer collaboration in Apache Spark, TensorFlow and the Linux kernel (605,735 clone pairs, 26,597 developers). Developers who share a clone are much closer in the collaboration network than random pairs, before the clones appear, and social features alone predict which developer pairs share clones. The findings become CloneSocial, a GitHub Action for clone-aware code review.",
+      "problem": "Clone detectors find where duplicated code is, but not who shares it or through which social structures, so whether duplication follows developer collaboration had never been examined at scale.",
+      "relevant_to": [
+        "cross-author code clones",
+        "developer collaboration networks",
+        "socio-technical analysis of software",
+        "mining software repositories",
+        "clone-aware code review",
+        "predicting clone sharing",
+        "code provenance and authorship",
+        "AI-generated code and reuse",
+        "Conway's law"
+      ],
+      "keywords": [
+        "code clones",
+        "developer collaboration networks",
+        "socio-technical analysis",
+        "mining software repositories",
+        "code review",
+        "NiCad",
+        "Apache Spark",
+        "TensorFlow",
+        "Linux kernel"
+      ],
+      "tags": [
+        "Code Clones",
+        "Mining Software Repositories",
+        "Empirical SE",
+        "Software Maintenance & Evolution"
+      ],
+      "ml_topics": [
+        "Social Network Analysis",
+        "Predictive Modeling"
+      ],
+      "artifact_url": "https://doi.org/10.5281/zenodo.24329691",
+      "abstract": "Copying code is common in software development. The clones it leaves behind are a persistent source of technical debt, and AI coding assistants now add more of them. Whether duplication follows the structure of developer collaboration has never been examined at scale. In this paper, we link the two in three large open-source projects, Apache Spark, TensorFlow, and the Linux kernel, covering 605,735 clone pairs and 26,597 developers. Developers who share a clone sit much closer in the collaboration network than random pairs (Cliff’s |δ| = 0.71–0.86 in all three projects), and the closeness is already in place before the clones appear. Social features alone, with no access to source code, predict which developer pairs share clones (AUC ≥ 0.92 within-project, ≥ 0.85 cross-project) and beat a module co-location baseline. Shared work context and developer prominence carry part of this accuracy, and a social signal survives every control for confounding and leakage. The sharing is also structured. Lineages more often begin with central developers in hierarchical projects, duplicates appear sooner between closer developers in the two larger projects, and clones concentrate within communities beyond chance where collaboration is community-local. We turn these findings into CloneSocial, a proof-of-concept GitHub Action that retroactively retains 65 to 92% of cross-author clone pairs whose authors appear in the collaboration graph, ranking duplicate candidates for review rather than alerting at a fixed threshold. Our results suggest that duplication can be anticipated from who works with whom before it is detected in the code, and they record the social traces of human duplication at the moment AI-generated code, with no human author behind it, begins to replace it."
+    },
+    {
+      "title": "CloneSocial: Linking Developer Collaboration Networks to Code Duplication",
+      "authors": "P. R. Roy, Z. Zhang, J. Vassileva, B. Roy, C. K. Roy, K. A. Schneider and T. Saber",
+      "authors_full": [
+        "Palash Ranjan Roy",
+        "Zixian Zhang",
+        "Julita Vassileva",
+        "Banani Roy",
+        "Chanchal K. Roy",
+        "Kevin A. Schneider",
+        "Takfarinas Saber"
+      ],
+      "venue": "49th IEEE/ACM International Conference on Software Engineering (ICSE), Tool Track",
+      "track": "Tool Track",
+      "venue_short": "ICSE 2027 Tool Track",
+      "venue_full": "Proceedings of the 49th IEEE/ACM International Conference on Software Engineering",
+      "year": "2027",
+      "type": "conference",
+      "slug": "clonesocial",
+      "venue_rank": "CORE A*",
+      "selected": true,
+      "description": "Presents CloneSocial, a tool that links code duplication to developer collaboration: from a Git repository and NiCad clone results it builds a collaboration graph, finds cross-author clone pairs, ranks developer pairs by their likelihood of sharing clones, and checks new code against indexed clones at review time.",
+      "problem": "When duplicated code needs coordinated updates, its authors may not know of each other's copies, and no tool connects clone-sharing authors through a developer collaboration graph.",
+      "relevant_to": [
+        "clone-aware code review",
+        "developer collaboration graphs",
+        "cross-author code clones",
+        "NiCad clone results",
+        "GitHub Actions for code review",
+        "mining software repositories",
+        "research tooling for clone studies"
+      ],
+      "keywords": [
+        "code clones",
+        "collaboration networks",
+        "socio-technical analysis",
+        "mining software repositories",
+        "GitHub Action",
+        "clone index",
+        "research tool"
+      ],
+      "tags": [
+        "Code Clones",
+        "Tool",
+        "Mining Software Repositories"
+      ],
+      "ml_topics": [
+        "Social Network Analysis",
+        "Predictive Modeling"
+      ],
+      "artifact_url": "https://doi.org/10.5281/zenodo.23612714",
+      "video": "https://youtu.be/N37KzjvD6OY",
+      "abstract": "Code clone detectors identify similar code fragments, but do not directly describe the collaboration relationships between their authors. Yet when duplicated code needs coordinated updates, its authors may not know of each other’s copies. In this paper, we present CloneSocial, a tool that links code duplication to developer collaboration. Given a Git repository and NiCad clone results, the tool constructs a collaboration graph from commit history, attributes cloned fragments to their authors, and identifies cross-author clone pairs. It analyzes the relationship between collaboration distance and clone sharing and trains classifiers to rank developer pairs by their likelihood of sharing clones. A self-contained interactive HTML report allows users to examine the graph, ranked pairs, and statistical summaries. For review-time use, an online matcher checks new code against indexed clones and reports matches within a configurable social distance. In the accompanying study, the two-hop social filter retains 65 to 92% of detected cross-author clone pairs across Apache Spark, TensorFlow, and the Linux kernel. We demonstrate the tool on a bundled Apache Spark example. The demonstration video is available at https://youtu.be/N37KzjvD6OY."
+    },
+    {
       "title": "A Unified Model for Cross-Domain Clone Detection via Model Merging",
       "authors": "P. R. Roy, B. Roy, K. A. Schneider and C. K. Roy",
       "venue": "41st IEEE/ACM International Conference on Automated Software Engineering (ASE)",

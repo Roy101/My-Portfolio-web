@@ -47,6 +47,10 @@
       "label": "Empirical Software Engineering"
     },
     {
+      "tag": "Mining Software Repositories",
+      "label": ""
+    },
+    {
       "tag": "AI4SE",
       "label": "AI for Software Engineering"
     },
@@ -147,6 +151,14 @@
     {
       "tag": "Prompting (Few-Shot)",
       "label": ""
+    },
+    {
+      "tag": "Social Network Analysis",
+      "label": ""
+    },
+    {
+      "tag": "Predictive Modeling",
+      "label": ""
     }
   ],
   "areaTags": [
@@ -155,6 +167,7 @@
     "Code Clones",
     "Refactoring",
     "Empirical SE",
+    "Mining Software Repositories",
     "AI4SE",
     "SE4AI",
     "Green & Sustainable SE"

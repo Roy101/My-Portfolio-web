@@ -19,6 +19,24 @@
       "paper_slug": "gptclonebench",
       "publication_kind": "benchmark",
       "kind": "benchmark"
+    },
+    {
+      "name": "CloneSocial",
+      "description": "Tool that links code duplication to developer collaboration: builds a collaboration graph from Git history, finds cross-author clone pairs from NiCad results, ranks developer pairs by their likelihood of sharing clones, and checks new code at review time as a GitHub Action.",
+      "url": "",
+      "artifact_url": "https://doi.org/10.5281/zenodo.23612714",
+      "paper_slug": "clonesocial",
+      "publication_kind": "tool",
+      "kind": "tool"
+    },
+    {
+      "name": "CiteProof",
+      "description": "Free, open-source, rule-based reference checker: verifies BibTeX, LaTeX and PDF references against scholarly registries such as Crossref, DataCite, OpenAlex, DBLP and arXiv, and flags likely fabricated, wrong or retracted citations. No AI; runs in the browser, as a desktop app, a Docker image or a Python package.",
+      "url": "https://citeproof.palashroy.me",
+      "code_url": "https://pypi.org/project/citeproof/",
+      "paper_slug": "",
+      "publication_kind": "tool",
+      "kind": "tool"
     }
   ]
 }

@@ -1,6 +1,23 @@
 {
   "items": [
     {
+      "date": "2026-12-18",
+      "icon": "",
+      "title": "Research paper accepted at ICSE 2027: Clones Are Social",
+      "description": "\"Clones Are Social: Predicting Cross-Author Code Duplication from Developer Collaboration Networks\" (research track), IEEE/ACM International Conference on Software Engineering.",
+      "tag": "Paper",
+      "paper_slug": "clones-are-social",
+      "pinned": true
+    },
+    {
+      "date": "2026-12-12",
+      "icon": "",
+      "title": "Tool paper accepted at ICSE 2027: CloneSocial",
+      "description": "\"CloneSocial: Linking Developer Collaboration Networks to Code Duplication\" (Tool Track), IEEE/ACM International Conference on Software Engineering.",
+      "tag": "Paper",
+      "paper_slug": "clonesocial"
+    },
+    {
       "date": "2026-06-18",
       "icon": "",
       "title": "Two papers accepted at ASE 2026 (research track and tool track)",

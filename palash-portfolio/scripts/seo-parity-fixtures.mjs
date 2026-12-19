@@ -177,6 +177,10 @@ export const FIXTURES = [
   // Short titles for search results: one set (with emoji and an over-long one), and titles with "?" / ":".
   { name: "paper-seo-titles", apply: (c) => { const it = Array.isArray(c.publications) ? c.publications : (c.publications && c.publications.items) || [];
     it.forEach((p, i) => { if (i === 0) p.seo_title = "Short \u{1F600} title & <b>"; if (i === 1) p.seo_title = "A very long short title that is still longer than sixty characters in total"; if (i === 2) p.title = "Is this a question? Then a long subtitle follows here for testing"; }); } },
+  // Tools of their own (no paper): one with a website and a PyPI link (listed), one without a website (left out).
+  { name: "standalone-tools", apply: (c) => { const sw = c.software && Array.isArray(c.software.items) ? c.software : (c.software = { items: [] });
+    sw.items.push({ name: "ZTool & <Co>", description: "A tool of its own.", url: "https://ztool.example.org/", code_url: "https://pypi.org/project/ztool/", kind: "tool", publication_kind: "tool", paper_slug: "" },
+      { name: "No site", description: "Left out.", code_url: "https://github.com/x/y", kind: "tool", publication_kind: "tool", paper_slug: "" }); } },
   { name: "land-custom", apply: (c) => { c.footer = { ...(c.footer || {}), landAck: "  We are on <Treaty 6> & Métis land \u{1F33F}  " }; } },
   { name: "land-hidden", apply: (c) => { c.footer = { ...(c.footer || {}), landAck: "" }; } },
   { name: "cv-not-pdf", apply: (c) => { c.documents = { items: [{ label: "CV", url: "https://example.org/cv", kind: "cv" }] }; } },

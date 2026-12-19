@@ -180,8 +180,10 @@ const galleryItems = items(readJson("gallery", { items: [] })).filter((g) => g &
 const safeUrl = (u) => (/^(https?:\/\/|\/(?![/\\]))/i.test(str(u)) ? str(u) : "");
 // Tools & Benchmarks (SPEC-round3 §8): only items that are themselves the subject of a published
 // paper. The paper_slug must name a publication; the slug check happens once pubs are known.
+// A tool of its own (no paper: no paper_slug, kind tool, with a website) is listed too.
+const isStandaloneTool = (s) => !str(s.paper_slug) && /^tool$/i.test(str(s.publication_kind || s.kind)) && !!safeUrl(s.url);
 const softwareRaw = items(readJson("software", { items: [] }))
-  .filter((s) => s && str(s.name) && str(s.paper_slug) && (safeUrl(s.url) || safeUrl(s.code_url) || safeUrl(s.dataset_url) || safeUrl(s.artifact_url)));
+  .filter((s) => s && str(s.name) && (str(s.paper_slug) || isStandaloneTool(s)) && (safeUrl(s.url) || safeUrl(s.code_url) || safeUrl(s.dataset_url) || safeUrl(s.artifact_url)));
 const serviceItems = items(readJson("service", { items: [] })).filter((s) => s && str(s.role));
 const newsItems = items(readJson("news", { items: [] })).filter((n) => n && str(n.title));
 
@@ -501,7 +503,7 @@ const blogLastmod = (b) => newest(b.updated, b.date);
 const HOME_LASTMOD = newest(PUBS_LASTMOD, metricsJson.updated, blogPosts.map(blogLastmod),
   [...newsItems, ...highlights, ...serviceItems, ...leadership].map((x) => x && x.date));
 const softwareItems = softwareRaw.filter((s) => {
-  const ok = slugs.has(slugify(s.paper_slug));
+  const ok = slugs.has(slugify(s.paper_slug)) || isStandaloneTool(s);
   if (!ok) console.warn(`  [seo] warn: Tools & Benchmarks item "${s.name}" names paper_slug "${s.paper_slug}", which is not a publication; left out`);
   return ok;
 });
@@ -1993,7 +1995,7 @@ const software = softwareItems.map((s) => {
   add(gh ? "Code" : kind === "tool" ? "Live tool" : "Dataset", s.url);
   add("Dataset", s.dataset_url);
   add("Dataset", paper && paper.dataset);
-  add("Code", s.code_url);
+  add(/^https?:\/\/(www\.)?pypi\.org\//i.test(str(s.code_url)) ? "Python package" : "Code", s.code_url);
   add("Replication package", s.artifact_url);
   add("Replication package", paper && paper.artifact);
   return { name: stripEmoji(s.name), kind, desc: swDesc(s.description), paper, links };
@@ -2044,7 +2046,7 @@ const seIndex = AREA_TAGS.map((t) => [tagLong(t), pubs.filter((p) => p.tags.some
 const mlIndex = mlUsed.map((a) => [mlLong(a.tag), a.papers]);
 if (seIndex.length) paperSections.push(`## Research areas (software engineering)\n\n${seIndex.map(([h, ps]) => `- ${h}: ${refLine(ps)}`).join("\n")}`);
 if (mlIndex.length) paperSections.push(`## AI/ML research\n\nThe same papers grouped by machine-learning topic.\n\n${mlIndex.map(([h, ps]) => `- ${h}: ${refLine(ps)}`).join("\n")}`);
-const swLine = (s) => `- [${s.name}](${s.links[0][1]}): ${s.desc ? s.desc + ". " : ""}${s.kind === "tool" ? "Tool" : s.kind === "benchmark" ? "Benchmark" : "Dataset"} paper: ${s.paper.venueShort} (${s.paper.url}).${s.links.slice(1).map(([l, u]) => ` ${l}: ${u}.`).join("")}`;
+const swLine = (s) => `- [${s.name}](${s.links[0][1]}): ${s.desc ? s.desc + ". " : ""}${s.paper ? `${s.kind === "tool" ? "Tool" : s.kind === "benchmark" ? "Benchmark" : "Dataset"} paper: ${s.paper.venueShort} (${s.paper.url}).` : "Open-source tool."}${s.links.slice(1).map(([l, u]) => ` ${l}: ${u}.`).join("")}`;
 const awardLines = awards.map((a) => `- ${a}`).join("\n");
 const teachLine = (t) => { const d = [t.description, t.details].filter(Boolean).join(" "); return `- ${t.role}${t.org ? `, ${t.org}` : ""}${t.period ? ` (${t.period})` : ""}${d ? `: ${d.replace(/[.\s]+$/, "")}.` : "."}${(t.bullets || []).map((h) => `\n  - ${mdSafeLinks(h)}`).join("")}`; };
 const talkLine = (t) => `- ${t.period ? `${t.period}: ` : ""}"${t.title}"${t.venue ? `, ${t.venue}` : ""}${talkRole(t) ? ` (${talkRole(t)})` : ""}.${t.url ? ` ${t.url}` : ""}`;
@@ -2084,7 +2086,7 @@ ${bio ? `\n## Biography\n\n${bio}\n` : ""}${EDU.length ? `\n## Education\n\n${ed
 ## Publications
 
 ${pubs.map((p) => paperMd(p, bibtexFor(p), 3)).join("\n")}
-${software.length ? `\n## ${TOOLS_HEADING}\n\n${software.map((s) => `- ${s.name}: ${s.desc ? s.desc + ". " : ""}${s.kind === "tool" ? "Tool" : s.kind === "benchmark" ? "Benchmark" : "Dataset"} paper: ${s.paper.title}, ${s.paper.venueShort} (${s.paper.url}). Links: ${s.links.map(([l, u]) => `${l} ${u}`).join("; ")}.`).join("\n")}\n` : ""}${awards.length ? `\n## Awards\n\n${awardLines}\n` : ""}${teachRows.length ? `\n## Teaching and mentoring\n\n${teachRows.map(teachLine).join("\n")}\n` : ""}${talks.length ? `\n## Invited talks\n\n${talks.map(talkLine).join("\n")}\n` : ""}${researchRows.length ? `\n## Research and professional positions\n\n${researchRows.map((e) => `- ${stripEmoji(e.role)}, ${placeFmt(e.place)}${str(e.description) ? `: ${stripEmoji(e.description).replace(/[.\s]+$/, "")}.` : "."}${expBullets(e).map((h) => `\n  - ${mdSafeLinks(h)}`).join("")}`).join("\n")}\n` : ""}${leadership.length || serviceRows.length || reviewerLine ? `\n## Leadership and service\n\n${[
+${software.length ? `\n## ${TOOLS_HEADING}\n\n${software.map((s) => `- ${s.name}: ${s.desc ? s.desc + ". " : ""}${s.paper ? `${s.kind === "tool" ? "Tool" : s.kind === "benchmark" ? "Benchmark" : "Dataset"} paper: ${s.paper.title}, ${s.paper.venueShort} (${s.paper.url}).` : "Open-source tool."} Links: ${s.links.map(([l, u]) => `${l} ${u}`).join("; ")}.`).join("\n")}\n` : ""}${awards.length ? `\n## Awards\n\n${awardLines}\n` : ""}${teachRows.length ? `\n## Teaching and mentoring\n\n${teachRows.map(teachLine).join("\n")}\n` : ""}${talks.length ? `\n## Invited talks\n\n${talks.map(talkLine).join("\n")}\n` : ""}${researchRows.length ? `\n## Research and professional positions\n\n${researchRows.map((e) => `- ${stripEmoji(e.role)}, ${placeFmt(e.place)}${str(e.description) ? `: ${stripEmoji(e.description).replace(/[.\s]+$/, "")}.` : "."}${expBullets(e).map((h) => `\n  - ${mdSafeLinks(h)}`).join("")}`).join("\n")}\n` : ""}${leadership.length || serviceRows.length || reviewerLine ? `\n## Leadership and service\n\n${[
   ...mergeRoles(leadership).map((l) => `- ${stripEmoji(l.role)}, ${stripEmoji(l.organization)}${str(l.place) ? `, ${placeText(l.place)}` : ""}${l.periods.length ? ` (${l.periods.join(", ")})` : ""}${str(l.description) ? `: ${stripEmoji(l.description).replace(/[.\s]+$/, "")}.` : "."}${(Array.isArray(l.highlights) ? l.highlights : []).map((h) => `\n  - ${stripEmoji(h)}`).join("")}`),
   ...serviceRows.map((r) => `- ${r.url ? `[${r.role}](${abs(r.url)})` : r.role}${r.org ? `, ${r.org}` : ""}${r.period ? ` (${r.period})` : ""}${r.description ? `: ${mdSafeLinks(r.description).replace(/[.\s]+$/, "")}.` : "."}`),
   ...(reviewerLine ? [`- ${reviewerLine}.`] : []),

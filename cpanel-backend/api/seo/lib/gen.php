@@ -563,7 +563,8 @@ final class SeoGen
         $this->hero = self::obj($this->readJson('hero', []));
         $this->leadership = js_filter(self::items($this->readJson('leadership', ['items' => []])), fn($l) => js_truthy($l) && str(js_get($l, 'role')) !== '');
         $this->galleryItems = js_filter(self::items($this->readJson('gallery', ['items' => []])), fn($g) => js_truthy($g) && str(js_get($g, 'image')) !== '');
-        $this->softwareRaw = js_filter(self::items($this->readJson('software', ['items' => []])), fn($s) => js_truthy($s) && str(js_get($s, 'name')) !== '' && str(js_get($s, 'paper_slug')) !== ''
+        $this->softwareRaw = js_filter(self::items($this->readJson('software', ['items' => []])), fn($s) => js_truthy($s) && str(js_get($s, 'name')) !== ''
+            && (str(js_get($s, 'paper_slug')) !== '' || $this->isStandaloneTool($s))
             && ($this->safeUrl(js_get($s, 'url')) !== '' || $this->safeUrl(js_get($s, 'code_url')) !== '' || $this->safeUrl(js_get($s, 'dataset_url')) !== '' || $this->safeUrl(js_get($s, 'artifact_url')) !== ''));
         $this->serviceItems = js_filter(self::items($this->readJson('service', ['items' => []])), fn($s) => js_truthy($s) && str(js_get($s, 'role')) !== '');
         $this->newsItems = js_filter(self::items($this->readJson('news', ['items' => []])), fn($n) => js_truthy($n) && str(js_get($n, 'title')) !== '');
@@ -681,7 +682,7 @@ final class SeoGen
         $this->HOME_LASTMOD = self::newest($this->PUBS_LASTMOD, js_get($this->metricsJson, 'updated'), array_map(fn($b) => $this->blogLastmod($b), $this->blogPosts), $dated,
             array_map(fn($s) => $this->sectionDate($s), ['publications', 'highlights', 'news', 'service', 'leadership', 'blog', 'hero', 'research', 'about', 'metrics']));
         $this->softwareItems = js_filter($this->softwareRaw, function ($s) {
-            $ok = in_array(self::slugify(js_get($s, 'paper_slug')), $this->slugs, true);
+            $ok = in_array(self::slugify(js_get($s, 'paper_slug')), $this->slugs, true) || $this->isStandaloneTool($s);
             if (!$ok) $this->warn('Tools & Benchmarks item "' . js_string(js_get($s, 'name')) . '" names paper_slug "' . js_string(js_get($s, 'paper_slug')) . '", which is not a publication; left out');
             return $ok;
         });
@@ -2069,7 +2070,7 @@ final class SeoGen
             $add($gh ? 'Code' : ($kind === 'tool' ? 'Live tool' : 'Dataset'), js_get($s, 'url'));
             $add('Dataset', js_get($s, 'dataset_url'));
             $add('Dataset', $paper ? $paper['dataset'] : '');
-            $add('Code', js_get($s, 'code_url'));
+            $add(jtest('/^https?:\/\/(www\.)?pypi\.org\//i', str(js_get($s, 'code_url'))) ? 'Python package' : 'Code', js_get($s, 'code_url'));
             $add('Replication package', js_get($s, 'artifact_url'));
             $add('Replication package', $paper ? $paper['artifact'] : '');
             if ($links) $this->software[] = ['name' => self::stripEmoji(js_get($s, 'name')), 'kind' => $kind, 'desc' => self::swDesc(js_get($s, 'description')), 'paper' => $paper, 'links' => $links];
@@ -2086,6 +2087,11 @@ final class SeoGen
         return jreplace('/\s+$/', '', $s, false);
     }
     private function refLine(array $ps): string { return implode('; ', array_map(fn($p) => '[' . $this->shortName($p) . '](' . $this->SITE . '/publications/' . $p['slug'] . '.md) (' . $p['venueShort'] . ')', $ps)); }
+    /** A tool of its own (no paper: no paper_slug, kind tool, with a website); as isStandaloneTool in generate-seo.mjs. */
+    private function isStandaloneTool($s): bool
+    {
+        return str(js_get($s, 'paper_slug')) === '' && jtest('/^tool$/i', str(js_or(js_get($s, 'publication_kind'), js_get($s, 'kind')))) && $this->safeUrl(js_get($s, 'url')) !== '';
+    }
     private function swKind(array $s): string { return $s['kind'] === 'tool' ? 'Tool' : ($s['kind'] === 'benchmark' ? 'Benchmark' : 'Dataset'); }
     private static function teachLine(array $t): string
     {
@@ -2137,7 +2143,7 @@ final class SeoGen
         $mlIndex = array_map(fn($a) => [$this->mlLong($a['tag']), $a['papers']], $this->mlUsed);
         if ($seIndex) $sections[] = "## Research areas (software engineering)\n\n" . implode("\n", array_map(fn($x) => '- ' . $x[0] . ': ' . $this->refLine($x[1]), $seIndex));
         if ($mlIndex) $sections[] = "## AI/ML research\n\nThe same papers grouped by machine-learning topic.\n\n" . implode("\n", array_map(fn($x) => '- ' . $x[0] . ': ' . $this->refLine($x[1]), $mlIndex));
-        $swLine = fn($s) => '- [' . $s['name'] . '](' . $s['links'][0][1] . '): ' . ($s['desc'] !== '' ? $s['desc'] . '. ' : '') . $this->swKind($s) . ' paper: ' . $s['paper']['venueShort'] . ' (' . $s['paper']['url'] . ').' . implode('', array_map(fn($l) => ' ' . $l[0] . ': ' . $l[1] . '.', array_slice($s['links'], 1)));
+        $swLine = fn($s) => '- [' . $s['name'] . '](' . $s['links'][0][1] . '): ' . ($s['desc'] !== '' ? $s['desc'] . '. ' : '') . ($s['paper'] ? $this->swKind($s) . ' paper: ' . $s['paper']['venueShort'] . ' (' . $s['paper']['url'] . ').' : 'Open-source tool.') . implode('', array_map(fn($l) => ' ' . $l[0] . ': ' . $l[1] . '.', array_slice($s['links'], 1)));
         $awardLines = implode("\n", array_map(fn($a) => "- $a", $this->awards));
         $LLMS_PROFILES = js_filter($this->profileLinks, fn($p) => !in_array($p['k'], ['scholar', 'orcid', 'dblp'], true) && !js_some($this->IDS, fn($i) => ($i['url'] ?? null) === $p['url']));
         $TOOLS_HEADING = $this->TOOLS_LABEL;
@@ -2170,7 +2176,7 @@ final class SeoGen
         if ($this->reviewerLine !== '') $leadLines[] = '- ' . $this->reviewerLine . '.';
         $full = "# $N\n\n$intro\n\n$prose\n" . ($bio !== '' ? "\n## Biography\n\n$bio\n" : '') . ($this->EDU ? "\n## Education\n\n$eduLines\n" : '')
             . "\n## Publications\n\n" . implode("\n", array_map(fn($p) => $this->paperMd($p, $this->bibtexFor($p), 3), $this->pubs)) . "\n"
-            . ($this->software ? "\n## $TOOLS_HEADING\n\n" . implode("\n", array_map(fn($s) => '- ' . $s['name'] . ': ' . ($s['desc'] !== '' ? $s['desc'] . '. ' : '') . $this->swKind($s) . ' paper: ' . $s['paper']['title'] . ', ' . $s['paper']['venueShort'] . ' (' . $s['paper']['url'] . '). Links: ' . implode('; ', array_map(fn($l) => $l[0] . ' ' . $l[1], $s['links'])) . '.', $this->software)) . "\n" : '')
+            . ($this->software ? "\n## $TOOLS_HEADING\n\n" . implode("\n", array_map(fn($s) => '- ' . $s['name'] . ': ' . ($s['desc'] !== '' ? $s['desc'] . '. ' : '') . ($s['paper'] ? $this->swKind($s) . ' paper: ' . $s['paper']['title'] . ', ' . $s['paper']['venueShort'] . ' (' . $s['paper']['url'] . ').' : 'Open-source tool.') . ' Links: ' . implode('; ', array_map(fn($l) => $l[0] . ' ' . $l[1], $s['links'])) . '.', $this->software)) . "\n" : '')
             . ($this->awards ? "\n## Awards\n\n$awardLines\n" : '')
             . ($this->teachRows ? "\n## Teaching and mentoring\n\n" . implode("\n", array_map(fn($t) => self::teachLine($t) . implode('', array_map(fn($h) => "\n  - " . $this->mdSafeLinks($h), $t['bullets'] ?? [])), $this->teachRows)) . "\n" : '')
             . ($this->talks ? "\n## Invited talks\n\n" . implode("\n", array_map(fn($t) => self::talkLine($t), $this->talks)) . "\n" : '')

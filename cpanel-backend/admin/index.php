@@ -1074,7 +1074,7 @@ const PAGES = {
   publications:{title:'Publications', what:'Your published and accepted papers.', where:'Homepage Publications, the Publications page and one page for each paper.', at:'/#publications', addText:'+ Add paper', heads:[['portfolio','title','Section heading'],['portfolio','nav','Name in the top menu'],['portfolio','selectedTitle','Heading above the featured papers'],['portfolio','otherTitle','Heading above the other papers'],['portfolio','allTitle','Heading when no paper is featured'],['portfolio','allLinkText','Text of the link to all publications'],['portfolio','pageIntro','Intro paragraph of the Publications page']]},
   metrics:{title:'Citation numbers', what:'The small line with your citations and h-index, under the Publications heading.', where:'Homepage Publications, under the heading.', at:'/#publications', toast:'Citation numbers'},
   'settings:tags':{title:'Topic tags', editor:'settings', what:'The topic tags you can tick on each paper.', where:'The keyword chips on papers and the filter on the Publications page.', at:'/publications/', parts:['tags','mltags','topicorder'], saveText:'Save topic tags', toast:'Topic tags'},
-  software:{title:'Tools & Benchmarks', what:'Tools and datasets that come with one of your papers.', where:'Homepage Tools & Benchmarks, and the Tools part of llms.txt for AI search.', at:'/#tools', toast:'Tools & Benchmarks', heads:[['software','title','Section heading'],['software','nav','Name in the top menu']]},
+  software:{title:'Tools & Benchmarks', what:'Tools, benchmarks and datasets: ones that come with one of your papers, and tools of your own with a website (like CiteProof).', where:'Homepage Tools & Benchmarks, and the Tools part of llms.txt for AI search.', at:'/#tools', toast:'Tools & Benchmarks', heads:[['software','title','Section heading'],['software','nav','Name in the top menu']]},
   exp:{title:'Experience', editor:null, what:'The heading of the Experience section, and the list of its parts.', where:'Homepage Experience.', at:'/#experience', toast:'Experience', heads:[['experience','title','Section heading'],['experience','nav','Name in the top menu']], headOpen:true},
   'about:edu':{title:'Education', editor:'about', what:'Your degrees, thesis and supervisor.', where:'Homepage Experience, Education part, and the About page.', at:'/#experience', parts:['edu'], saveText:'Save education', toast:'Education', heads:[['experience','educationTitle','Heading of this part']]},
   'about:teaching':{title:'Teaching & Mentoring', editor:'about', what:'Teaching jobs, such as teaching assistant or lab instructor.', where:'Homepage Experience, Teaching & Mentoring part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['teaching']}, preset:{category:'teaching'}, saveText:'Save teaching roles', toast:'Teaching & Mentoring', addText:'+ Add teaching role', heads:[['experience','teachingTitle','Heading of this part']]},
@@ -1892,16 +1892,16 @@ function swRow(x){
   const pk=x.publication_kind||x.kind||'tool';
   const kinds=SW_KINDS.map(k=>`<option value="${k}" ${pk===k?'selected':''}>${k} paper</option>`).join('')+(SW_KINDS.indexOf(pk)<0?`<option value="${escA(pk)}" selected>${escA(pk)} (older value)</option>`:'');
   const slugs=pubSlugs(); const known=slugs.some(p=>p.slug===x.paper_slug);
-  const popts=`<option value="">(choose the paper; required)</option>`+slugs.map(p=>`<option value="${escA(p.slug)}" ${p.slug===x.paper_slug?'selected':''}>${escA(p.slug)}: ${escA(p.title.slice(0,70))}</option>`).join('')+
+  const popts=`<option value="">(no paper: a tool of its own)</option>`+slugs.map(p=>`<option value="${escA(p.slug)}" ${p.slug===x.paper_slug?'selected':''}>${escA(p.slug)}: ${escA(p.title.slice(0,70))}</option>`).join('')+
     ((x.paper_slug && !known)?`<option value="${escA(x.paper_slug)}" selected>${escA(x.paper_slug)} (not found in Publications)</option>`:'');
   return `<div class="item" data-sw>`+
     `<div class="item-head"><b>${escA(x.name||'New entry')}</b><span class="acts"><button class="mv" title="Move up" onclick="moveEl(this,'[data-sw]',-1)">↑</button><button class="mv" title="Move down" onclick="moveEl(this,'[data-sw]',1)">↓</button><button class="del" onclick="if(confirm('Remove this entry?')) this.closest('[data-sw]').remove()">Remove</button></span></div>`+
     `<label>Name</label><input data-wf="name" value="${escA(x.name)}">`+
-    `<label>Its own paper (required)<span class="hint">Only tools, benchmarks and datasets that have their own paper show on the site.</span></label><select data-wf="paper_slug">${popts}</select>`+
+    `<label>Its own paper<span class="hint">Pick the paper about it. A tool without a paper also shows, when it has a live tool address below.</span></label><select data-wf="paper_slug">${popts}</select>`+
     `<label>Kind of paper</label><select data-wf="publication_kind">${kinds}</select>`+
     `<label>Description (one or two factual sentences)</label><textarea data-wf="description">${escA(x.description)}</textarea>`+
     `<label>Live tool address (optional)<span class="hint">Where people can use the tool online. Shows as "Live tool". A GitHub address shows as "Code".</span></label><input data-wf="url" value="${escA(x.url)}" placeholder="https://…">`+
-    `<label>Code repository (optional)<span class="hint">Shows as "Code".</span></label><input data-wf="code_url" value="${escA(x.code_url)}" placeholder="https://github.com/…">`+
+    `<label>Code repository or package (optional)<span class="hint">Shows as "Code"; a PyPI link shows as "Python package".</span></label><input data-wf="code_url" value="${escA(x.code_url)}" placeholder="https://github.com/…">`+
     `<label>Dataset (optional, e.g. a Zenodo DOI link)<span class="hint">Shows as "Dataset".</span></label><input data-wf="dataset_url" value="${escA(x.dataset_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
     `<label>Archived release (optional, e.g. a Zenodo DOI link)<span class="hint">Shows as "Replication package".</span></label><input data-wf="artifact_url" value="${escA(x.artifact_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
     `</div>`;
@@ -1922,8 +1922,9 @@ window.saveSoftware=()=>{
     Object.keys(o).forEach(k=>{ if(o[k]==='' && ['dataset_url','artifact_url'].indexOf(k)>=0) delete o[k]; });
     return o;
   }).filter(x=>x.name);
-  const noPaper=items.find(x=>!x.paper_slug);
-  if(noPaper){ toast('Choose the paper for "'+noPaper.name+'" (required)'); return false; }
+  // Without a paper, only a tool with its own website shows (the site leaves the others out).
+  const noPaper=items.find(x=>!x.paper_slug && !(x.publication_kind==='tool' && /^https?:\/\//i.test(x.url||'')));
+  if(noPaper){ toast('"'+noPaper.name+'": choose its paper, or give the live tool address'); return false; }
   const badUrl=items.find(x=>['url','code_url','dataset_url','artifact_url'].some(k=>x[k] && !/^https?:\/\//i.test(x[k])));
   if(badUrl){ toast('Links must start with https:// ("'+badUrl.name+'")'); return false; }
   const data=Object.assign({}, (DATA.software && !Array.isArray(DATA.software))?DATA.software:{}, {items});
@@ -2910,7 +2911,7 @@ const FIELD_LABELS = {
   highlights:{ kind:['Kind'], organization:['Given by'], year:['Year','Shown in Awards & Honors, like 2026.'], description:['Note','Shown only for nominations, on the About page.'],
     link:['Link','The press article or award page, shown as "Press". Starts with https:// or /.'], paper_slug:['Paper this is about','Pick from the list. Leave empty if the award is not for a paper.'], image:['Image'],
     date:['Exact date','Optional, like 2026-03-05. Used to sort the Latest list.'] },
-  news:{ date:['Date','Like 2026-11-21. A month (2026-11) or a year also works.'], tag:['Label','Leave on "Pick for me" if unsure.'], url:['Link'],
+  news:{ date:['Date shown on the site (you can change it)','Pick a day from the calendar, click Today, or type it (2026-11-21; a month like 2026-11 or a year also works). Newer dates show first.'], tag:['Label','Leave on "Pick for me" if unsure.'], url:['Link'],
     links:['Extra links','One per line: text, then a bar, then the link. The text must appear in the title. For example: research track | /publications/…/'], icon:['Icon'],
     paper_slug:['Paper this is about','Optional. Pick from the list.'] },
   media:{ outlet:['Published by','For example: USask News.'], title:['Article title','Shown in News only when its link matches no award.'],
@@ -3101,6 +3102,14 @@ function fieldHtml(section, idx, key, type, val){
     return `<div class="imgfield">${L}`+
       `<div class="uprow"><input data-k="${key}" value="${escA(val)}" oninput="mark()"><button type="button" class="up" onclick="this.nextElementSibling.click()">Upload</button><input type="file" accept="image/*" hidden onchange="onPickImage(this)"></div>`+
       `${thumb}</div>`;
+  }
+  // Dates of news, awards, blog posts and press articles: a text box (a day, a month like 2026-11, or a
+  // year all work), a calendar to pick a day, and Today. The text box is what gets saved.
+  if(key==='date' && /^(news|highlights|blog|media)$/.test(section)){
+    const iso=/^\d{4}-\d{2}-\d{2}$/.test(String(val||'')) ? String(val) : '';
+    return L+`<div class="uprow date-row"><input data-k="date" value="${escA(val)}" placeholder="YYYY-MM-DD" oninput="mark(); const c=this.parentNode.querySelector('.date-cal'); if(c) c.value=/^\\d{4}-\\d{2}-\\d{2}$/.test(this.value)?this.value:'';">`+
+      `<input type="date" class="date-cal nodirty" value="${escA(iso)}" aria-label="Pick a date from a calendar" title="Pick a date" style="flex:0 0 auto;width:auto" onchange="if(this.value){ const t=this.parentNode.querySelector('[data-k=date]'); t.value=this.value; t.dispatchEvent(new Event('input',{bubbles:true})); }">`+
+      `<button type="button" class="up" onclick="const t=this.parentNode.querySelector('[data-k=date]'); t.value=todayISO(); t.dispatchEvent(new Event('input',{bubbles:true}));">Today</button></div>`;
   }
   if(type==='url'){
     return L+`<div class="uprow"><input data-k="${key}" value="${escA(val)}" placeholder="https://…" oninput="mark()"><button type="button" class="up" onclick="fetchTitle(this)">Fetch title</button></div>`+
