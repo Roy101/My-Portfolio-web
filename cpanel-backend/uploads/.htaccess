@@ -1,4 +1,4 @@
-# pr-uploads-htaccess v3
+# pr-uploads-htaccess v4
 # Written by admin/upload.php. Uploaded files are served as plain downloads; nothing here may run as code.
 <IfModule mod_php.c>
   php_flag engine off
@@ -29,5 +29,8 @@ AddType video/webm .webm
   Header set X-Content-Type-Options "nosniff"
   <FilesMatch "(?i)\.pptx$">
     Header set Content-Disposition "attachment"
+  </FilesMatch>
+  <FilesMatch "(?i)\.(pdf|pptx)$">
+    Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>

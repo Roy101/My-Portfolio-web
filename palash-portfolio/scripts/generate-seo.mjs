@@ -164,9 +164,17 @@ const highlights = items(readJson("highlights", { items: [] })).flatMap((h) => (
   { ...h, title: "People's Choice Best Paper Award (IWSC 2023)", description: "Awarded by attendee vote to the IWSC 2023 paper on generating semantic and cross-language clones with large language models.", paper_slug: "llm-clone-generation-iwsc" },
   { ...h, title: "Student Encouragement Award (IWSC 2023)", description: "Awarded to Palash Ranjan Roy at IWSC 2023." },
 ] : [h]));
-const blogPosts = items(readJson("blog", { items: [] })).filter((p) => {
+// Two posts with the same address: the first one in the list wins everywhere (drafts included, as
+// React's find() and the live renderer do), so the second never shows up in lists, the sitemap or feeds.
+const blogSeen = new Set();
+const blogPosts = items(readJson("blog", { items: [] })).filter((p) => p && (p.slug || p.title)).filter((p) => {
+  const s = str(p.slug) || slugify(p.title);
+  if (blogSeen.has(s)) return false;
+  blogSeen.add(s);
+  return true;
+}).filter((p) => {
   const d = str(p?.draft).toLowerCase();
-  return p && (p.slug || p.title) && !(p.draft === true || d === "yes" || d === "true" || d === "1");
+  return !(p.draft === true || d === "yes" || d === "true" || d === "1");
 }).filter((p) => { const s = str(p.slug) || slugify(p.title); return /^[^/\\?#\x00-\x1f\x7f]+$/.test(s) && s !== "." && s !== ".."; })
   .sort((a, b) => str(b.date).localeCompare(str(a.date)));
 const footer = readJson("footer", {});
@@ -252,8 +260,14 @@ const PHOTO_ALT = idStr(hero.photoAlt) || NAME;
 // og:image / twitter:image of every page: Search & sharing image, else the profile photo.
 const OG_IMAGE = ((u) => (u ? abs(encPath(u)) : IMAGE))(safeUrl(SEO.image) || safeUrl(hero.photo) || safeUrl(about.photo));
 const OG_ALT = idStr(SEO.imageAlt) || `Photograph of ${NAME}`;
-// Text fields with {name}, {orcid}, {publishedAs}, {year} placeholders (headings.*, footer copyright).
-const fillTokens = (t) => str(t).replace(/\{(name|orcid|publishedAs|year|email)\}/g, (_, k) => ({ name: NAME, orcid: ORCID, publishedAs: PUBLISHED_AS, email: EMAIL, year: YEAR })[k]);
+// The file behind OG_IMAGE (its size and type go into og:image:width/height/type on the static pages).
+const OG_SRC = safeUrl(SEO.image) || safeUrl(hero.photo) || safeUrl(about.photo) || "/images/palash_roy_headshot.jpg";
+const OG_TYPE = ((m) => (m ? { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", gif: "image/gif" }[m[1].toLowerCase()] : ""))(OG_SRC.match(/\.([a-z]+)(?:[?#]|$)/i));
+// Text fields with {name}, {orcid}, {publishedAs}, {year}, {email} placeholders (headings.*, footer copyright).
+// {email} never becomes the plain address: it becomes EM_MARK, which emFill() turns into the scrambled
+// email link (emLink, data-em) once the HTML is written. These texts are only used in page HTML.
+const EM_MARK = "\uE000";
+const fillTokens = (t) => str(t).replace(/\{(name|orcid|publishedAs|year|email)\}/g, (_, k) => ({ name: NAME, orcid: ORCID, publishedAs: PUBLISHED_AS, email: EMAIL ? EM_MARK : "", year: YEAR })[k]);
 
 // Research-area tags (settings.tagVocabulary, admin-editable). Used when the setting is missing.
 const DEFAULT_TAGS = [
@@ -305,13 +319,15 @@ const EXPECTED = (() => {
 const EXPECTED_LONG = EXPECTED.replace(/^([A-Za-z]{3})[a-z]*\.?(?=\s)/, (m, a) => MONTHS_LONG.find((x) => x.startsWith(a)) || m);
 
 // Documents (CV, statements). Only entries with a URL are shown; settings.resumeUrl still
-// works as the CV when documents.json has no CV.
+// works as the CV, but only when documents.json has no CV row at all (a hidden or empty CV row
+// means the owner chose to show no CV).
 const DOC_LABELS = { cv: "CV", resume: "Résumé", research_statement: "Research Statement", teaching_statement: "Teaching Statement", diversity_statement: "Diversity Statement", edi_statement: "EDI Statement", publication_list: "Publication List", teaching_portfolio: "Teaching Portfolio", cover_letter: "Cover Letter" };
 // In the admin's order; a hidden document (admin: Documents -> Hide) is left out everywhere.
-const documents = items(readJson("documents", { items: [] }))
+const DOC_ROWS = items(readJson("documents", { items: [] }));
+const documents = DOC_ROWS
   .filter((d) => d && safeUrl(d.url) && !(d.hidden === true || /^(true|yes|1)$/i.test(str(d.hidden))))
   .map((d) => ({ kind: str(d.kind) || "other", url: safeUrl(d.url), label: stripEmoji(d.label) || DOC_LABELS[str(d.kind)] || "Document" }));
-if (safeUrl(settings.resumeUrl) && !documents.some((d) => d.kind === "cv")) documents.unshift({ kind: "cv", url: safeUrl(settings.resumeUrl), label: "CV" });
+if (safeUrl(settings.resumeUrl) && !DOC_ROWS.some((d) => d && str(d.kind) === "cv")) documents.unshift({ kind: "cv", url: safeUrl(settings.resumeUrl), label: "CV" });
 const cvDoc = documents.find((d) => d.kind === "cv") || documents.find((d) => d.kind === "resume");
 
 // Navigation labels come from the same headings.json the React site uses.
@@ -334,7 +350,7 @@ const PRIVACY_DEFAULT = [
   "## Microsoft Clarity",
   "Every page also uses Microsoft Clarity, which shows how visitors use the page, for example where they click and how far they scroll, and can replay a visit. What you type into the contact form is hidden from it. Clarity sets cookies and sends Microsoft your IP address and browser details. Like Google Analytics, it does not load if your browser sends Do Not Track or Global Privacy Control.",
   "## Contact form",
-  "If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address.",
+  "If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address for two minutes. It is deleted the next time the form is used after that.",
   "## Server logs",
   "Like almost every website, the hosting company keeps standard server logs (IP address, page, browser and time) to keep the site safe and running.",
   "## Other things on the page",
@@ -345,6 +361,10 @@ const PRIVACY_DEFAULT = [
 // Title line under the name (admin: Home / Hero -> Title line); any text is used as entered.
 const NAME_LINE = ((l) => (EXPECTED && !/expected/i.test(l) ? `${l} · expected ${EXPECTED}` : l))(
   idStr(hero.title) || idStr(hero.titleLine) || idStr(hero.line2) || "PhD Researcher in Computer Science · University of Saskatchewan");
+// The title line as HTML: each " · " part kept on one line (a part over 40 characters may still wrap).
+// The title line as parts (.np) with separate dots (.sp). CSS: "expected ..." (.ex) on its own line and
+// its dot hidden; on phones every part on its own line with no dots, so no line starts or ends with "·".
+const nameLineHtml = () => NAME_LINE.split(" · ").map((x, i) => { const ex = i > 0 && /^expected\b/i.test(x); return (i ? `<span class="sp${ex ? " sx" : ""}"> · </span>` : "") + `<span class="${x.length <= 40 ? "nw " : ""}np${ex ? " ex" : ""}">${esc(x)}</span>`; }).join("");
 const asSlugs = (v) => (Array.isArray(v) ? v : str(v).split(/[,;\n]/)).map((x) => slugify(x)).filter(Boolean);
 const THEMES = Array.isArray(research?.themes) && research.themes.some((t) => t && (t.title || t.label))
   ? research.themes
@@ -368,7 +388,7 @@ function normalize(p, i) {
   const am = preprint.match(/arxiv\.org\/(?:abs|pdf)\/(\d{4}\.\d{4,5})/i);
   if (!arxiv && am) arxiv = am[1];
   let pdf = str(p.pdf) || (preprint.startsWith("/") && /\.pdf$/i.test(preprint) ? preprint : "");
-  const pdfExists = pdf && (CHECK_ONLY || existsSync(path.join(DIST, decodeURI(pdf))));
+  const pdfExists = pdf && (CHECK_ONLY || existsSync(path.join(DIST, safeDecode(pdf))));
   if (pdf && !pdfExists) { console.warn(`  [seo] warn: ${pdf} not found in dist; PDF link omitted`); pdf = ""; }
   const pages = str(p.pages).replace(/^pp?\.\s*/i, "");
   const [fp, lp] = pages.split(/\s*[-–]+\s*/);
@@ -397,7 +417,8 @@ function normalize(p, i) {
   if (!themes.length) THEMES.filter((t) => t.re && t.re.test(haystack)).forEach((t) => themes.push(t.id));
   return {
     raw: p, index: i, title, slug, type, doi, arxiv, pdf,
-    year: str(p.year), date: str(p.published_date) || str(p.year),
+    // published_date counts only as a real day (2026-07-15); anything else falls back to the year (a warning says so).
+    year: str(p.year), date: isoDay(p.published_date) || str(p.year),
     venue: str(p.venue), venueFull: str(p.venue_full) || str(p.venue), venueShort: str(p.venue_short) || venueShortOf(str(p.venue), str(p.year)),
     publisher: str(p.publisher), volume: str(p.volume), issue: str(p.issue), issn: str(p.issn),
     firstPage: str(p.first_page) || (fp && /^\d+$/.test(fp) ? fp : ""), lastPage: str(p.last_page) || (lp && /^\d+$/.test(lp) ? lp : ""),
@@ -409,6 +430,8 @@ function normalize(p, i) {
     inSupportOf: stripEmoji(p.in_support_of) || stripEmoji(p.degree) || eduDegree || "",
     tags, ml, equal, bibtex: str(p.bibtex), track: str(p.track), themes,
     myRole: stripEmoji(p.my_role), venueRank: stripEmoji(p.venue_rank),
+    // status "accepted": not yet in the proceedings ("Accepted, to appear in ..."); seo_description: the owner's meta description.
+    accepted: str(p.status).toLowerCase() === "accepted", seoDesc: stripEmoji(p.seo_description),
     displayKeywords: (Array.isArray(p.display_keywords) ? p.display_keywords : str(p.display_keywords).split(/[,;\n]/)).map((t) => stripEmoji(String(t ?? ""))).filter(Boolean),
     url: `${SITE}/publications/${str(p.slug) || slugify(title)}/`,
   };
@@ -459,6 +482,7 @@ for (const p of pubs) {
   if (!p.authors.length) errors.push(`${label}: no authors`);
   if (!Array.isArray(p.raw.authors_full) || !p.raw.authors_full.length) console.warn(`  [seo] warn: ${label} has no authors_full; using the abbreviated author string`);
   if (!p.abstract) console.warn(`  [seo] warn: ${label} has no abstract (Google Scholar needs a visible abstract)`);
+  if (str(p.raw.published_date) && !isoDay(p.raw.published_date)) console.warn(`  [seo] warn: ${label} published_date "${str(p.raw.published_date)}" is not a date like 2026-07-15, so the year is used`);
 }
 const slugs = new Set(pubs.map((p) => p.slug));
 for (const f of faqItems) {
@@ -570,7 +594,9 @@ function localImageSize(u) {
 // Once the owner has set a photo, only that one (the bundled portraits are older photos).
 const headshotList = (us) => [...new Set(us.filter(Boolean))].map((u) => ({ u, size: localImageSize(u) })).filter((h) => h.size || /^https?:\/\//.test(h.u));
 const OWN_HEADSHOTS = headshotList([safeUrl(PHOTO_SET.jpg), safeUrl(hero.photo), safeUrl(about.photo)]);
-const HEADSHOTS = OWN_HEADSHOTS.length ? OWN_HEADSHOTS : headshotList(["/images/palash_roy_headshot.jpg", "/images/palash_roy.jpg", "/images/palash_ranjan_roy.jpg"]);
+// Without one, only the main headshot: one face for Person.image on every page (the older portraits
+// are a different look and would weaken the match with the photo on the owner's other profiles).
+const HEADSHOTS = OWN_HEADSHOTS.length ? OWN_HEADSHOTS : headshotList(["/images/palash_roy_headshot.jpg"]);
 const imageObject = (u, size, extra = {}) => ({ "@type": "ImageObject", contentUrl: abs(encPath(u)), url: abs(encPath(u)), ...(size ? { width: size.w, height: size.h } : {}), ...extra });
 // A portrait's photo credit comes from the gallery entry for the same file (admin: Gallery → photo
 // credit), so Google's image-licence fields are filled only with what the owner entered.
@@ -618,11 +644,16 @@ const awards = highlights
 
 // knowsAbout: the fixed topics plus the long names of the research areas used on papers
 // (always both umbrella areas, AI4SE and SE4AI).
+// Two topics are the same when they differ only in capitals or in "&" / "and" ("Model merging" and
+// "Model Merging"); the first one listed is kept. Other near-duplicates stay (the owner's own terms
+// are never dropped for being merely similar).
+const knowsKey = (k) => k.toLowerCase().replace(/&/g, " and ").replace(/\s+/g, " ").trim();
 const KNOWS = (() => {
-  const out = [...KNOWS_SEED];
+  const out = [];
   const usedTags = new Set(pubs.flatMap((p) => p.tags).map((t) => t.toLowerCase()));
   const usedMl = new Set(pubs.flatMap((p) => p.ml).map((t) => t.toLowerCase()));
-  const push = (k) => { if (k && !out.some((x) => x.toLowerCase() === k.toLowerCase())) out.push(k); };
+  const push = (k) => { if (k && !out.some((x) => knowsKey(x) === knowsKey(k))) out.push(k); };
+  for (const k of KNOWS_SEED) push(k);
   for (const v of TAG_VOCAB) {
     if (!v.label || v.label === v.tag) continue;
     if (!UMBRELLA_TAGS.includes(v.tag) && !usedTags.has(v.tag.toLowerCase())) continue;
@@ -636,27 +667,52 @@ const KNOWS = (() => {
 // "In the news" (about.json inTheNews, admin: Biography): third-party pages about him. Articles
 // (kind "article") become NewsArticle items in Person.subjectOf (never sameAs: they are not his
 // profiles); lab profile pages (kind "profile") are listed on /about/ only.
+// A web address needs a real host name: a broken one ("https://", a space in the host) is left out
+// with a warning, so it cannot stop the build (same rule as newsOrigin in api/seo/lib/gen.php).
+const NEWS_URL_RE = /^https?:\/\/([a-z0-9_-]+\.)*[a-z][a-z0-9_-]*(:\d{1,5})?([/?#].*)?$/i;
+const newsUrlOk = (u) => { if (!NEWS_URL_RE.test(u)) return false; try { new URL(u); return true; } catch { return false; } };
 const IN_THE_NEWS = (Array.isArray(about.inTheNews) ? about.inTheNews : [])
   .map((n) => ({ title: stripEmoji(n?.title), url: /^https?:\/\//i.test(str(n?.url)) ? str(n.url) : "", publisher: stripEmoji(n?.publisher), date: isoDay(n?.date), kind: str(n?.kind).toLowerCase() === "profile" ? "profile" : "article" }))
-  .filter((n) => n.title && n.url);
+  .filter((n) => {
+    if (!n.title || !n.url) return false;
+    if (newsUrlOk(n.url)) return true;
+    console.warn(`  [seo] warn: In the news "${clip(n.title, 60)}": the address "${n.url}" is not a valid web address, so it is left out`);
+    return false;
+  });
 const NEWS_ARTICLES = IN_THE_NEWS.filter((n) => n.kind === "article" && n.date).sort((a, b) => b.date.localeCompare(a.date)).map((n) => ({
   "@type": "NewsArticle", headline: clip(n.title, 110), url: n.url, datePublished: n.date,
   ...(n.publisher ? { publisher: { "@type": "Organization", name: n.publisher, url: new URL(n.url).origin + "/" } } : {}),
 }));
 const PERSON_DESC = SUMMARY_TEXT + (EXPECTED_LONG ? ` PhD expected ${EXPECTED_LONG}.` : "");
+// "At a glance" facts written by the owner (about.json glance: strings or {icon, text}), on /about/
+// and in llms.txt "Key facts".
+const GLANCE = (Array.isArray(about.glance) ? about.glance : []).map((g) => stripEmoji(typeof g === "string" ? g : isObj(g) ? g.text : "")).filter(Boolean);
+// Where he works, only when the content itself names the city (no birthplace or nationality).
+const WORK_LOCATION = [...GLANCE, ...(Array.isArray(about.paragraphs) ? about.paragraphs : [])].some((t) => /saskatoon/i.test(str(t)))
+  ? { "@type": "Place", name: "Saskatoon, Saskatchewan, Canada" } : null;
+const IMAGE_FALLBACK = { "@type": "ImageObject", url: IMAGE, contentUrl: IMAGE, caption: NAME };
+// full: the whole profile (homepage, /about/, blog). Otherwise a medium node for the paper, list and
+// FAQ pages: enough on each page by itself to tie the papers to his name, photo and profiles (search
+// engines do not reliably follow the @id to the homepage), without the long lists.
 function personNode(full = true) {
   const base = { "@type": "Person", "@id": PERSON_ID, name: NAME, url: `${SITE}/` };
-  if (!full) return { ...base, identifier: { "@type": "PropertyValue", propertyID: "ORCID", value: ORCID }, sameAs: [`https://orcid.org/${ORCID}`] };
+  if (!full) {
+    return {
+      ...base, alternateName: ALT_NAMES, image: PERSON_IMAGES[0] || IMAGE_FALLBACK, jobTitle: JOB_TITLE, affiliation: AFFILIATION,
+      identifier: IDS.map((i) => ({ "@type": "PropertyValue", ...i })), sameAs: sameAsList(),
+    };
+  }
   return {
     ...base,
     givenName: GIVEN, additionalName: ADDITIONAL, familyName: FAMILY,
     alternateName: ALT_NAMES,
     description: PERSON_DESC,
     jobTitle: JOB_TITLE,
-    image: PERSON_IMAGES.length ? PERSON_IMAGES : [{ "@type": "ImageObject", url: IMAGE, contentUrl: IMAGE, caption: NAME }],
+    image: PERSON_IMAGES.length ? PERSON_IMAGES : [IMAGE_FALLBACK],
     affiliation: AFFILIATION,
     memberOf: MEMBER_OF,
     alumniOf: ALUMNI_OF,
+    ...(WORK_LOCATION ? { workLocation: WORK_LOCATION } : {}),
     ...(NEWS_ARTICLES.length ? { subjectOf: NEWS_ARTICLES } : {}),
     award: awards,
     knowsAbout: KNOWS,
@@ -804,7 +860,7 @@ function homeHead(html) {
 const blogGraph = { "@context": "https://schema.org", "@graph": [websiteNode, { ...personNode(true), mainEntityOfPage: undefined }, breadcrumbLd([["Home", `${SITE}/`], ["Blog", `${SITE}/blog/`]])] };
 const absUrl = (u) => (/^https?:\/\//i.test(str(u)) ? str(u) : /^\//.test(str(u)) ? SITE + str(u) : "");
 function postGraph(b, slug) {
-  const url = `${SITE}/blog/${slug}/`;
+  const url = `${SITE}/blog/${encodeURIComponent(slug)}/`;
   const cover = absUrl(b.cover);
   const tags = (Array.isArray(b.tags) ? b.tags : str(b.tags).split(",")).map((t) => stripEmoji(String(t)).trim()).filter(Boolean);
   return { "@context": "https://schema.org", "@graph": [websiteNode, { ...personNode(true), mainEntityOfPage: undefined }, {
@@ -891,6 +947,7 @@ nav.site a[aria-current],details.menu>nav a[aria-current]{color:var(--text);text
 .btn{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:4px;background:var(--accent);color:var(--bg);text-decoration:none;font-size:15px;font-weight:600;white-space:nowrap;transition:background-color .15s}
 .btn:hover{background:var(--accent-hover);color:var(--bg)}
 @media (max-width:767px){nav.site{display:none}details.menu{display:block}}
+@media (max-width:1023px){nav.site{gap:14px}}
 @media (max-width:479px){.hdr-r .btn{display:none}}
 @media (max-width:379px){.wordmark{font-size:17px}details.menu .menu-ic{display:none}}
 @media (min-width:480px){details.menu .m-cv{display:none}}
@@ -898,34 +955,42 @@ main.wrap{padding-top:40px;padding-bottom:64px}
 main>*{max-width:720px}
 main{overflow-wrap:anywhere}
 h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.25}
-h1{font-size:33px;margin:0 0 16px}
+h1{font-size:33px;line-height:1.15;margin:0 0 16px;text-wrap:balance}
+@media (max-width:719px){article>h1{font-size:clamp(26px,4.5vw + 12px,33px);line-height:1.25}}
 h2{font-size:24px;margin:48px 0 12px}
 h3{font-size:17px;font-weight:600;margin:24px 0 6px;line-height:1.4}
+main h2 a{color:inherit;text-decoration-thickness:1px;text-decoration-color:var(--border);text-underline-offset:5px}
+main h2 a:hover{color:var(--accent);text-decoration-color:currentColor}
+main>p,.faq section p,article p,.glance ul,ul.plain,details.abs>p{max-width:36em}
 @media (min-width:720px){h1{font-size:41px}h2{font-size:26px}}
 p{margin:0 0 14px}
-.crumbs{font-size:14px;color:var(--muted);margin-bottom:20px}
+.crumbs{font-size:15px;color:var(--muted);margin-bottom:20px}
 .crumbs a{color:var(--muted)}
+.crumbs a,main>p.small>a,article>p.small>a{display:inline-block;padding:4px 0;min-height:24px;line-height:16px}
 .meta{color:var(--muted);margin:0 0 6px}
 .authors{margin:0 0 6px}
 .award{color:var(--award);font-weight:600;margin:8px 0}
 .links{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 8px;padding:0;list-style:none}
 .links a{display:inline-block;padding:8px 14px;border:1px solid var(--border);border-radius:6px;text-decoration:none;font-size:15px;font-weight:500;background:var(--surface)}
 .links a:hover{border-color:var(--accent)}
-.small{font-size:14px;color:var(--muted)}
+.small{font-size:15px;color:var(--muted)}
 ul.plain{padding-left:20px}
 ul.plain li{margin-bottom:6px}
 pre{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:14px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;overflow-wrap:normal}
-.entry{margin:0 0 22px}
+pre[aria-label=BibTeX]{white-space:pre-wrap;overflow-wrap:anywhere}
+.entry{margin:0 0 32px}
 .sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 ul.tags{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:6px 0}
 ul.tags li{font-size:13px;line-height:1.5;padding:1px 8px;background:var(--chip);border-radius:3px;color:var(--muted);cursor:default}
 ul.tags abbr[title]{text-decoration:none}
+.topics abbr[title]{text-decoration:none}
+.entry>.topics{line-height:1.5;margin:2px 0}
+.card .topics{color:var(--muted);font-size:14px}
 .role{color:var(--muted);margin:4px 0 0}
 .rank{color:var(--muted)}
-.cards{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;list-style:none;padding:0;margin:12px 0}
-@media (min-width:720px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:18px 20px;transition:border-color .15s;min-width:0}
-.card:hover,.card:focus-within{border-color:var(--field-border)}
+.cards{display:block;list-style:none;padding:0;margin:12px 0}
+.card{background:none;border:0;border-top:1px solid var(--border);border-radius:0;padding:16px 0;min-width:0}
+.card:first-child{border-top:0}
 .card h3{margin:0;font-size:17px;font-weight:600;line-height:1.35}
 .card p{margin:6px 0 0;font-size:15px}
 .card .res{color:var(--muted);font-size:14px}
@@ -939,23 +1004,40 @@ abbr[title]{text-decoration:underline dotted;text-underline-offset:2px;cursor:he
 .tagf-d summary{display:list-item;padding:11px 0;line-height:22px;cursor:pointer;font-size:15px;font-weight:500;width:max-content;max-width:100%}
 .tagf-d summary .n{font-weight:400;color:var(--muted);margin-left:4px}
 .tagf-d .tagf{margin:2px 0 10px}
-.tagf-l{font-size:14px;color:var(--muted);margin-right:2px}
+.tagf-l{font-size:15px;color:var(--muted);margin-right:2px}
 .tagf button{min-height:44px;padding:0 12px;border:1px solid var(--field-border);border-radius:4px;background:transparent;color:var(--text);font:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s}
 .tagf button:hover{border-color:var(--accent);color:var(--accent)}
-.tagf button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.tagf button[aria-pressed=true]{background:var(--chip);border-color:var(--text);color:var(--text);box-shadow:inset 0 0 0 1px var(--text)}
+.tagf button[data-tag=""][aria-pressed=true]{background:none;border-color:transparent;box-shadow:none;color:var(--muted);font-weight:400}
 .tagf button .n{font-weight:400;margin-left:5px}
 .tagf button abbr{text-decoration:none}
 #tagf-s:empty{display:none}
 section.yr[hidden],.entry[hidden]{display:none}
 .entry .t{font-weight:600}
+.entry h4.t{font:inherit;font-weight:600;margin:0}
+.entry .t a{color:var(--text);text-decoration:none}
+.entry .t a:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.entry>.lr{display:flex;flex-wrap:wrap;column-gap:16px;font-size:15px;line-height:1.5}
+.entry>.lr>a{text-decoration:none;display:inline-flex;align-items:center;min-height:32px}
+.entry>.lr>a:hover{text-decoration:underline}
+section.yr>h3{font-family:"Source Serif 4",Georgia,serif;font-size:22px;font-weight:600;margin:48px 0 14px;padding-top:12px;border-top:1px solid var(--border)}
 .entry .v{font-style:italic}
-dl.faq dt{font-weight:600;margin-top:28px}
-dl.faq dd{margin:6px 0 0}
+.faq h2{font-family:"Source Serif 4",Georgia,serif;font-size:21px;font-weight:600;line-height:1.3;margin:40px 0 8px}
+.faq section{scroll-margin-top:16px}
+ul.faq-toc li{margin-bottom:4px}
+.bio-photo{display:block;width:112px;height:112px;object-fit:cover;object-position:50% 30%;border-radius:6px;border:1px solid var(--border);margin:0 0 16px}
+@media (min-width:768px){.bio-photo{float:right;width:160px;height:160px;margin:4px 0 16px 24px}}
+.glance{background:none;border:0;padding:0;margin:32px 0 0}
+.glance h2{font-family:"Source Serif 4",Georgia,serif;font-size:26px;color:var(--text);margin:0 0 8px}
+.glance ul{margin:0}
 details.abs{margin-top:4px;font-size:15px}
 details.idx{margin:40px 0 8px;border-top:1px solid var(--border);padding-top:8px}
 details.idx>summary{cursor:pointer;display:list-item;padding:11px 0;font-weight:500;width:max-content;max-width:100%}
 details.idx h4{font-size:15px;font-weight:600;margin:16px 0 4px}
-details.abs>summary{cursor:pointer;color:var(--muted);padding:6px 0;width:max-content}
+details.abs>summary{cursor:pointer;color:var(--muted);padding:6px 0;width:max-content;list-style:none}
+details.abs>summary::-webkit-details-marker{display:none}
+details.abs>summary::before{content:"+ "}
+details.abs[open]>summary::before{content:"\\2212 "}
 details.abs>p{margin:6px 0 0;max-width:68ch}
 ul.roles{list-style:none;padding:0;margin:0}
 ul.roles li{display:grid;grid-template-columns:9.5em 1fr;gap:4px 16px;padding:8px 0;border-bottom:1px solid var(--border)}
@@ -975,7 +1057,7 @@ ul.roles li ul li{display:list-item;padding:2px 0;border:0}
 .gallery figcaption .small{display:block;margin-top:2px}
 .post{margin:0 0 28px;padding-bottom:24px;border-bottom:1px solid var(--border)}
 .post:last-child{border-bottom:0}
-.post h2{font-family:Inter,system-ui,sans-serif;font-size:20px;margin:4px 0}
+.post h2{font-family:"Source Serif 4",Georgia,serif;font-size:21px;margin:4px 0}
 .empty{padding:28px 20px;border:1px dashed var(--border);border-radius:6px;color:var(--muted)}
 footer.site{border-top:1px solid var(--border);margin-top:16px;padding:40px 0;font-size:15px;color:var(--muted)}
 footer.site a{color:var(--accent);text-decoration:none;display:inline-flex;align-items:center;gap:6px;min-height:44px}
@@ -985,7 +1067,7 @@ footer.site nav.pages{margin-top:12px;padding-top:12px;border-top:1px solid var(
 footer.site .onhome{gap:0 16px;font-size:13px}
 footer.site .copy{margin-top:16px;font-size:13px}
 footer.site .f-name{font-family:"Source Serif 4",Georgia,serif;font-weight:600;font-size:17px;color:var(--text);margin-right:4px}
-footer.site ul.prof{gap:0 16px;margin:0}
+footer.site ul.prof{column-gap:20px;row-gap:4px;margin:0}
 footer.site ul.prof a{color:var(--muted);gap:8px}
 footer.site ul.prof a:hover{color:var(--accent);text-decoration:none}
 footer.site ul.prof a:hover span{text-decoration:underline;text-underline-offset:3px}
@@ -995,6 +1077,8 @@ ul.docs a:hover,footer.site ul.docs a:hover{border-color:var(--accent);color:var
 ul.prof{display:flex;flex-wrap:wrap;gap:0 18px;margin:4px 0 0;padding:0;list-style:none}
 .ic{flex:none}
 .nw{white-space:nowrap}
+.nl .ex{display:block}.nl .sx{display:none}@media (max-width:639px){.nl .sp{display:none}.nl .np{display:block;white-space:normal}}
+@media (max-width:639px){.pp a,span.small>a{display:inline-block;padding:4px 0;min-height:24px;line-height:16px}}
 .tp{position:fixed;right:16px;bottom:16px;z-index:30;display:flex;align-items:center;gap:12px;max-width:calc(100% - 32px);padding:10px 8px 10px 16px;background:var(--surface);color:var(--text);border:1px solid var(--field-border);border-radius:6px;font-size:15px}
 .tp-m{display:flex;flex-wrap:nowrap;align-items:center;gap:12px;min-width:0}
 #tp-l{font-weight:600}
@@ -1008,7 +1092,8 @@ ul.prof{display:flex;flex-wrap:wrap;gap:0 18px;margin:4px 0 0;padding:0;list-sty
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}`;
 // Google Analytics + Microsoft Clarity loader, taken from index.html (one copy): every generated page
 // gets the same script, so visitors who land on a paper page are counted too. It loads after the first
-// interaction or 3 s, and never for Do Not Track / Global Privacy Control (see /privacy/).
+// interaction or 3 s, and never for Do Not Track / Global Privacy Control (see /privacy/), automated
+// browsers, the admin's hidden homepage frame, other hosts or the admin pages.
 const ANALYTICS_JS = (() => {
   const m = readFileSync(path.join(ROOT, "index.html"), "utf8").match(/<!-- Google Analytics and Microsoft Clarity[^>]*-->\s*<script>([\s\S]*?)<\/script>/);
   if (!m) throw new Error("index.html: the analytics loader was not found");
@@ -1020,6 +1105,8 @@ const ANALYTICS_JS = (() => {
 // in api/seo/lib/gen.php.
 const emEnc = (e) => Buffer.from(str(e).split("").reverse().join(""), "latin1").toString("base64");
 const emLink = (label, inner = "") => `<a href="/#contact" data-em="${emEnc(EMAIL)}">${inner}${inner ? `<span>${esc(label)}</span>` : esc(label)}</a>`;
+// A link the owner wrote around {email} ("[mail](mailto:{email})") becomes the email link itself.
+const emFill = (html) => { const l = emLink("Email"); return html.replace(/<a href="[^"]*\uE000[^"]*"[^>]*>[\s\S]*?<\/a>/g, () => l).replace(/<a\b[^>]*>(?:(?!<\/a>)[\s\S])*?\uE000[\s\S]*?<\/a>/g, () => l).split(EM_MARK).join(l); }; // a link around the token (in its address or its text) becomes the email link itself, never a link inside a link
 const EM_JS = `(function(){var a=document.querySelectorAll("a[data-em]");for(var i=0;i<a.length;i++){try{var e=atob(a[i].getAttribute("data-em")).split("").reverse().join("");a[i].href="mailto:"+e;var s=a[i].querySelector("span");if(s)s.textContent=e;else a[i].textContent=e;a[i].removeAttribute("data-em");}catch(x){}}})();`;
 const THEME_JS = `(function(){try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}})();`;
 // Theme toggle: same storage key ("theme") and data-theme attribute as the React site.
@@ -1035,31 +1122,46 @@ const SHOW_PROMPT = settings.themePrompt !== false && !/^(true|yes|1)$/i.test(st
 // pages Publications points at /publications/; the homepage-only sections are listed under
 // "On the homepage" in the mobile menu and the footer.
 const hn = (keys, d, ignore) => { for (const k of keys) { const v = hnav(k, ""); if (v && !(ignore && ignore.test(v))) return v; } return d; };
+// Hidden homepage sections (admin: Show or hide sections) get no link here, as on the homepage. A
+// section is hidden when its own key is in sectionsHidden or all the content rows it is made from are
+// (SOURCES in src/App.tsx).
+const SECTIONS_HIDDEN = (() => { const v = readJson("sectionsHidden", null); return Array.isArray(v) ? v.map(String) : ["pictures", "references"]; })();
+const homeHidden = (k, sources) => SECTIONS_HIDDEN.includes(k) || sources.every((x) => SECTIONS_HIDDEN.includes(x));
+const RESEARCH_LABEL = hn(["research", "about"], "Research", /^(about|about me|bio|biography|home)$/i);
+const PUBS_LABEL = hn(["publications", "portfolio"], "Publications", /^portfolio$/i);
+const HIDE_RESEARCH = homeHidden("research", ["about"]);
+const HIDE_EXPERIENCE = homeHidden("experience", ["about", "leadership", "service"]);
+const HIDE_CONTACT = homeHidden("contact", ["consultation", "contact"]);
+// Publications always links to /publications/ (its own page), so it stays even when the homepage hides it.
+// About links to /about/ (its own page) and is always there (owner decision 2026-12-19).
 const NAV_ITEMS = [
-  ["research", hn(["research", "about"], "Research", /^(about|home)$/i), "/#research"],
-  ["publications", hn(["publications", "portfolio"], "Publications", /^portfolio$/i), "/publications/"],
-  ["experience", hn(["experience"], "Experience"), "/#experience"],
+  ...(HIDE_RESEARCH ? [] : [["research", RESEARCH_LABEL, "/#research"]]),
+  ["about", hnav("aboutPage", "About"), "/about/"],
+  ["publications", PUBS_LABEL, "/publications/"],
+  ...(HIDE_EXPERIENCE ? [] : [["experience", hn(["experience"], "Experience"), "/#experience"]]),
   ...(BLOG_SHOWN ? [["blog", hn(["blog"], "Blog"), "/blog/"]] : []),
-  ["contact", hn(["contact"], "Contact", /^collaborate$/i), "/#contact"],
+  ...(HIDE_CONTACT ? [] : [["contact", hn(["contact"], "Contact", /^collaborate$/i), "/#contact"]]),
 ];
 // Shown only when the homepage has that section (same conditions as the React site, roughly).
 // Tools & Benchmarks lists only software.json items whose paper exists (SPEC-round3 §8); an older
 // "Software ..." nav label from the database is replaced by the new name.
-const TOOLS_LABEL = hn(["software"], "Tools & Benchmarks", /^software\b/i);
+const TOOLS_LABEL = hn(["software"], "Tools and benchmarks", /^software\b/i);
 const ON_HOME = [
-  ...(softwareItems.length ? [["Software", TOOLS_LABEL, "/#software"]] : []),
-  ...(highlights.some((h) => h && stripEmoji(h.title) && !isNom(h)) ? [["Awards", hn(["awards", "highlights"], "Awards"), "/#awards"]] : []),
-  ...(items(readJson("news", { items: [] })).length ? [["News", hn(["news"], "News"), "/#news"]] : []),
+  ...(items(readJson("news", { items: [] })).length && !homeHidden("news", ["news"]) ? [["News", hn(["news"], "News"), "/#news"]] : []),
+  ...(EDU.length && !homeHidden("education", ["about"]) ? [["Education", hn(["education"], "Education"), "/#education"]] : []),
+  ...(softwareItems.length && !homeHidden("tools", ["software"]) ? [["Software", TOOLS_LABEL, "/#software"]] : []),
+  ...(highlights.some((h) => h && stripEmoji(h.title) && !isNom(h)) && !homeHidden("awards", ["highlights"]) ? [["Awards", hn(["awards", "highlights"], "Awards"), "/#awards"]] : []),
 ];
-// The footer lists every homepage section (same 7 as the React footer); the mobile menu adds
-// only the three that are not in the main navigation.
+// The footer lists every homepage section that is shown (same as the React footer); the mobile menu
+// adds only the ones that are not in the main navigation.
 const FOOTER_ON_HOME = [
-  ["research", NAV_ITEMS[0][1], "/#research"],
-  ["publications", NAV_ITEMS[1][1], "/#publications"],
+  ...ON_HOME.filter(([k]) => k === "News" || k === "Education"),
+  ...(HIDE_RESEARCH ? [] : [["research", RESEARCH_LABEL, "/#research"]]),
+  ...(homeHidden("publications", ["portfolio"]) ? [] : [["publications", PUBS_LABEL, "/#publications"]]),
   ...ON_HOME.filter(([k]) => k === "Software"),
-  ["experience", hn(["experience"], "Experience"), "/#experience"],
-  ...ON_HOME.filter(([k]) => k !== "Software"),
-  ["contact", hn(["contact"], "Contact", /^collaborate$/i), "/#contact"],
+  ...(HIDE_EXPERIENCE ? [] : [["experience", hn(["experience"], "Experience"), "/#experience"]]),
+  ...ON_HOME.filter(([k]) => k === "Awards"),
+  ...(HIDE_CONTACT ? [] : [["contact", hn(["contact"], "Contact", /^collaborate$/i), "/#contact"]]),
 ];
 const navLinks = (active) => NAV_ITEMS.map(([id, l, u]) => `<a href="${u}"${id === active ? ` aria-current="page"` : ""}>${esc(l)}</a>`).join("");
 const MENU_ICON = `<svg class="menu-ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>`;
@@ -1115,8 +1217,9 @@ const rank = (k) => { const i = PLATFORM_ORDER.indexOf(k); return i < 0 ? 99 : i
 let profileLinks = socials
   .filter((s) => s && !(s.hidden === true || /^(true|yes|1)$/i.test(str(s.hidden))) && /^https?:\/\//i.test(str(s.url)))
   .map((s) => { const k = platformOf(s); return { k, label: stripEmoji(s.label) || PLATFORM_LABEL[k] || "Link", url: str(s.url).replace(/[?&]hl=[a-z-]+$/i, "") }; })
-  .filter((s) => s.k !== "email")
-  .sort((a, b) => rank(a.k) - rank(b.k));
+  .filter((s) => s.k !== "email");
+// socials.manualOrder: the owner's order (set when they move a link in the admin); else the platform order.
+if (socialsJson?.manualOrder !== true) profileLinks.sort((a, b) => rank(a.k) - rank(b.k));
 if (!profileLinks.length) {
   profileLinks = [
     ["scholar", "https://scholar.google.com/citations?user=Vy_sw5UAAAAJ"], ["orcid", `https://orcid.org/${ORCID}`],
@@ -1126,10 +1229,12 @@ if (!profileLinks.length) {
 const profileLink = (p) => `<a href="${esc(p.url)}"${/^https?:/i.test(p.url) ? ` rel="me"` : ""} aria-label="${esc(p.k === "email" ? "Send an email" : `${p.label} profile`)}">${icon(p.k)}<span>${esc(p.label)}</span></a>`;
 const profileByKind = (k) => profileLinks.find((p) => p.k === k);
 const FOOTER_PAGES = [
-  [NAV_ITEMS[1][1], "/publications/"],
+  [PUBS_LABEL, "/publications/"],
   ...(galleryItems.length ? [[hnav("photos", "Photos"), "/photos/"]] : []),
   ...(faqItems.length ? [[hnav("faq", "Research FAQ"), "/faq/"]] : []),
   [hnav("aboutPage", "About"), "/about/"],
+  // /leadership/ exists only when there is a leadership role (the same rule as the link on /about/).
+  ...(mergeRoles(leadership).length ? [[hnav("leadershipPage", "Leadership"), "/leadership/"]] : []),
   ...(BLOG_SHOWN || blogPosts.length ? [[hn(["blog"], "Blog"), "/blog/"]] : []),
   [hnav("privacy", "Privacy"), "/privacy/"],
 ];
@@ -1138,7 +1243,7 @@ const FOOTER_PAGES = [
 // empty saved line hides it. Same text in api/seo/lib/gen.php and src/App.tsx.
 const LAND_DEFAULT = "I live and work on Treaty 6 Territory and the Homeland of the Métis.";
 const LAND = typeof footer.landAck === "string" ? stripEmoji(footer.landAck).trim() : LAND_DEFAULT;
-const COPYRIGHT = esc(fillTokens(stripEmoji(footer.copyright)) || `© ${YEAR} ${NAME}`);
+const COPYRIGHT = emFill(esc(fillTokens(stripEmoji(footer.copyright)) || `© ${YEAR} ${NAME}`));
 // CV links (admin: Footer -> CV link labels). "(PDF)" is added only when the file is a PDF.
 const CV_IS_PDF = !!cvDoc && /\.pdf([?#]|$)/i.test(cvDoc.url);
 const CV_NAV = idStr(footer.cvNavLabel) || "CV";
@@ -1159,6 +1264,7 @@ ${LAND ? `<div class="copy land">${esc(LAND)}</div>\n` : ""}<div class="copy">${
 // 600). Preloaded so they are fetched with the HTML instead of after the first layout.
 function page({ title, ogTitle = "", description, canonical, head = "", body, jsonld, ogType = "website", crumbs = "", active = "", wide = false, robots = "", beacon = true, fonts = [500, 600] }) {
   const nav = navLinks(active);
+  const ogSize = localImageSize(OG_SRC), creator = xHandle();
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -1173,12 +1279,12 @@ ${canonical ? `<link rel="canonical" href="${esc(canonical)}">\n<meta name="robo
 <meta property="og:title" content="${esc(ogTitle || title)}">
 <meta property="og:description" content="${esc(description)}">
 ${canonical ? `<meta property="og:url" content="${esc(canonical)}">\n` : ""}<meta property="og:image" content="${esc(OG_IMAGE)}">
-<meta property="og:image:alt" content="${esc(OG_ALT)}">
-<meta name="twitter:card" content="summary">
+${ogSize ? `<meta property="og:image:width" content="${ogSize.w}">\n<meta property="og:image:height" content="${ogSize.h}">\n` : ""}${OG_TYPE ? `<meta property="og:image:type" content="${OG_TYPE}">\n` : ""}<meta property="og:image:alt" content="${esc(OG_ALT)}">
+${ogType === "profile" ? `<meta property="profile:first_name" content="${esc(GIVEN)}">\n<meta property="profile:last_name" content="${esc(FAMILY)}">\n` : ""}<meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="${esc(ogTitle || title)}">
 <meta name="twitter:description" content="${esc(description)}">
 <meta name="twitter:image" content="${esc(OG_IMAGE)}">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+${creator ? `<meta name="twitter:creator" content="${esc(creator)}">\n` : ""}<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="alternate" type="application/atom+xml" title="Blog feed" href="/blog/feed.xml">
@@ -1259,9 +1365,15 @@ function keywordsOf(p, max = 0) {
 const tagLi = (t, label) => `<li>${label ? `<abbr title="${esc(label)}">${esc(t)}</abbr>` : esc(t)}</li>`;
 const chipsHtml = (list) => (list.length ? `<ul class="tags" aria-label="Keywords">${list.map((t) => tagLi(t, kwLabel(t))).join("")}</ul>\n` : "");
 const tagsHtml = (p, max = 4) => chipsHtml(keywordsOf(p, max));
+// List views (the /publications/ entries, the research theme cards) name the topics in one quiet line
+// instead of chips: "Topics: a, b, c", at most 3, in chip order (taste T8; chips stay on a paper's own page).
+const kwText = (t) => (kwLabel(t) ? `<abbr title="${esc(kwLabel(t))}">${esc(t)}</abbr>` : esc(t));
+const topicsText = (list) => (list.length ? `Topics: ${list.slice(0, 3).map(kwText).join(", ")}` : "");
 const areasText = (p) => p.tags.map(tagLong).join(", ");
 const mlText = (p) => p.ml.map(mlLong).join(", ");
-const venueLine = (p) => (p.type === "thesis" ? [p.dissertationName, p.institution, p.year] : [p.venueFull, (p.track || p.type === "doctoral_symposium") && !p.venueFull.toLowerCase().includes((p.track || "Doctoral Symposium").toLowerCase()) && (p.track || "Doctoral Symposium"), p.volume && `vol. ${p.volume}${p.issue ? ` (${p.issue})` : ""}`, p.pages && `pp. ${p.pagesText}`, p.year]).filter(Boolean).join(", ");
+const ACCEPTED = "Accepted, to appear in ";
+const acceptedPrefix = (p) => (p.accepted && p.type !== "thesis" ? ACCEPTED : "");
+const venueLine = (p) => acceptedPrefix(p) + (p.type === "thesis" ? [p.dissertationName, p.institution, p.year] : [p.venueFull, (p.track || p.type === "doctoral_symposium") && !p.venueFull.toLowerCase().includes((p.track || "Doctoral Symposium").toLowerCase()) && (p.track || "Doctoral Symposium"), p.volume && `vol. ${p.volume}${p.issue ? ` (${p.issue})` : ""}`, p.pages && `pp. ${p.pagesText}`, p.year]).filter(Boolean).join(", ");
 const hwDate = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date.replace(/-/g, "/") : p.year);
 
 // The same links in the same order for every paper (here, in api/seo/lib/gen.php and paperLinks in
@@ -1269,10 +1381,80 @@ const hwDate = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date.replace(/-/g,
 // publisher (DOI), then one Replication package. Code, live tools and datasets are listed under
 // Tools & Benchmarks, not on papers. A URL is listed once.
 const shortTitle = (p) => { const c = p.title.split(/[:?]/)[0].trim(); return c.length <= 60 ? c : clip(p.title, 60); };
+// A paper's own PDF on this site (under /papers/ or /uploads/) is announced under the paper's
+// address, /publications/<slug>/<file name> (Google Scholar wants the PDF next to the paper page):
+// api/seo/serve.php streams that one file there, or, without the live pages, .htaccess serves it
+// from /papers/. A file name outside [A-Za-z0-9._-] (spaces, %, +) or a path with "." / ".."
+// segments keeps its real address, as do PDFs on other sites. Same as pdfUrl() in api/seo/lib/gen.php.
+const localPdfName = (u) => { const m = str(u).match(/^\/(?:papers|uploads)\/(?:[^/?#]+\/)*([A-Za-z0-9._-]+\.pdf)$/i); return m && !/\/\.\.?(?=\/|$)/.test(u) ? m[1] : ""; };
+const pdfUrl = (p) => { const n = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(p.slug) ? localPdfName(p.pdf) : ""; return n ? `/publications/${p.slug}/${n}` : p.pdf; };
+// "FSE 2026 (PACMSE)" -> "FSE 2026, PACMSE" where the venue is itself shown in parentheses.
+const venueInline = (v) => str(v).replace(/\s*\(([^()]+)\)/g, ", $1");
+// " <span class=\"small\">(ICSME 2025, Doctoral Symposium)</span>" after a paper link; nothing when the venue is empty.
+const venueParen = (v) => (venueInline(v) ? ` <span class="small">(${esc(venueInline(v))})</span>` : "");
+const companionOf = (p) => slugify(p.raw?.companion_of || p.raw?.poster_of || "");
+// Related papers on a paper page: its companion (poster, tool paper; companion_of either way) first,
+// then papers that share a research theme, newest first; at most 3.
+function relatedPapers(p) {
+  const out = [];
+  const add = (q) => { if (q.slug !== p.slug && !out.includes(q) && out.length < 3) out.push(q); };
+  pubs.filter((q) => companionOf(q) === p.slug || (companionOf(p) && companionOf(p) === q.slug)).forEach(add);
+  const th = p.themes.filter((t) => t !== "other-work");
+  pubs.filter((q) => q.themes.some((t) => th.includes(t))).forEach(add);
+  return out;
+}
+// Meta description of a paper page, so that it always says what the paper is about. In order:
+// (1) what it is, where and by whom, then the first whole sentence that fits (the problem it
+// addresses, else its summary, else its abstract) within 160 characters; a sentence that only
+// repeats the paper's award is skipped. (2) Else the first sentence of the problem or the abstract
+// alone, when it is 70 to 160 characters. (3) Else the lead and the first sentence cut before
+// ", and" / ", but" / ", so" / ", or" / ", yet" / ";". (4) Else the first sentence cut at a word
+// boundary with "…". The owner's own text (seo_description) wins.
+// Same as paperDesc() in api/seo/lib/gen.php.
+const DESC_MAX = 160;
+const endStop = (t) => (/[.!?]$/.test(t) ? t : `${t.replace(/[,;:]$/, "")}.`);
+function wordCut(t, n) { if (t.length <= n) return t; const i = t.lastIndexOf(" ", n - 1); return endStop(t.slice(0, i > 0 ? i : n - 1).replace(/[\s,;:.]+$/, "")); }
+function sentencesOf(t) {
+  const out = [];
+  let rest = str(t).replace(/\s+/g, " ").trim();
+  while (rest) { const s = firstSentence(rest); rest = rest.slice(s.length).trim(); out.push(s); }
+  return out;
+}
+function paperDesc(p) {
+  if (p.seoDesc) return metaDesc(p.seoDesc);
+  const own = p.authors.some(isOwner);
+  const by = `${own ? NAME : p.authors[0] || NAME}${p.authors.length > 1 ? " and co-authors" : ""}`;
+  const pre = p.title.split(/[:?]/)[0].trim();
+  const thesis = p.type === "thesis";
+  const venue = venueInline(p.venueShort);
+  // A thesis: "M.Sc. thesis by <name> (University, 2025): <its title>."
+  const lead = thesis ? `${p.dissertationName} by ${by}${p.institution || p.year ? ` (${[p.institution, p.year].filter(Boolean).join(", ")})` : ""}`
+    : `${p.seoTitle || (pre.length <= 60 ? pre : p.title)}${venue ? ` (${venue})` : ""} by ${by}`;
+  const fits = (t) => `${lead}: ${endStop(t)}`.length <= DESC_MAX;
+  const award = p.award.toLowerCase().replace(/[.\s]+$/, "");
+  const about = (t) => sentencesOf(t).filter((x) => !(award && x.toLowerCase().includes(award)));
+  // A thesis: its full title when it fits, else the short seo_title.
+  const srcs = thesis ? [[p.title, p.seoTitle].find((t) => t && fits(t)) || "", p.problem, p.abstract] : [p.problem, p.description, p.abstract];
+  for (const src of srcs) {
+    const ss = about(src);
+    if (!ss.length || !fits(ss[0])) continue;
+    let body = ss[0];
+    for (const x of ss.slice(1)) { if (`${lead}: ${body}`.length >= 120 || !fits(`${body} ${x}`)) break; body = `${body} ${x}`; }
+    return wordCut(`${lead}: ${endStop(body)}`, DESC_MAX);
+  }
+  for (const src of [p.problem, p.abstract]) {
+    const one = endStop(about(src)[0] || "");
+    if (one.length >= 70 && one.length <= DESC_MAX) return one;
+  }
+  const first = about(p.problem || p.description || p.abstract)[0] || "";
+  const part = first.split(/,\s(?=(?:and|but|so|or|yet)\s)|;\s/)[0];
+  if (part !== first && part.length >= 25 && fits(part)) return wordCut(`${lead}: ${endStop(part)}`, DESC_MAX);
+  return first ? metaDesc(first) : wordCut(endStop(lead), DESC_MAX);
+}
 function linkList(p) {
   const l = [];
   const add = (label, u, aria) => { if (u && !l.some((x) => x[1] === u)) l.push([label, u, aria]); };
-  add("PDF", p.pdf);
+  add("PDF", p.pdf && pdfUrl(p));
   add("arXiv", p.arxiv && `https://arxiv.org/abs/${p.arxiv}`);
   // A thesis's full text is in its university repository (USask HARVEST for handle prefix 10388).
   if (p.handle) {
@@ -1294,7 +1476,7 @@ const trackOf = (p) => p.track || (p.type === "doctoral_symposium" ? TYPE_LABEL.
 function metaLine(p) {
   if (p.type === "thesis") return `<span class="v"><em>${esc(p.dissertationName)}</em></span>, ${esc(p.institution)}, ${esc(p.year)}`;
   const tr = trackOf(p);
-  return `<span class="v"><em>${esc(p.venueFull)}</em></span>${tr && !p.venueFull.toLowerCase().includes(tr.toLowerCase()) ? `, ${esc(tr)}` : ""}${p.volume ? `, vol. ${esc(p.volume)}${p.issue ? ` (${esc(p.issue)})` : ""}` : ""}${p.pages ? `, <span class="nw">pp. ${esc(p.pagesText)}</span>` : ""}, ${esc(p.year)}${p.publisher ? ` · ${esc(p.publisher)}` : ""}${p.venueRank ? ` · <span class="rank">${esc(p.venueRank)}</span>` : ""}`;
+  return `${acceptedPrefix(p)}<span class="v"><em>${esc(p.venueFull)}</em></span>${tr && !p.venueFull.toLowerCase().includes(tr.toLowerCase()) ? `, ${esc(tr)}` : ""}${p.volume ? `, vol. ${esc(p.volume)}${p.issue ? ` (${esc(p.issue)})` : ""}` : ""}${p.pages ? `, <span class="nw">pp. ${esc(p.pagesText)}</span>` : ""}, ${esc(p.year)}${p.publisher ? ` · ${esc(p.publisher)}` : ""}${p.venueRank ? ` · <span class="rank">${esc(p.venueRank)}</span>` : ""}`;
 }
 
 function bibtexFor(p) {
@@ -1330,7 +1512,7 @@ function highwire(p) {
   h += m("citation_firstpage", p.firstPage) + m("citation_lastpage", p.lastPage) + (p.type === "thesis" ? "" : m("citation_publisher", p.publisher));
   h += m("citation_doi", p.doi);
   if (p.type === "thesis") h += m("citation_public_url", p.handle);
-  if (p.pdf) h += m("citation_pdf_url", abs(p.pdf));
+  if (p.pdf) h += m("citation_pdf_url", abs(pdfUrl(p)));
   h += m("citation_abstract_html_url", p.url);
   h += m("citation_language", "en");
   return h;
@@ -1343,10 +1525,12 @@ function highwire(p) {
 // <title> of a paper page, at most 60 characters (search engines cut longer ones). The owner's short
 // title (seo_title) comes first; else the full title, then the part before ":" or "?", each with the
 // venue and the name while they fit; else the title cut at a word. og:title keeps the full title.
-// Same as paperTitle() in api/seo/lib/gen.php.
+// The short name (the first Latin-script alternate name, "Palash Roy") is tried before the venue-only
+// form, so more titles carry a name. Same as paperTitle() in api/seo/lib/gen.php.
+const SHORT_NAME = ALT_NAMES.find((n) => /^[\p{Script=Latin} .,'-]+$/u.test(n) && n !== NAME) || "";
 function paperTitle(p) {
   const pre = (p.title.match(/^(.+?\?)\s/) || p.title.match(/^(.+?):\s/) || [])[1]?.trim() || "";
-  const forms = (t) => [`${t} · ${p.venueShort} | ${NAME}`, `${t} · ${p.venueShort}`, `${t} | ${NAME}`, t];
+  const forms = (t) => [`${t} · ${p.venueShort} | ${NAME}`, ...(SHORT_NAME ? [`${t} · ${p.venueShort} | ${SHORT_NAME}`] : []), `${t} · ${p.venueShort}`, `${t} | ${NAME}`, t];
   const c = [...(p.seoTitle ? forms(p.seoTitle) : []), ...forms(p.title), ...(pre && pre.length >= 6 ? forms(pre) : [])];
   return c.find((t) => t.length <= 60) || clip(p.seoTitle || p.title, 60);
 }
@@ -1401,26 +1585,27 @@ function articleNode(p) {
   // date for it, which the content does not have.)
   if (p.slides) node.subjectOf = { "@type": "PresentationDigitalDocument", name: `Slides: ${p.title}`, url: abs(p.slides) };
   if (p.award) node.award = p.award;
-  if (p.pdf) node.encoding = { "@type": "MediaObject", contentUrl: abs(p.pdf), encodingFormat: "application/pdf" };
+  if (p.pdf) node.encoding = { "@type": "MediaObject", contentUrl: abs(pdfUrl(p)), encodingFormat: "application/pdf" };
+  if (acceptedPrefix(p)) node.creativeWorkStatus = "Accepted";
   return node;
 }
 
 for (const p of pubs) {
   const links = linkList(p);
   const bib = bibtexFor(p);
-  const desc = metaDesc(p.problem || p.description || firstSentence(p.abstract) || p.title);
+  const desc = paperDesc(p);
+  const related = relatedPapers(p);
   const body = `<article>
 <h1>${esc(p.title)}</h1>
 <p class="authors">${authorsHtml(p)}</p>
 ${eqNoteHtml(p)}<p class="meta">${metaLine(p)}</p>
-${p.award ? `<p class="award">${esc(p.award)}</p>\n` : ""}${p.myRole ? `<p class="small role">Role: ${esc(p.myRole)}</p>\n` : ""}${tagsHtml(p, 0)}<p class="small">${esc(NAME)}${PUBLISHED_AS ? ` (published as ${esc(PUBLISHED_AS)})` : ""} · <a href="https://orcid.org/${ORCID}">ORCID ${ORCID}</a></p>
-${links.length ? `<ul class="links">${links.map(([l, u, aria]) => `<li><a href="${esc(u)}"${aria ? ` aria-label="${esc(aria)}"` : ""}>${esc(l)}</a></li>`).join("")}</ul>` : ""}
+${p.award ? `<p class="award">${esc(p.award)}</p>\n` : ""}${p.myRole ? `<p class="small role">Role: ${esc(p.myRole)}</p>\n` : ""}${tagsHtml(p, 0)}<ul class="links">${links.map(([l, u, aria]) => `<li><a href="${esc(u)}"${aria ? ` aria-label="${esc(aria)}"` : ""}>${esc(l)}</a></li>`).join("")}<li><a href="#cite">Cite (BibTeX)</a></li></ul>
 ${p.abstract ? `<h2>Abstract</h2>\n${absParas(p.abstract)}` : p.description ? `<h2>Summary</h2>\n<p>${esc(p.description)}</p>` : ""}
 ${p.problem ? `<h2>Problem addressed</h2>\n<p>${esc(p.problem)}</p>` : ""}
-${p.relevant.length ? `<h2>Relevant to</h2>\n<ul class="plain">${p.relevant.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>` : ""}
-<h2>Cite</h2>
+${related.length ? `<h2>Related papers</h2>\n<ul class="plain">${related.map((q) => `<li><a href="/publications/${q.slug}/">${esc(q.title)}</a>${venueParen(q.venueShort)}</li>`).join("")}</ul>` : ""}
+<h2 id="cite">Cite</h2>
 <pre tabindex="0" aria-label="BibTeX">${esc(bib)}</pre>
-<p class="small"><a href="/publications/${p.slug}/cite.bib" download>Download BibTeX</a> · <a href="/publications/${p.slug}.md">Markdown version</a></p>
+<p class="small"><a href="/publications/${p.slug}/cite.bib" download>Download BibTeX</a></p>
 </article>`;
   const crumbs = `<p class="crumbs"><a href="/">Home</a> / <a href="/publications/">Publications</a> / ${esc(p.venueShort)}</p>\n`;
   const graph = {
@@ -1448,7 +1633,7 @@ ${authorsMd(p)}. *${venueLine(p)}*.${p.venueRank ? ` Venue ranking: ${p.venueRan
 
 Page: ${p.url}
 ${links ? "\n" + links + "\n" : ""}
-${p.abstract ? `${H}# Abstract\n\n${p.abstract}\n` : p.description ? `${H}# Summary\n\n${p.description}\n` : ""}${p.problem ? `\n${H}# Problem addressed\n\n${p.problem}\n` : ""}${p.relevant.length ? `\n${H}# Relevant to research on\n\n${p.relevant.map((r) => `- ${r}`).join("\n")}\n` : ""}
+${p.abstract ? `${H}# Abstract\n\n${p.abstract}\n` : p.description ? `${H}# Summary\n\n${p.description}\n` : ""}${p.problem ? `\n${H}# Problem addressed\n\n${p.problem}\n` : ""}${p.relevant.length ? `\n${H}# Relevant to research on\n\n${p.relevant.map((r) => `- ${r}`).join("\n")}\n` : ""}${((rel) => (rel.length ? `\n${H}# Related papers\n\n${rel.map((q) => `- [${q.title}](${q.url})`).join("\n")}\n` : ""))(relatedPapers(p))}
 ${H}# BibTeX
 
 \`\`\`bibtex
@@ -1458,7 +1643,6 @@ ${bib}
 }
 
 // ---------------------------------------------------------------- publications index
-const companionOf = (p) => slugify(p.raw?.companion_of || p.raw?.poster_of || "");
 const byYear = [...new Set(pubs.map((p) => p.year))].sort((a, b) => b.localeCompare(a));
 // Papers of one year in list order, except that a poster or companion entry comes right after
 // its main paper (companion_of), and other posters after the full papers.
@@ -1502,16 +1686,14 @@ function themeCardsHtml() {
   };
   return `<ul class="cards">${cards.map((t) => {
     // Built-in themes (FALLBACK_THEMES, an older database copy) have no keywords: use the first paper's.
-    const chips = (t.keywords?.length ? t.keywords : keywordsOf(t.papers[0], 3)).slice(0, 4);
-    return `<li class="card"><h3>${esc(t.name)}</h3>${t.summary ? `<p>${esc(t.summary)}</p>` : ""}${t.keyResult ? `<p class="res">${esc(t.keyResult)}</p>` : ""}${chipsHtml(chips)}<p class="pp">${t.papers.map(ref).join(" · ")}</p></li>`;
+    const chips = (t.keywords?.length ? t.keywords : keywordsOf(t.papers[0], 3)).slice(0, 3);
+    return `<li class="card"><h3>${esc(t.name)}</h3>${t.summary ? `<p>${esc(t.summary)}</p>` : ""}${t.keyResult ? `<p class="res">${esc(t.keyResult)}</p>` : ""}<p class="pp">${t.papers.map(ref).join(" · ")}</p>${chips.length ? `<p class="topics">${topicsText(chips)}</p>` : ""}</li>`;
   }).join("")}</ul>${other ? `\n<p class="small">Also: ${other.papers.map(ref).join(" · ")}</p>` : ""}`;
 }
-// "FSE 2026 (PACMSE)" -> "FSE 2026, PACMSE" where the venue is itself shown in parentheses.
-const venueInline = (v) => str(v).replace(/\s*\(([^()]+)\)/g, ", $1");
-const entryHtml = (p) => `<div class="entry"${p.tags.length ? ` data-tags="${esc(p.tags.join("|"))}"` : ""}${p.ml.length ? ` data-ml="${esc(p.ml.join("|"))}"` : ""}><div class="t"><a href="/publications/${p.slug}/">${esc(p.title)}</a></div>
+const entryHtml = (p) => `<div class="entry"${p.tags.length ? ` data-tags="${esc(p.tags.join("|"))}"` : ""}${p.ml.length ? ` data-ml="${esc(p.ml.join("|"))}"` : ""}><h4 class="t"><a href="/publications/${p.slug}/">${esc(p.title)}</a></h4>
 <div>${authorsHtml(p)}</div>
-${eqNoteHtml(p)}<div class="meta"><span class="v">${esc(p.venueShort)}</span>${p.type === "doctoral_symposium" && !/doctoral/i.test(p.venueShort) ? ` · ${TYPE_LABEL.doctoral_symposium}` : ""}${p.venueRank ? ` · <span class="rank">${esc(p.venueRank)}</span>` : ""}${p.award ? ` · <span class="award">${esc(p.award)}</span>` : ""}</div>
-${p.myRole ? `<div class="small role">Role: ${esc(p.myRole)}</div>\n` : ""}${tagsHtml(p)}<div class="small">${[[`Summary`, `/publications/${p.slug}/`], ...linkList(p), ["BibTeX", `/publications/${p.slug}/cite.bib`]].map(([l, u, aria]) => `<a href="${esc(u)}" aria-label="${esc(aria || `${l}: ${p.title}`)}">${esc(l)}</a>`).join(" · ")}</div>
+${eqNoteHtml(p)}<div class="meta">${acceptedPrefix(p)}<span class="v">${esc(p.venueShort)}</span>${p.type === "doctoral_symposium" && !/doctoral/i.test(p.venueShort) ? ` · ${TYPE_LABEL.doctoral_symposium}` : ""}${p.venueRank ? ` · <span class="rank">${esc(p.venueRank)}</span>` : ""}${p.award ? ` · <span class="award">${esc(p.award)}</span>` : ""}</div>
+${p.myRole ? `<div class="small role">Role: ${esc(p.myRole)}</div>\n` : ""}${((t) => (t ? `<div class="small topics">${t}</div>\n` : ""))(topicsText(keywordsOf(p, 3)))}<div class="small lr">${[[`Summary`, `/publications/${p.slug}/`], ...linkList(p), ["BibTeX", `/publications/${p.slug}/cite.bib`]].map(([l, u, aria]) => `<a href="${esc(u)}" aria-label="${esc(aria || `${l}: ${p.title}`)}">${esc(l)}</a>`).join("")}</div>
 ${p.abstract ? `<details class="abs"><summary>Abstract</summary>${absParas(p.abstract)}</details>` : ""}</div>`;
 // Research areas in use, vocabulary order first (SPEC-round3 §17).
 const areasUsed = (() => {
@@ -1533,27 +1715,26 @@ const FILTER_JS = `(function(){var g=document.getElementById("tagf");if(!g)retur
 {
   // Two groups (SPEC-round3 §21): Software Engineering areas and AI/ML topics; "All" resets both.
   const filterHtml = areasUsed.length || mlUsed.length ? `<div id="tagf" class="tagf-w" role="group" aria-label="Filter publications by topic" hidden>
+<span class="tagf-l">Filter by topic:</span>
 <div class="tagf"><button type="button" data-f="" data-tag="" data-name="All" aria-pressed="true">All</button></div>
-${areasUsed.length ? `<details class="tagf-d"><summary>Software Engineering areas <span class="n">(${areasUsed.length})</span></summary><div class="tagf" role="group" aria-label="Software Engineering areas">${areasUsed.map((a) => `<button type="button" data-f="tag" data-tag="${esc(a.tag)}" data-name="${esc(tagLong(a.tag))}" aria-pressed="false">${tagName(a.tag)}<span class="n"><span class="sr">, </span>${a.papers.length}<span class="sr"> publication${a.papers.length === 1 ? "" : "s"}</span></span></button>`).join("")}</div></details>\n` : ""}${mlUsed.length ? `<details class="tagf-d"><summary>AI/ML topics <span class="n">(${mlUsed.length})</span></summary><div class="tagf" role="group" aria-label="AI/ML topics">${mlUsed.map((a) => `<button type="button" data-f="ml" data-tag="${esc(a.tag)}" data-name="${esc(mlLong(a.tag))}" aria-pressed="false">${mlName(a.tag)}<span class="n"><span class="sr">, </span>${a.papers.length}<span class="sr"> publication${a.papers.length === 1 ? "" : "s"}</span></span></button>`).join("")}</div></details>\n` : ""}</div>
+${areasUsed.length ? `<details class="tagf-d"><summary>Software engineering areas <span class="n">(${areasUsed.length})</span></summary><div class="tagf" role="group" aria-label="Software engineering areas">${areasUsed.map((a) => `<button type="button" data-f="tag" data-tag="${esc(a.tag)}" data-name="${esc(tagLong(a.tag))}" aria-pressed="false">${tagName(a.tag)}<span class="n"><span class="sr">, </span>${a.papers.length}<span class="sr"> publication${a.papers.length === 1 ? "" : "s"}</span></span></button>`).join("")}</div></details>\n` : ""}${mlUsed.length ? `<details class="tagf-d"><summary>AI/ML topics <span class="n">(${mlUsed.length})</span></summary><div class="tagf" role="group" aria-label="AI/ML topics">${mlUsed.map((a) => `<button type="button" data-f="ml" data-tag="${esc(a.tag)}" data-name="${esc(mlLong(a.tag))}" aria-pressed="false">${mlName(a.tag)}<span class="n"><span class="sr">, </span>${a.papers.length}<span class="sr"> publication${a.papers.length === 1 ? "" : "s"}</span></span></button>`).join("")}</div></details>\n` : ""}</div>
 <p id="tagf-s" class="small" role="status"></p>\n` : "";
   const PUBS_T = ((t) => (/^portfolio$/i.test(t) ? "Publications" : t))(htitle("portfolio", "Publications"));
   const intro = stripEmoji(headings?.portfolio?.pageIntro);
   const body = `<h1>${esc(PUBS_T)}</h1>
-<p>${intro ? inlineMd(fillTokens(intro)) : `All peer-reviewed papers and posters by ${esc(NAME)} (${PUBLISHED_AS ? `published as ${esc(PUBLISHED_AS)}, ` : ""}<a href="https://orcid.org/${ORCID}">ORCID ${ORCID}</a>)${pubs.some((p) => p.type === "thesis") ? `, and ${PRON[1]} thesis` : ""}. Each paper page has the abstract, links to the DOI, arXiv, code and artifacts, and BibTeX.`}</p>
+<p>${intro ? emFill(inlineMd(fillTokens(intro))) : `All peer-reviewed papers and posters by ${esc(NAME)} (${PUBLISHED_AS ? `published as ${esc(PUBLISHED_AS)}, ` : ""}<a href="https://orcid.org/${ORCID}">ORCID ${ORCID}</a>)${pubs.some((p) => p.type === "thesis") ? `, and ${PRON[1]} thesis` : ""}.`}</p>
 ${themesUsed.length ? `<p class="small">Jump to: <a href="#by-year">By year</a> · <a href="#by-theme">By theme</a></p>` : ""}
 <div id="by-year">
 <h2 id="by-year-h">All publications by year</h2>
 ${filterHtml}${byYear.map((y) => `<section class="yr" aria-labelledby="y${y}"><h3 id="y${y}">${y}</h3>\n${yearPubs(y).map(entryHtml).join("\n")}</section>`).join("\n")}
 </div>
 <h2 id="by-theme">By theme</h2>
-<p class="small">Each paper is listed under its themes here and in full, with links and abstract, <a href="#by-year">by year</a> above.</p>
-${themesUsed.map((t) => `<h3 id="${t.id}">${esc(t.name)}</h3>\n<ul class="plain">${t.papers.map((p) => `<li><a href="/publications/${p.slug}/">${esc(p.title)}</a> <span class="small">(${esc(venueInline(p.venueShort))})</span></li>`).join("")}</ul>`).join("\n")}
+${themesUsed.map((t) => `<h3 id="${t.id}">${esc(t.name)}</h3>\n<ul class="plain">${t.papers.map((p) => `<li><a href="/publications/${p.slug}/">${esc(p.title)}</a>${venueParen(p.venueShort)}</li>`).join("")}</ul>`).join("\n")}
 ${areasUsed.length || mlUsed.length ? `<details class="idx" id="topic-index"><summary>Index by research area and AI/ML topic</summary>
-<p class="small">Every publication under each of its topics. The filter above shows the same lists.</p>
 ${areasUsed.length ? `<h3 id="areas">Research areas</h3>
-${areasUsed.map((a) => `<h4 id="${tagId(a.tag)}">${tagLabel(a.tag) ? `${esc(tagLabel(a.tag))} (${esc(a.tag)})` : esc(a.tag)}</h4>\n<ul class="plain">${a.papers.map((p) => `<li><a href="/publications/${p.slug}/">${esc(p.title)}</a> <span class="small">(${esc(venueInline(p.venueShort))})</span></li>`).join("")}</ul>`).join("\n")}` : ""}
+${areasUsed.map((a) => `<h4 id="${tagId(a.tag)}">${tagLabel(a.tag) ? `${esc(tagLabel(a.tag))} (${esc(a.tag)})` : esc(a.tag)}</h4>\n<ul class="plain">${a.papers.map((p) => `<li><a href="/publications/${p.slug}/">${esc(p.title)}</a>${venueParen(p.venueShort)}</li>`).join("")}</ul>`).join("\n")}` : ""}
 ${mlUsed.length ? `<h3 id="ml-topics">AI/ML topics</h3>
-${mlUsed.map((a) => `<h4 id="${mlId(a.tag)}">${mlLabel(a.tag) ? `${esc(mlLabel(a.tag))} (${esc(a.tag)})` : esc(a.tag)}</h4>\n<ul class="plain">${a.papers.map((p) => `<li><a href="/publications/${p.slug}/">${esc(p.title)}</a> <span class="small">(${esc(venueInline(p.venueShort))})</span></li>`).join("")}</ul>`).join("\n")}` : ""}
+${mlUsed.map((a) => `<h4 id="${mlId(a.tag)}">${mlLabel(a.tag) ? `${esc(mlLabel(a.tag))} (${esc(a.tag)})` : esc(a.tag)}</h4>\n<ul class="plain">${a.papers.map((p) => `<li><a href="/publications/${p.slug}/">${esc(p.title)}</a>${venueParen(p.venueShort)}</li>`).join("")}</ul>`).join("\n")}` : ""}
 </details>` : ""}
 <p class="small"><a href="/publications.md">Markdown version</a></p>
 ${areasUsed.length || mlUsed.length ? `<script>${FILTER_JS}</script>` : ""}`;
@@ -1575,18 +1756,29 @@ ${areasUsed.length || mlUsed.length ? `<script>${FILTER_JS}</script>` : ""}`;
 
 ${NAME} (${PUBLISHED_AS ? `published as ${PUBLISHED_AS}; ` : ""}ORCID ${ORCID}). Newest first.
 
-${byYear.map((y) => `## ${y}\n\n${yearPubs(y).map((p) => `- [${p.title}](${SITE}/publications/${p.slug}.md). ${authorsMd(p)}. *${p.venueShort}*.${eqMd(p) ? ` ${eqMd(p)}` : ""}${p.award ? ` ${p.award}.` : ""}${p.tags.length ? ` Areas: ${p.tags.join(", ")}.` : ""}${p.ml.length ? ` ML topics: ${p.ml.join(", ")}.` : ""}${p.doi ? ` DOI: ${p.doi}.` : ""}${p.arxiv ? ` arXiv: ${p.arxiv}.` : ""}${p.handle ? ` Handle: ${p.handle}.` : ""}${p.slides ? ` Slides: ${abs(p.slides)}.` : ""}${p.video ? ` Video: ${abs(p.video)}.` : ""}`).join("\n")}`).join("\n\n")}
+${byYear.map((y) => `## ${y}\n\n${yearPubs(y).map((p) => `- [${p.title}](${SITE}/publications/${p.slug}.md). ${authorsMd(p)}. *${acceptedPrefix(p)}${p.venueShort}*.${eqMd(p) ? ` ${eqMd(p)}` : ""}${p.award ? ` ${p.award}.` : ""}${p.tags.length ? ` Areas: ${p.tags.join(", ")}.` : ""}${p.ml.length ? ` ML topics: ${p.ml.join(", ")}.` : ""}${p.doi ? ` DOI: ${p.doi}.` : ""}${p.arxiv ? ` arXiv: ${p.arxiv}.` : ""}${p.handle ? ` Handle: ${p.handle}.` : ""}${p.slides ? ` Slides: ${abs(p.slides)}.` : ""}${p.video ? ` Video: ${abs(p.video)}.` : ""}`).join("\n")}`).join("\n\n")}
 `);
 }
 
 // ---------------------------------------------------------------- FAQ
 if (faqItems.length) {
   const FAQ_T = htitle("faq", "Research FAQ");
+  // Each question is a section with its own heading: a readable anchor from the question (#what-is-...)
+  // and the old numbered one (#q1) on the section, so links shared earlier still work.
+  const seen = new Set(["main", "tt", "tp", "tp-l", "f-onhome"]);
+  const ids = faqItems.map((f, i) => {
+    // At most 60 characters, cut at the last word break (a "-" at or before character 60).
+    let id = ((q) => (q.length <= 60 ? q : q.slice(0, q.lastIndexOf("-", 60) > 0 ? q.lastIndexOf("-", 60) : 60)))(slugify(f.q)).replace(/-+$/, "");
+    if (!id || seen.has(id) || /^q\d+$/.test(id)) id = `${id || "question"}-${i + 1}`;
+    seen.add(id);
+    return id;
+  });
   const body = `<h1>${esc(FAQ_T)}</h1>
 <p>${hsub("faq") ? inlineMd(hsub("faq")) : `Short, factual answers to questions this research addresses, with pointers to related work by other researchers. Written by ${NAME}.`}</p>
-<dl class="faq">
-${faqItems.map((f, i) => `<dt id="q${i + 1}">${esc(f.q)}</dt>\n<dd>${mdParas(f.a)}</dd>`).join("\n")}
-</dl>
+<nav aria-label="Questions on this page"><ul class="plain faq-toc">${faqItems.map((f, i) => `<li><a href="#${ids[i]}">${esc(f.q)}</a></li>`).join("")}</ul></nav>
+<div class="faq">
+${faqItems.map((f, i) => `<section id="q${i + 1}" aria-labelledby="${ids[i]}"><h2 id="${ids[i]}">${esc(f.q)}</h2>\n${mdParas(f.a)}</section>`).join("\n")}
+</div>
 <p class="small"><a href="/faq.md">Markdown version</a></p>`;
   write("faq/index.html", page({
     title: seoPage("faq", "title") || `${FAQ_T === "Research FAQ" ? "Research FAQ: Code Clones and LLMs" : FAQ_T} | ${NAME}`, canonical: `${SITE}/faq/`,
@@ -1603,7 +1795,7 @@ ${faqItems.map((f, i) => `<dt id="q${i + 1}">${esc(f.q)}</dt>\n<dd>${mdParas(f.a
       ],
     },
   }));
-  write("faq.md", `# Research FAQ: ${NAME}\n\n${faqItems.map((f) => `## ${f.q}\n\n${mdAbsLinks(f.a)}`).join("\n\n")}\n`);
+  write("faq.md", `# Research FAQ: ${NAME}\n\n${faqItems.map((f) => `## ${f.q}\n\n${mdSafeLinks(f.a)}`).join("\n\n")}\n`);
 }
 
 // ---------------------------------------------------------------- about
@@ -1637,21 +1829,26 @@ function mergeRoles(list) {
 // Teaching & mentoring rows (about.experience categories teaching/mentoring/supervision and the
 // service.json supervision/mentoring items), invited talks and reviewing (service.json).
 const TEACH_RE = /^(teaching|mentoring|mentorship|supervision)$/i;
+// Same rule as the website (App.tsx isTeach): the category decides; a row with no category goes by
+// its job title.
+const ROLE_TEACH_RE = /\b(teach\w*|mentor\w*|supervis\w*|tutor\w*|instructor|lecturer|marker|grader)\b/i;
+const expTeach = (e) => (str(e.category) ? TEACH_RE.test(str(e.category)) : ROLE_TEACH_RE.test(str(e.role)));
 const sortKey = (x) => { const d = isoDay(x.date) || str(x.date); if (d) return d; const ys = (str(x.period || x.place).match(/(?:19|20)\d{2}/g) || []); return /present|current|ongoing/i.test(str(x.period || x.place)) ? "9999" : ys.pop() || ""; };
 const orderNum = (v) => { const n = Number(str(v)); return str(v) !== "" && Number.isFinite(n) ? n : Infinity; };
 const roleOrg = (x) => stripEmoji(x.venue || x.organization || x.org || "");
 const teachRows = [
-  ...(about.experience || []).filter((e) => e && e.role && TEACH_RE.test(str(e.category))).map((e) => {
+  ...(about.experience || []).filter((e) => e && e.role && expTeach(e)).map((e) => {
     const parts = stripEmoji(e.place).split("|").map((t) => t.trim()).filter(Boolean);
     return { role: stripEmoji(e.role), org: parts.length > 1 ? parts.slice(0, -1).join(", ") : stripEmoji(e.organization || parts[0] || ""), period: fmtPeriod(parts.length > 1 ? parts[parts.length - 1] : e.period), description: stripEmoji(e.description), details: stripEmoji(e.details), date: e.date, order: orderNum(e.order), bullets: expBullets(e) };
   }),
   ...serviceItems.filter((x) => /^(supervision|mentoring|mentorship|teaching)$/i.test(str(x.category))).map((x) => ({ role: stripEmoji(x.role), org: roleOrg(x), period: fmtPeriod(x.period), description: stripEmoji(x.description), details: stripEmoji(x.details), date: x.date, order: orderNum(x.order), bullets: [] })),
 // Same order as the homepage Teaching & Mentoring list: the admin's `order` (1 = first), then newest.
 ].sort((a, b) => (a.order - b.order) || sortKey(b).localeCompare(sortKey(a)));
-const researchRows = (about.experience || []).filter((e) => e && e.role && !TEACH_RE.test(str(e.category)));
+const researchRows = (about.experience || []).filter((e) => e && e.role && !expTeach(e));
 const talks = serviceItems.filter((x) => str(x.category).toLowerCase() === "talk")
-  .map((x) => ({ title: stripEmoji(x.description), role: stripEmoji(x.role), venue: roleOrg(x), period: fmtPeriod(x.period), date: x.date, url: safeUrl(x.link || x.url) }))
-  .filter((t) => t.title).sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
+  .map((x) => ({ title: stripEmoji(x.description), role: stripEmoji(x.role), venue: roleOrg(x), period: fmtPeriod(x.period), date: x.date, url: safeUrl(x.link || x.url), order: orderNum(x.order) }))
+  // The admin's `order` (set by dragging talks), then newest first, as on the homepage.
+  .filter((t) => t.title).sort((a, b) => ((a.order - b.order) || 0) || sortKey(b).localeCompare(sortKey(a)));
 // "Invited Talk (Guest Speaker)" -> "Guest Speaker"; plain "Invited Talk" adds nothing.
 const talkRole = (t) => { const m = t.role.match(/^invited talk\s*\((.+)\)$/i); return m ? m[1] : /^invited talk$/i.test(t.role) ? "" : t.role; };
 // Thesis of a degree row: the education row's own thesis fields, else the thesis publication
@@ -1682,6 +1879,22 @@ const reviewer = serviceItems.find((x) => /^(review|reviewing)$/i.test(str(x.cat
 const reviewerLine = reviewer ? `${stripEmoji(reviewer.role) || "Reviewer"}: ${mdSafeLinks(stripEmoji(reviewer.venues))}${str(reviewer.period) ? ` (${fmtPeriod(reviewer.period)})` : ""}` : "";
 const newsDate = (d) => { const m = str(d).match(/^(\d{4})-(\d{2})/); return m ? `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1]} ${m[1]}` : ""; };
 const newsRows = [...IN_THE_NEWS.filter((n) => n.kind === "article").sort((a, b) => b.date.localeCompare(a.date)), ...IN_THE_NEWS.filter((n) => n.kind === "profile")];
+// The profile photo next to the name on /about/: the same photo as the homepage hero (the uploaded
+// photo with its resized copies, else the bundled headshot with its WebP copies <name>-200w.webp ...)
+// and the same alt text. Same as aboutPhoto() in api/seo/lib/gen.php.
+const ABOUT_PHOTO = (() => {
+  const h = HEADSHOTS[0];
+  if (!h) return "";
+  let set = PHOTO_SET.srcset && PHOTO_SET.jpg === h.u ? PHOTO_SET.srcset : "", type = PHOTO_SET.type || "image/webp";
+  if (!set && /^\/[^?#]*\.(jpe?g|png)$/i.test(h.u)) {
+    const stem = h.u.replace(/\.[a-z]+$/i, "");
+    set = [200, 240, 480].map((w) => `${stem}-${w}w.webp`).concat(`${stem}.webp`)
+      .map((u) => [u, localImageSize(u)]).filter(([, z]) => z).map(([u, z]) => `${encPath(u)} ${z.w}w`).join(", ");
+    type = "image/webp";
+  }
+  const img = `<img src="${esc(encPath(h.u))}" alt="${esc(PHOTO_ALT)}"${h.size ? ` width="${h.size.w}" height="${h.size.h}"` : ""} class="bio-photo" loading="eager" decoding="async" fetchpriority="high">`;
+  return set ? `<picture><source srcset="${esc(set)}" sizes="(min-width: 768px) 160px, 112px" type="${type}">${img}</picture>` : img;
+})();
 {
   const paras = (about.paragraphs || []).map(stripEmoji).filter(Boolean);
   const edu = (about.education || []).filter((e) => e && e.degree);
@@ -1695,10 +1908,13 @@ const newsRows = [...IN_THE_NEWS.filter((n) => n.kind === "article").sort((a, b)
     const hl = (Array.isArray(l.highlights) ? l.highlights : []).filter((h) => typeof h === "string").map(stripEmoji).filter(Boolean);
     return hl.length ? `<li><span class="d">${esc(l.periods.join(", "))}</span><div>${what}<ul>${hl.map((h) => `<li>${inlineMd(h)}</li>`).join("")}</ul></div></li>` : roleRow(l.periods.join(", "), what);
   };
-  const body = `<h1>${esc(NAME)}</h1>
-<p class="meta">${esc(NAME_LINE)}</p>
+  const glance = GLANCE.length ? `<section class="glance" aria-labelledby="glance-h"><h2 id="glance-h">At a glance</h2>\n<ul class="plain">${GLANCE.map((g) => `<li>${inlineMd(g)}</li>`).join("")}</ul></section>` : "";
+  const bio = paras.map((p) => `<p>${inlineMd(p)}</p>`);
+  if (glance) bio.splice(Math.min(1, bio.length), 0, glance);
+  const body = `${ABOUT_PHOTO ? ABOUT_PHOTO + "\n" : ""}<h1>${esc(NAME)}</h1>
+<p class="meta nl">${nameLineHtml()}</p>
 <p class="small">${PUBLISHED_AS ? `Published as ${esc(PUBLISHED_AS)} · ` : ""}<a href="https://orcid.org/${ORCID}">ORCID ${ORCID}</a></p>
-${paras.map((p) => `<p>${inlineMd(p)}</p>`).join("\n")}
+${bio.join("\n")}
 ${galleryItems.length ? `<p><a href="/photos/">Photos</a></p>` : ""}
 <h2>Research</h2>
 ${themeCardsHtml()}
@@ -1719,7 +1935,7 @@ ${refNote.length ? `<h2>${esc(stripEmoji(refs.title) || "References")}</h2>\n${r
     title: seoPage("about", "title") || `About ${NAME}: Biography, Education, Awards`, canonical: `${SITE}/about/`, ogType: "profile",
     ogTitle: seoPage("about", "ogTitle") || `About ${NAME} | PhD Researcher, University of Saskatchewan`,
     description: metaDesc(seoPage("about", "description") || `Biography of ${NAME}${ALT_NAMES[0] ? ` (${ALT_NAMES[0]})` : ""}, PhD researcher at the University of Saskatchewan: education, teaching, leadership, awards and news coverage.`),
-    crumbs: `<p class="crumbs"><a href="/">Home</a> / ${esc(htitle("aboutPage", "About"))}</p>\n`, body,
+    crumbs: `<p class="crumbs"><a href="/">Home</a> / ${esc(htitle("aboutPage", "About"))}</p>\n`, body, active: "about",
     jsonld: {
       "@context": "https://schema.org",
       "@graph": [
@@ -1792,7 +2008,8 @@ ${photos.map(fig).join("\n")}
             ...(ph.credit ? { creditText: ph.credit } : {}),
             ...(/^\d{4}(-\d{2}){0,2}$/.test(ph.date) ? { dateCreated: ph.date } : {}),
           })) },
-        websiteNode, { ...personNode(false), image: PERSON_IMAGES }, breadcrumbLd([["Home", `${SITE}/`], [PH_T, `${SITE}/photos/`]]),
+        // The medium Person node with every photo of the owner (still one image list).
+        websiteNode, { ...personNode(false), image: PERSON_IMAGES.length ? PERSON_IMAGES : [IMAGE_FALLBACK] }, breadcrumbLd([["Home", `${SITE}/`], [PH_T, `${SITE}/photos/`]]),
       ],
     },
   }));
@@ -1822,8 +2039,7 @@ ${periods ? `<p class="meta">${esc(periods)}</p>\n` : ""}${str(l.description) ? 
   };
   const otherRow = (x) => `<li><span class="d">${esc(fmtPeriod(x.period))}</span><span>${safeUrl(x.link || x.url) ? `<a href="${esc(x.link || x.url)}">${esc(stripEmoji(x.role))}</a>` : esc(stripEmoji(x.role))}${roleOrg(x) ? `, ${esc(roleOrg(x))}` : ""}${str(x.description) ? `<br><span class="small">${inlineMd(stripEmoji(x.description))}</span>` : ""}</span></li>`;
   const body = `<h1>${esc(LP_T)}</h1>
-<p>${hsub("leadershipPage") ? inlineMd(hsub("leadershipPage")) : `Leadership roles of ${esc(NAME)}, with what each role achieved and the committee seats held in it.`}</p>
-${LEAD_ROLES.map(section).join("\n")}
+${hsub("leadershipPage") ? `<p>${inlineMd(hsub("leadershipPage"))}</p>\n` : ""}${LEAD_ROLES.map(section).join("\n")}
 ${other.length ? `<h2>Other committee and organizing work</h2>\n<ul class="roles">${other.map(otherRow).join("")}</ul>\n` : ""}<p><a href="/about/">About ${esc(NAME)}</a></p>`;
   write("leadership/index.html", page({
     title: seoPage("leadership", "title") || `${LP_T} | ${NAME}`, canonical: `${SITE}/leadership/`, ogTitle: seoPage("leadership", "ogTitle"),
@@ -1832,7 +2048,8 @@ ${other.length ? `<h2>Other committee and organizing work</h2>\n<ul class="roles
     jsonld: {
       "@context": "https://schema.org",
       "@graph": [
-        { "@type": "ProfilePage", "@id": `${SITE}/leadership/#webpage`, url: `${SITE}/leadership/`, name: `${LP_T} | ${NAME}`, inLanguage: "en",
+        // WebPage, not ProfilePage: the homepage is the one profile page of the person.
+        { "@type": "WebPage", "@id": `${SITE}/leadership/#webpage`, url: `${SITE}/leadership/`, name: `${LP_T} | ${NAME}`, inLanguage: "en",
           isPartOf: { "@id": WEBSITE_ID }, about: { "@id": PERSON_ID }, mainEntity: { "@id": PERSON_ID } },
         websiteNode, breadcrumbLd([["Home", `${SITE}/`], [LP_T, `${SITE}/leadership/`]]),
       ],
@@ -1857,7 +2074,7 @@ ${other.length ? `<h2>Other committee and organizing work</h2>\n<ul class="roles
     return `<p>${inlineMd(lines.join(" "))}</p>`;
   });
   const body = `<h1>${esc(PR_T)}</h1>
-${hsub("privacy") ? `<p>${inlineMd(hsub("privacy"))}</p>\n` : ""}${blocks.join("\n")}
+${hsub("privacy") ? `<p>${inlineMd(hsub("privacy"))}</p>\n` : ""}${emFill(blocks.join("\n"))}
 <p class="small">Last updated: ${esc(updated)}</p>`;
   write("privacy/index.html", page({
     title: seoPage("privacy", "title") || `${PR_T} | ${NAME}`, canonical: `${SITE}/privacy/`, ogTitle: seoPage("privacy", "ogTitle"),
@@ -1910,7 +2127,7 @@ if (!existsSync(path.join(DIST, "blog", "index.html"))) {
   const postSlug = (b) => str(b.slug) || slugify(b.title);
   const body = `<h1>${esc(stripEmoji(bh.title) || "Blog")}</h1>
 ${stripEmoji(bh.subtitle) ? `<p class="meta">${inlineMd(stripEmoji(bh.subtitle))}</p>` : ""}
-${blogPosts.length ? blogPosts.map((b) => `<article class="post"><p class="small">${esc(showDate(b.date))}</p><h2><a href="/blog/${esc(postSlug(b))}/">${esc(stripEmoji(b.title))}</a></h2>${str(b.summary) ? `<p>${esc(stripEmoji(b.summary))}</p>` : ""}</article>`).join("\n")
+${blogPosts.length ? blogPosts.map((b) => `<article class="post"><p class="small">${esc(showDate(b.date))}</p><h2><a href="/blog/${esc(encodeURIComponent(postSlug(b)))}/">${esc(stripEmoji(b.title))}</a></h2>${str(b.summary) ? `<p>${esc(stripEmoji(b.summary))}</p>` : ""}</article>`).join("\n")
     : `<p class="empty">${esc(stripEmoji(bh.emptyTitle) || "Posts coming soon")}.</p>`}`;
   write("blog/index.html", page({
     title: seoPage("blog", "title") || `${stripEmoji(bh.title) || "Blog"} | ${NAME}`, canonical: `${SITE}/blog/`, active: "blog",
@@ -1949,7 +2166,7 @@ ${blogPosts.length ? blogPosts.map((b) => `<article class="post"><p class="small
 <body>
 <main id="main" class="wrap maint">
 <h1>${esc(NAME)}</h1>
-<p class="meta">${esc(NAME_LINE)}</p>
+<p class="meta nl">${nameLineHtml()}</p>
 <p><!--MAINT-MESSAGE-->The site is undergoing maintenance. It will be back soon.<!--/MAINT-MESSAGE--></p>
 <p class="small until"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>
 <ul class="prof" aria-label="Contact and profiles"><li>${emLink("Email", icon("email"))}</li><li>${profileLink(scholar)}</li><li>${profileLink(orcid)}</li></ul>
@@ -1967,7 +2184,7 @@ const NF_T = stripEmoji(NF.title) || "Page not found";
 write("404.html", page({
   title: `${NF_T} | ${NAME}`, description: stripEmoji(NF.description) || "This page does not exist.", canonical: "", beacon: false, fonts: [500],
   body: `<h1>${esc(NF_T)}</h1>
-<p>${stripEmoji(NF.text) ? inlineMd(fillTokens(stripEmoji(NF.text))) : "There is no page at this address. It may have moved."}</p>
+<p>${stripEmoji(NF.text) ? emFill(inlineMd(fillTokens(stripEmoji(NF.text)))) : "There is no page at this address. It may have moved."}</p>
 <ul class="plain"><li><a href="/">Home</a></li>${FOOTER_PAGES.map(([l, u]) => `<li><a href="${u}">${esc(l)}</a></li>`).join("")}</ul>`,
 }));
 
@@ -2009,9 +2226,11 @@ const prose = [
   LABS_LINE,
   eqPapers.length ? `${PRON[0]} ${PRON[2]} co-first author (equal contribution) of ${eqPapers.map((p) => `${shortName(p)} (${p.venueShort}; with ${p.authors.filter((a) => isEqual(p, a) && !isOwner(a)).join(" and ")})`).join(" and of ")}.` : "",
   DISAMBIGUATION,
+  // The official photo, so a tool that reads only this file can match the name to a face.
+  `Photo: ${HEADSHOTS[0] ? abs(encPath(HEADSHOTS[0].u)) : IMAGE}`,
   `Each paper below has an HTML page with the abstract and BibTeX and a Markdown version (linked here). Contact: ${SITE}/#contact.`,
 ].filter(Boolean).join("\n\n");
-const paperLine = (p) => `- [${p.title}](${SITE}/publications/${p.slug}.md): ${p.venueShort}${p.type === "doctoral_symposium" && !/doctoral/i.test(p.venueShort) ? " (Doctoral Symposium)" : ""}.${p.award ? ` ${p.award}.` : ""}${eqSentence(p) ? ` ${eqSentence(p)}` : ""}${((c) => (c ? ` ${c}` : ""))(clip(p.problem || p.description || firstSentence(p.abstract), 240))}${p.doi ? ` DOI ${p.doi}.` : ""}${p.arxiv ? ` arXiv ${p.arxiv}.` : ""}${p.handle ? ` Handle ${p.handle}.` : ""}`.replace(/\s+$/, "");
+const paperLine = (p) => `- [${p.title}](${SITE}/publications/${p.slug}.md): ${acceptedPrefix(p)}${p.venueShort}${p.type === "doctoral_symposium" && !/doctoral/i.test(p.venueShort) ? " (Doctoral Symposium)" : ""}.${p.award ? ` ${p.award}.` : ""}${eqSentence(p) ? ` ${eqSentence(p)}` : ""}${((c) => (c ? ` ${c}` : ""))(clip(p.problem || p.description || firstSentence(p.abstract), 240))}${p.doi ? ` DOI ${p.doi}.` : ""}${p.arxiv ? ` arXiv ${p.arxiv}.` : ""}${p.handle ? ` Handle ${p.handle}.` : ""}`.replace(/\s+$/, "");
 // Papers grouped by the two umbrella areas, AI for Software Engineering (AI4SE) and Software
 // Engineering for AI (SE4AI); a paper in both is listed under both. Papers in neither go under
 // their first area. Without any tags (an older database copy) the research themes are used.
@@ -2054,13 +2273,22 @@ const talkLine = (t) => `- ${t.period ? `${t.period}: ` : ""}"${t.title}"${t.ven
 // Admin-editable profiles (socials.json, non-hidden) not already covered by the scholarly IDs.
 const LLMS_PROFILES = profileLinks.filter((p) => !["scholar", "orcid", "dblp"].includes(p.k) && !IDS.some((i) => i.url === p.url));
 const blogLine = (b) => `- [${stripEmoji(b.title)}](${SITE}/blog/${encodeURIComponent(str(b.slug) || slugify(b.title))}/)${isoDay(b.date) ? ` (${isoDay(b.date)})` : ""}${str(b.summary) ? `: ${clip(stripEmoji(b.summary), 240)}` : ""}`;
+// llms.txt starts with what an answer engine needs first: the date, the owner's key facts (about.json
+// glance) and the selected papers (newest first; the newest five when none is marked), then the
+// papers by topic.
+const isSelected = (p) => p.raw.selected === true || /^(true|yes|1)$/i.test(str(p.raw.selected));
+const SELECTED = pubs.some(isSelected) ? pubs.filter(isSelected) : pubs.slice(0, 5);
+const llmsTop = [
+  ...(GLANCE.length ? [`## Key facts\n\n${GLANCE.map((g) => `- ${plainFromMd(g)}`).join("\n")}`] : []),
+  ...(SELECTED.length ? [`## Selected papers (newest first)\n\n${SELECTED.map(paperLine).join("\n")}`] : []),
+];
 const llms = `# ${NAME}
 
 ${intro}
 
-${prose}
+${HOME_LASTMOD ? `Last updated: ${HOME_LASTMOD}\n\n` : ""}${prose}
 
-${paperSections.join("\n\n")}
+${[...llmsTop, ...paperSections].join("\n\n")}
 ${software.length ? `\n## ${TOOLS_HEADING}\n\n${software.map(swLine).join("\n")}\n` : ""}${awards.length ? `\n## Awards\n\n${awardLines}\n` : ""}${teachRows.length ? `\n## Teaching and mentoring\n\n${teachRows.map(teachLine).join("\n")}\n` : ""}${talks.length ? `\n## Invited talks\n\n${talks.map(talkLine).join("\n")}\n` : ""}${blogPosts.length ? `\n## Blog\n\n${blogPosts.map(blogLine).join("\n")}\n` : ""}${faqItems.length ? `\n## Research questions\n\n- [Questions this research addresses](${SITE}/faq.md): ${faqItems.map((f) => f.q).join(" ")}\n` : ""}
 ## Profiles
 
@@ -2090,7 +2318,7 @@ ${software.length ? `\n## ${TOOLS_HEADING}\n\n${software.map((s) => `- ${s.name}
   ...mergeRoles(leadership).map((l) => `- ${stripEmoji(l.role)}, ${stripEmoji(l.organization)}${str(l.place) ? `, ${placeText(l.place)}` : ""}${l.periods.length ? ` (${l.periods.join(", ")})` : ""}${str(l.description) ? `: ${stripEmoji(l.description).replace(/[.\s]+$/, "")}.` : "."}${(Array.isArray(l.highlights) ? l.highlights : []).map((h) => `\n  - ${stripEmoji(h)}`).join("")}`),
   ...serviceRows.map((r) => `- ${r.url ? `[${r.role}](${abs(r.url)})` : r.role}${r.org ? `, ${r.org}` : ""}${r.period ? ` (${r.period})` : ""}${r.description ? `: ${mdSafeLinks(r.description).replace(/[.\s]+$/, "")}.` : "."}`),
   ...(reviewerLine ? [`- ${reviewerLine}.`] : []),
-].join("\n")}\n` : ""}${nominations.length ? `\n## Nominations\n\n${nominations.map((n) => `- ${stripEmoji(n.title)}: ${stripEmoji(n.description)}`).join("\n")}\n` : ""}${blogPosts.length ? `\n## Blog\n\n${blogPosts.map(blogLine).join("\n")}\n` : ""}${newsRows.length ? `\n## In the news\n\n${newsRows.map((n) => `- [${n.title}](${n.url})${n.publisher ? `, ${n.publisher}` : ""}${n.kind === "article" && n.date ? ` (${n.date})` : n.kind === "profile" ? " (lab profile page)" : ""}`).join("\n")}\n` : ""}${faqItems.length ? `\n## Research questions\n\n${faqItems.map((f) => `### ${f.q}\n\n${mdAbsLinks(f.a)}`).join("\n\n")}\n` : ""}
+].join("\n")}\n` : ""}${nominations.length ? `\n## Nominations\n\n${nominations.map((n) => `- ${stripEmoji(n.title)}: ${stripEmoji(n.description)}`).join("\n")}\n` : ""}${blogPosts.length ? `\n## Blog\n\n${blogPosts.map(blogLine).join("\n")}\n` : ""}${newsRows.length ? `\n## In the news\n\n${newsRows.map((n) => `- [${n.title}](${n.url})${n.publisher ? `, ${n.publisher}` : ""}${n.kind === "article" && n.date ? ` (${n.date})` : n.kind === "profile" ? " (lab profile page)" : ""}`).join("\n")}\n` : ""}${faqItems.length ? `\n## Research questions\n\n${faqItems.map((f) => `### ${f.q}\n\n${mdSafeLinks(f.a)}`).join("\n\n")}\n` : ""}
 ## Profiles
 
 ${IDS.map((i) => `- ${i.propertyID}: ${i.url || i.value}`).join("\n")}
@@ -2105,14 +2333,14 @@ const urls = [
   [`${SITE}/`, "1.0", HOME_LASTMOD, imgLocs(HEADSHOTS.slice(0, 1).map((h) => h.u))], [`${SITE}/publications/`, "0.9", PUBS_LASTMOD],
   ...pubs.map((p) => [p.url, "0.8", paperLastmod(p)]),
   ...(faqItems.length ? [[`${SITE}/faq/`, "0.6", newest(readJson("faq", {}).updated, PUBS_LASTMOD)]] : []),
-  [`${SITE}/about/`, "0.6", newest(about.updated, HOME_LASTMOD)],
+  [`${SITE}/about/`, "0.6", newest(about.updated, HOME_LASTMOD), imgLocs(HEADSHOTS.slice(0, 1).map((h) => h.u))],
   ...(LEAD_ROLES.length ? [[`${SITE}/leadership/`, "0.5", newest(HOME_LASTMOD)]] : []),
   // lastmod is always a full date (YYYY-MM-DD): gallery.json `updated`, else the newest photo with
   // a full date. Year- or month-only photo dates are not a modification date, so then none is given.
   ...(photos.length ? [[`${SITE}/photos/`, "0.5", newest(readJson("gallery", {}).updated, photos.map((p) => p.date)), imgLocs(photos.map((p) => p.src))]] : []),
   // The empty blog index is noindex, so it is listed only once a post is published.
   ...(blogPosts.length ? [[`${SITE}/blog/`, "0.5", newest(blogPosts.map(blogLastmod))], ...blogPosts.map((b) => [`${SITE}/blog/${encodeURIComponent(str(b.slug) || slugify(b.title))}/`, "0.5", blogLastmod(b), imgLocs([safeUrl(b.cover)].filter(Boolean))])] : []),
-  ...pubs.filter((p) => p.pdf).map((p) => [abs(p.pdf), "0.5", paperLastmod(p)]),
+  ...pubs.filter((p) => p.pdf).map((p) => [abs(pdfUrl(p)), "0.5", paperLastmod(p)]),
   [`${SITE}/privacy/`, "0.3", PRIVACY_UPDATED],
 ];
 const locEsc = (u) => esc(encodeURI(safeDecode(u)));
@@ -2161,6 +2389,9 @@ for (const f of ["sitemap-index.xml", "about.html", "_redirects"]) rmSync(path.j
     seoApi: SEO_API, builtAt: new Date().toISOString().replace(/\.\d+Z$/, "Z"), visitUrl: VISIT_URL,
     shells: { home: "index.html", blogIndex: SHELLS.includes("blog/index.html") ? "blog/index.html" : "", blogPosts: blogPostsShells },
     staticFiles: [...WRITTEN].sort(),
+    // Papers whose PDF is announced at /publications/<slug>/<file name> -> the real file ("/papers/CTT.pdf"):
+    // api/seo/serve.php streams it from these when the live pages cannot answer (database down).
+    pdfs: pubs.reduce((o, p) => { if (p.pdf && pdfUrl(p) !== p.pdf && !Object.prototype.hasOwnProperty.call(o, p.slug)) o[p.slug] = p.pdf; return o; }, {}),
     checks: {
       homeLdCount: count("index.html", /<script type="application\/ld\+json">/g),
       homeHeroWrap: count("index.html", /<div class="hero-photo-wrap">/g),

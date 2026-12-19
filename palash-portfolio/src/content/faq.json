@@ -1,6 +1,22 @@
 {
   "items": [
     {
+      "q": "Who is Palash Ranjan Roy?",
+      "a": "Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan in Saskatoon, Canada. He works in the Software Research Lab (SRLab) and the Interactive Software Engineering and Analytics (iSE) Lab under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028. From 2025 to 2026 he was President of the University of Saskatchewan Graduate Students' Association. His full biography is on the [About page](/about/)."
+    },
+    {
+      "q": "What does Palash Ranjan Roy research?",
+      "a": "He studies code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. Recent work links code duplication to developer collaboration ([Clones Are Social](/publications/clones-are-social/), accepted at ICSE 2027), merges clone detectors into one model without retraining ([A Unified Model for Cross-Domain Clone Detection via Model Merging](/publications/cross-domain-clone-detection-model-merging/), ASE 2026), and compresses code language models to cut memory use and carbon emissions ([Carbon-Taxed Transformers](/publications/carbon-taxed-transformers/), FSE 2026)."
+    },
+    {
+      "q": "Which papers and awards is Palash Ranjan Roy known for?",
+      "a": "[Carbon-Taxed Transformers](/publications/carbon-taxed-transformers/) (FSE 2026) received an ACM SIGSOFT Distinguished Paper Award. He has two papers accepted at ICSE 2027, [Clones Are Social](/publications/clones-are-social/) and the [CloneSocial](/publications/clonesocial/) tool, and two papers at ASE 2026, including the [MergeSE](/publications/mergese/) tool. His IWSC 2023 paper on [generating semantic and cross-language clones with large language models](/publications/llm-clone-generation-iwsc/) received a People's Choice Best Paper Award, and he is co-first author of the [GPTCloneBench](/publications/gptclonebench/) benchmark (ICSME 2023). He also received the Best Doctoral Proposal Award at ICSME 2025, and in 2025 the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan."
+    },
+    {
+      "q": "How can I contact or meet Palash Ranjan Roy?",
+      "a": "The [Contact section](/#contact) of the homepage shows his email address. To talk about graduate studies abroad, research collaborations or academic and career advice, you can [book a time](https://calendar.app.google/ZXjzDTKo7avb846A8) on his Google Calendar booking page. His work is also listed on [Google Scholar](https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en), [ORCID](https://orcid.org/0000-0001-9470-4233) and [dblp](https://dblp.org/pid/355/4465.html), and he is on [LinkedIn](https://www.linkedin.com/in/palashranjanroy/) and [GitHub](https://github.com/Roy101)."
+    },
+    {
       "q": "Which benchmarks are used to evaluate semantic and cross-language code clone detection?",
       "a": "The most widely used is BigCloneBench (Svajlenko et al., ICSME 2014), a large set of Java clone pairs mined from IJaDataset. It was built to evaluate clone detection tools, not to train machine-learning models, and later work such as \"BigCloneBench Considered Harmful for Machine Learning\" (Krinke and Ragkhitwetsagul, IWSC 2022) discusses problems with using it as training data. Other common choices are POJ-104 (C/C++ solutions to 104 programming problems, also used in CodeXGLUE), SemanticCloneBench (Al-Omari, Roy and Chen, 2020; semantic clones drawn from Stack Overflow answers), IBM's Project CodeNet (Puri et al., 2021; millions of submissions to programming problems in many languages) and the cross-language CLCDSA dataset (Nafi et al., ASE 2019).\n\n[GPTCloneBench](/publications/gptclonebench/) (Alam, Roy, Al-Omari, Roy, Roy and Schneider, ICSME 2023; Palash Ranjan Roy is co-first author, with equal contribution from Ajmain Inqiad Alam) adds 37,149 true semantic clone pairs, 19,288 false semantic pairs and 20,770 cross-language clone pairs in Java, C, C# and Python. It was built by prompting GPT-3 with SemanticCloneBench fragments, then filtering the output with manual analysis, tools and functionality tests. Because its clones come from one model (GPT-3), it complements human-written benchmarks rather than replacing them."
     },

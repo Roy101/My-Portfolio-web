@@ -49,6 +49,8 @@ type Publication = {
   authors_full?: string[];
   venue_short?: string;
   venue_full?: string;
+  // "accepted": not yet published; the venue line reads "Accepted, to appear in <venue>".
+  status?: string;
   abstract?: string;
   problem?: string;
   relevant_to?: string[] | string;
@@ -93,10 +95,17 @@ const DEFAULT_TITLE_LINE = "PhD Researcher in Computer Science · University of 
 
 // Owner identity (admin: Identity; same fallbacks as scripts/generate-seo.mjs). `ID` is set from
 // the content at the top of App's render, before any component that reads it renders.
-type Identity = { name: string; orcid: string; email: string; publishedAs: string; names: string[] };
+// shortName: the first alternate name ("Palash Roy"), used where the full name does not fit (blog post <title>).
+type Identity = { name: string; orcid: string; email: string; publishedAs: string; names: string[]; shortName: string };
 // The built-in email is kept reversed in the code, so it is not in the JavaScript file as plain text.
-const ID_DEFAULT: Identity = { name: "Palash Ranjan Roy", orcid: "0000-0001-9470-4233", email: "ac.ksasu@yor.hsalap".split("").reverse().join(""), publishedAs: "Palash Roy / Palash R. Roy", names: [] };
+const ID_DEFAULT: Identity = { name: "Palash Ranjan Roy", orcid: "0000-0001-9470-4233", email: "ac.ksasu@yor.hsalap".split("").reverse().join(""), publishedAs: "Palash Roy / Palash R. Roy", names: [], shortName: "Palash Roy" };
 let ID: Identity = ID_DEFAULT;
+// /api/content.php sends the address in identity, footer and consultation as "email_b64r"
+// (base64 of the reversed address), not as plain "email". Put the plain field back here.
+function withEmail(o: any): any {
+  if (!o || typeof o !== "object" || Array.isArray(o) || typeof o.email === "string" || typeof o.email_b64r !== "string") return o;
+  try { return { ...o, email: atob(o.email_b64r).split("").reverse().join("") }; } catch { return o; }
+}
 // CV link labels (admin: Footer -> CV link labels), set with ID.
 let CV_LABELS = { nav: "CV", footer: "" };
 const idStr = (v: any) => (typeof v === "string" ? noEmoji(v) : "");
@@ -111,6 +120,9 @@ function resolveIdentity(identity: any, footer: any, consultation: any): Identit
     email: validEmail(idStr(i.email)) || validEmail(idStr(footer?.email)) || validEmail(idStr(consultation?.email)) || ID_DEFAULT.email,
     publishedAs: i.showPublishedAs === false ? "" : idStr(i.publishedAs) || ID_DEFAULT.publishedAs,
     names: name === ID_DEFAULT.name && !alt.length ? [] : [name, ...alt],
+    // Same fallback as generate-seo.mjs ALT_NAMES: no alternate names means the built-in ones.
+    // Same rule as generate-seo.mjs SHORT_NAME: the first Latin-script alternate name that differs from the name.
+    shortName: alt.length ? alt.find((n: string) => /^[\p{Script=Latin} .,'-]+$/u.test(n) && n !== name) || "" : ID_DEFAULT.shortName,
   };
 }
 
@@ -228,6 +240,9 @@ function ytId(url: string): string | null {
   const m = String(url).match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{11})/);
   return m ? m[1] : null;
 }
+// An absolute URL on this site (palashroy.me or www.palashroy.me), checked the same way by the PHP renderer.
+// Only https://palashroy.me itself: the page's security rule lets frames load from this exact origin only.
+function isSiteUrl(u: string) { return /^https:\/\/palashroy\.me(?=[/?#]|$)/i.test(u); }
 function isPdfUrl(u: string) { return /\.pdf(\?|#|$)/i.test(u); }
 function isImageUrl(u: string) { return /\.(png|jpe?g|gif|webp|svg|avif)(\?|#|$)/i.test(u); }
 
@@ -403,7 +418,8 @@ function renderMarkdown(md: string): React.ReactNode {
     if (/^https?:\/\/\S+$/i.test(solo)) {
       const yid = ytId(solo);
       if (yid) { blocks.push(<YouTubeEmbed key={key++} id={yid} />); i++; continue; }
-      if (isPdfUrl(solo)) { blocks.push(<PdfEmbed key={key++} url={solo} />); i++; continue; }
+      // Only PDFs on this site are shown in a frame (the page's security rules block other sites); others are plain links.
+      if (isPdfUrl(solo) && isSiteUrl(solo)) { blocks.push(<PdfEmbed key={key++} url={solo} />); i++; continue; }
       if (isImageUrl(solo)) { blocks.push(<figure key={key++} className="my-6"><img src={solo} alt="" className="w-full rounded border border-[var(--c-border)]" loading="lazy" /></figure>); i++; continue; }
       blocks.push(<p key={key++} className="break-words"><a href={solo} target="_blank" rel="noopener noreferrer">{solo}</a></p>); i++; continue;
     }
@@ -427,6 +443,8 @@ type ThemePref = Theme | "system";
 // frame named "seo-home-snapshot", waits for the "seo-home-snapshot" message and stores the rendered
 // page (cpanel-backend/api/seo/, action seo_home_snapshot). In that frame the page renders as the
 // build's prerender does: its theme state, no theme prompt, no visit count, no visitor line, fresh content.
+// Menu links that are never cut by the six-link limit.
+const PINNED_NAV = new Set<string | undefined>(["about-page", "contact"]);
 const SNAPSHOT = typeof window !== "undefined" && window.name === "seo-home-snapshot";
 const systemTheme = (): Theme =>
   (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
@@ -562,8 +580,8 @@ function ThemePrompt({ pref, onChoose, enabled }: { pref: ThemePref; onChoose: (
 // ---------------------------------------------------------------------------
 type NavLink = { label: string; href: string; id?: string };
 
-function MobileDrawer({ links, extra, extraLabel, onClose, cvUrl, activeId, currentPage }: {
-  links: NavLink[]; extra: NavLink[]; extraLabel: string; onClose: () => void; cvUrl?: string; activeId?: string; currentPage?: string;
+function MobileDrawer({ links, extra, extraLabel, onClose, onGo, cvUrl, activeId, currentPage }: {
+  links: NavLink[]; extra: NavLink[]; extraLabel: string; onClose: () => void; onGo: (href: string) => void; cvUrl?: string; activeId?: string; currentPage?: string;
 }) {
   useModalBehaviour(onClose);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -595,14 +613,14 @@ function MobileDrawer({ links, extra, extraLabel, onClose, cvUrl, activeId, curr
         </div>
         <nav aria-label="Mobile">
           {links.map((l) => (
-            <a key={l.href} href={l.href} className="drawer-link" aria-current={cur(l)} onClick={onClose}>{l.label}</a>
+            <a key={l.href} href={l.href} className="drawer-link" aria-current={cur(l)} onClick={() => onGo(l.href)}>{l.label}</a>
           ))}
           {extra.length > 0 && (
             <>
               <div className="sub-title" style={{ margin: "24px 0 4px" }} id="drawer-extra">{extraLabel}</div>
               <ul className="list-none p-0 m-0" aria-labelledby="drawer-extra">
                 {extra.map((l) => (
-                  <li key={l.href}><a href={l.href} className="drawer-link drawer-link-sm" aria-current={cur(l)} onClick={onClose}>{l.label}</a></li>
+                  <li key={l.href}><a href={l.href} className="drawer-link drawer-link-sm" aria-current={cur(l)} onClick={() => onGo(l.href)}>{l.label}</a></li>
                 ))}
               </ul>
             </>
@@ -621,6 +639,18 @@ function SiteNav({ links, extra, extraLabel, theme, onToggleTheme, cvUrl, homeHr
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => { setOpen(false); setTimeout(() => btnRef.current?.focus(), 0); }, []);
+  // A link in the drawer: close it and, for a section on this page, move focus to that section
+  // (so the next Tab goes on from there, not from the Menu button). Otherwise back to the button.
+  const go = useCallback((href: string) => {
+    setOpen(false);
+    const id = href.startsWith("#") ? href.slice(1) : "";
+    setTimeout(() => {
+      const el = id ? document.getElementById(id) : null;
+      if (!el) { btnRef.current?.focus(); return; }
+      if (!el.hasAttribute("tabindex")) { el.setAttribute("tabindex", "-1"); el.setAttribute("data-nav-target", ""); }
+      el.focus({ preventScroll: true });
+    }, 0);
+  }, []);
   return (
     <header className="site-nav">
       <div className="wrap flex items-center justify-between gap-4" style={{ minHeight: 60 }}>
@@ -640,7 +670,7 @@ function SiteNav({ links, extra, extraLabel, theme, onToggleTheme, cvUrl, homeHr
           </button>
         </div>
       </div>
-      {open && <MobileDrawer links={links} extra={extra} extraLabel={extraLabel} onClose={close} cvUrl={cvUrl} activeId={activeId} currentPage={currentPage} />}
+      {open && <MobileDrawer links={links} extra={extra} extraLabel={extraLabel} onClose={close} onGo={go} cvUrl={cvUrl} activeId={activeId} currentPage={currentPage} />}
     </header>
   );
 }
@@ -685,12 +715,26 @@ function pubSlug(p: Publication): string {
   return (p.slug && String(p.slug).trim()) ? slugify(String(p.slug)) : slugify(p.title);
 }
 function pubArxiv(p: Publication): string {
-  if (p.arxiv) return String(p.arxiv).replace(/^arxiv:\s*/i, "").replace(/^https?:\/\/arxiv\.org\/(abs|pdf)\//i, "").replace(/\.pdf$/i, "").trim();
-  const m = String(p.preprint || "").match(/arxiv\.org\/(?:abs|pdf)\/([\w.\-/]+?)(?:\.pdf)?$/i);
-  return m ? m[1] : "";
+  // The field may hold an id, "arXiv:<id>" or an arxiv.org address (with or without https:// and www.).
+  // Anything that is not an arXiv id after that gets no link.
+  // An unusable arxiv value falls back to an arxiv.org preprint link.
+  const clean = (v: unknown) => String(v || "").trim().replace(/^arxiv:\s*/i, "").replace(/^(?:https?:\/\/)?(?:www\.)?arxiv\.org\/(?:abs|pdf)\//i, "").replace(/[?#].*$/, "").replace(/\/+$/, "").replace(/\.pdf$/i, "").trim();
+  const ok = (id: string) => /^\d{4}\.\d{4,5}(v\d+)?$/i.test(id) || /^[a-z-]+(\.[a-z]{2})?\/\d{7}(v\d+)?$/i.test(id);
+  const a = clean(p.arxiv);
+  if (ok(a)) return a;
+  const pre = String(p.preprint || "").trim();
+  if (/^(?:https?:\/\/)?(?:www\.)?arxiv\.org\/(?:abs|pdf)\//i.test(pre) && ok(clean(pre))) return clean(pre);
+  return "";
+}
+// A same-site paper PDF is linked at the paper's own address (/publications/<slug>/<file>.pdf),
+// the address the static pages and Google Scholar tags use (generate-seo.mjs pdfUrl).
+function sitePdfHref(p: Publication, u: string): string {
+  const m = u.match(/^\/(?:papers|uploads)\/(?:[^/?#]+\/)*([A-Za-z0-9._-]+\.pdf)$/i);
+  const slug = p.slug ? String(p.slug).trim() : "";
+  return m && !/\/\.\.?(?=\/|$)/.test(u) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ? `/publications/${slug}/${m[1]}` : u;
 }
 function pubPdf(p: Publication): string {
-  if (p.pdf && /^\//.test(p.pdf)) return p.pdf;
+  if (p.pdf && /^\//.test(p.pdf)) return sitePdfHref(p, p.pdf);
   if (p.pdf && isExternal(p.pdf)) return p.pdf;
   if (p.preprint && KNOWN_PDFS.has(p.preprint)) return p.preprint;
   return "";
@@ -701,10 +745,12 @@ function pubType(p: Publication): string {
   return "";
 }
 // Labels for the non-standard publication types (shown as a small tag before the venue).
-const TYPE_LABEL: Record<string, string> = { doctoral_symposium: "Doctoral Symposium", thesis: "Thesis", poster: "Poster", workshop: "Workshop", demo: "Demo" };
-const typeLabel = (t: string) => TYPE_LABEL[t] || t.replace(/_/g, " ");
+const TYPE_LABEL: Record<string, string> = { doctoral_symposium: "Doctoral symposium", thesis: "Thesis", poster: "Poster", workshop: "Workshop", demo: "Demo" };
+const typeLabel = (t: string) => TYPE_LABEL[t] || ((s) => s.charAt(0).toUpperCase() + s.slice(1))(t.replace(/_/g, " "));
 // Trimmed optional string field ("" when empty or only whitespace).
 const fieldStr = (v: any) => (v == null ? "" : String(v).trim());
+// A content link made safe (normUrl); an empty or unusable one gives no link.
+const hrefOf = (v: any): string | undefined => (fieldStr(v) ? normUrl(fieldStr(v)) || undefined : undefined);
 function pubAuthors(p: Publication): string {
   return Array.isArray(p.authors_full) && p.authors_full.length ? p.authors_full.join(", ") : String(p.authors || "");
 }
@@ -784,22 +830,26 @@ function pubKeywords(p: Publication, vocab: Record<string, string>, max = 0): st
   });
   return max ? out.slice(0, max) : out;
 }
-// Plain, non-interactive keyword chips (filtering lives on /publications/).
-function KeywordChips({ tags, label = "Keywords" }: { tags: string[]; label?: string }) {
+// List views show topics as one quiet line ("Topics: a, b, c"), at most three; chips are kept
+// for a single paper's own page (static pages). Filtering lives on /publications/.
+function TopicsLine({ tags, max = 3, className = "topics-line" }: { tags: string[]; max?: number; className?: string }) {
   const vocab = React.useContext(TagVocab);
-  if (!tags.length) return null;
+  const uniq = Array.from(new Set(tags.filter(Boolean)));
+  const list = max ? uniq.slice(0, max) : uniq;
+  if (!list.length) return null;
   return (
-    <ul className="pub-tags" aria-label={label}>
-      {tags.map((t) => {
+    <p className={className}>
+      Topics:{" "}
+      {list.map((t, i) => {
         const long = vocab[t];
-        return <li key={t}>{long && long !== t ? <abbr title={long}>{t}</abbr> : t}</li>;
+        return <React.Fragment key={t}>{i > 0 && ", "}{long && long !== t ? <abbr title={long}>{t}</abbr> : t}</React.Fragment>;
       })}
-    </ul>
+    </p>
   );
 }
-function PubTags({ item, max = 4 }: { item: Publication; max?: number }) {
+function PubTags({ item, max = 3 }: { item: Publication; max?: number }) {
   const vocab = React.useContext(TagVocab);
-  return <KeywordChips tags={pubKeywords(item, vocab, max)} />;
+  return <TopicsLine tags={pubKeywords(item, vocab, max)} max={max} />;
 }
 // Short label for a paper: the part of the title before the first colon (or up to a
 // question mark), otherwise the whole title. Never cut mid-phrase.
@@ -970,6 +1020,8 @@ function paperLinks(item: Publication, opts: { onCite: () => void; onVideo: () =
 }
 const hasVideo = (p: Publication) => !!fieldStr(p.video) && !!normUrl(fieldStr(p.video));
 
+// Same rule as the static pages (generate-seo.mjs / gen.php): only status "accepted" changes the venue line.
+const isAccepted = (p: Publication) => String(p.status || "").trim().toLowerCase() === "accepted";
 function VenueLine({ item, showType = true }: { item: Publication; showType?: boolean }) {
   const type = pubType(item);
   let venue = noEmoji(item.venue);
@@ -986,7 +1038,7 @@ function VenueLine({ item, showType = true }: { item: Publication; showType?: bo
   return (
     <>
       {showTag && <><span className="pub-tag">{label}</span>{" "}</>}
-      <em>{venue}</em>{!venueHasYear && item.year ? `, ${item.year}` : ""}{pages && <>, <span className="nowrap">{pages}</span></>}
+      {isAccepted(item) && "Accepted, to appear in "}<em>{venue}</em>{!venueHasYear && item.year ? `, ${item.year}` : ""}{pages && <>, <span className="nowrap">{pages}</span></>}
       {fieldStr(item.venue_rank) && <span className="pub-rank"> · {noEmoji(item.venue_rank)}</span>}
     </>
   );
@@ -1000,7 +1052,7 @@ function CompanionLine({ item }: { item: Publication }) {
   const lead = type === "poster" ? "Also presented as a poster" : "Companion";
   return (
     <div className="pub-companion" id={`pub-${pubSlug(item)}`}>
-      <span className="muted">{lead}: </span><a href={`/publications/${pubSlug(item)}/`}><em>{venueInline(noEmoji(item.venue_short || item.venue).replace(/\s*\((poster|demo)\)\s*$/i, ""))}</em><span className="sr-only">{` (${noEmoji(item.title)})`}</span></a>
+      <span className="muted">{lead}: </span><a href={`/publications/${pubSlug(item)}/`}>{isAccepted(item) && "Accepted, to appear in "}<em>{venueInline(noEmoji(item.venue_short || item.venue).replace(/\s*\((poster|demo)\)\s*$/i, ""))}</em><span className="sr-only">{` (${noEmoji(item.title)})`}</span></a>
       <div className="link-row">{paperLinks(item, { onCite: () => setCiteOpen(true), onVideo: () => setVideoOpen(true), withPage: false })}</div>
       {citeOpen && <CiteModal item={item} onClose={() => setCiteOpen(false)} />}
       {videoOpen && hasVideo(item) && <VideoModal url={fieldStr(item.video)} onClose={() => setVideoOpen(false)} />}
@@ -1070,7 +1122,9 @@ function planPublications(pubs: Publication[]) {
   return { selected, other, companionsOf };
 }
 
-function OtherPublications({ items, companionsOf }: { items: Publication[]; companionsOf: Map<string, Publication[]> }) {
+// level: heading level of the year lines (3 when the list sits in a disclosure right under the section heading).
+function OtherPublications({ items, companionsOf, level = 4 }: { items: Publication[]; companionsOf: Map<string, Publication[]>; level?: 3 | 4 }) {
+  const Y = (level === 3 ? "h3" : "h4") as "h3" | "h4";
   const byYear = new Map<string, Publication[]>();
   items.forEach((p) => {
     const y = String(p.year || "").trim() || "Other";
@@ -1082,8 +1136,8 @@ function OtherPublications({ items, companionsOf }: { items: Publication[]; comp
     <div>
       {years.map((y) => (
         <section key={y} aria-label={`Other publications from ${y}`}>
-          <h4 className="pub-year">{y}</h4>
-          {byYear.get(y)!.map((p, i) => <PublicationEntry key={pubSlug(p) + i} item={p} compact companions={companionsOf.get(pubSlug(p)) || []} headingLevel={5} />)}
+          <Y className="pub-year">{y}</Y>
+          {byYear.get(y)!.map((p, i) => <PublicationEntry key={pubSlug(p) + i} item={p} compact companions={companionsOf.get(pubSlug(p)) || []} headingLevel={level === 3 ? 4 : 5} />)}
         </section>
       ))}
     </div>
@@ -1251,18 +1305,21 @@ function buildAwards(highlights: HighlightItem[], media: any[], pubs: Publicatio
       || (linked && pubs.find((q) => pubSlug(q) === linked[1]))
       || pubs.find((q) => q.award && pubType(q) !== "poster" && noEmoji(q.award).toLowerCase().startsWith(title.toLowerCase()));
     const paperUrl = p ? `/publications/${pubSlug(p)}/` : undefined;
-    const ext = linked ? undefined : (h.link || undefined);
+    const ext = linked ? undefined : hrefOf(h.link);
+    const press = m ? hrefOf(m.url) : undefined;
     rows.push({
       date: date || (hy ? fmtPeriod(hy) : (ISO_RE.test(hd) ? hd.slice(0, 4) : fmtPeriod(hd))),
       year: year || maxYear(hy || hd), title, org: noEmoji(h.organization) || undefined,
-      url: paperUrl || (m ? undefined : ext), press: m ? m.url : undefined,
+      url: paperUrl || (press ? undefined : ext), press,
       // The article's own title and outlet name the Press link (they are not shown as a row).
-      pressTitle: m ? [noEmoji(m.title), noEmoji(m.outlet || m.source || m.publisher)].filter(Boolean).join(", ") || undefined : undefined,
-      source: paperUrl && !m ? ext : undefined, order, iso: ISO_RE.test(hd) ? hd : undefined, pinned: isTrue(h.pinned), paperUrl,
+      pressTitle: press ? [noEmoji(m.title), noEmoji(m.outlet || m.source || m.publisher)].filter(Boolean).join(", ") || undefined : undefined,
+      source: paperUrl && !press ? ext : undefined, order, iso: ISO_RE.test(hd) ? hd : undefined, pinned: isTrue(h.pinned), paperUrl,
       scholarship: /^scholarships?$/i.test(String(h.kind || "")),
     });
   });
-  rows.sort((a, b) => (b.year - a.year) || (a.order - b.order));
+  // The owner's list order once they moved an award in the admin (any `order` number); else newest year first.
+  const manual = highlights.some((h) => h && orderOf((h as any).order) !== undefined);
+  if (!manual) rows.sort((a, b) => (b.year - a.year) || (a.order - b.order));
   return { rows, usedMedia };
 }
 function AwardsList({ rows }: { rows: AwardRow[] }) {
@@ -1337,14 +1394,14 @@ function buildNews(news: any[], highlights: HighlightItem[], media: any[], usedM
       if (roleKeys.some((r) => title.toLowerCase().includes(r) && /\b(president|chair|member|elected|appointed)\b/i.test(title))) return;
     }
     const links = readInLinks(n.links, title);
-    rows.push({ date: /^\d{4}-\d{2}/.test(d) ? fmtMonthYear(d) : fmtPeriod(d), year: maxYear(d), title, url: links.length ? undefined : (n.url || n.link || undefined), tag, order: order++, paper: String(n.paper_slug || n.paper || "").trim() || undefined, iso: ISO_RE.test(d) ? d : undefined, pinned: isTrue(n.pinned), links: links.length ? links : undefined, raw: d, own: true });
+    rows.push({ date: /^\d{4}-\d{2}/.test(d) ? fmtMonthYear(d) : fmtPeriod(d), year: maxYear(d), title, url: links.length ? undefined : hrefOf(n.url) || hrefOf(n.link), tag, order: order++, paper: String(n.paper_slug || n.paper || "").trim() || undefined, iso: ISO_RE.test(d) ? d : undefined, pinned: isTrue(n.pinned), links: links.length ? links : undefined, raw: d, own: true });
   });
   const newsUrls = new Set(rows.map((r) => urlKey(r.url)).filter(Boolean));
   media.forEach((m) => {
     if (!m || !m.title || usedMedia.has(m)) return;
     if (m.url && hlUrls.has(urlKey(m.url))) return;
     if (m.url && newsUrls.has(urlKey(m.url))) return;
-    rows.push({ date: fmtPeriod(m.date), year: maxYear(m.date), title: noEmoji(m.title), meta: noEmoji(m.outlet), url: m.url || undefined, tag: "Press", order: order++ });
+    rows.push({ date: fmtPeriod(m.date), year: maxYear(m.date), title: noEmoji(m.title), meta: noEmoji(m.outlet), url: hrefOf(m.url), tag: "Press", order: order++ });
   });
   // Drop duplicates (same year, one title's key words contained in the other's).
   const kept: NewsRow[] = [];
@@ -1355,7 +1412,18 @@ function buildNews(news: any[], highlights: HighlightItem[], media: any[], usedM
     if (dup) { if (!dup.url && r.url) dup.url = r.url; }
     else kept.push(r);
   });
-  return kept.sort((x, y) => (y.year - x.year) || (x.iso && y.iso ? cmpStr(y.iso, x.iso) : 0) || (x.order - y.order));
+  // Newest first by one full key (a year-only date counts as the start of that year), or, once the
+  // owner moved a news item in the admin (any `order` number in news), their list order. Press
+  // articles are not moved in the admin: they go in by date between the news items.
+  const key = (r: NewsRow) => sortKeyOf(r.iso, r.year);
+  const manual = news.some((n) => n && orderOf(n.order) !== undefined);
+  if (!manual) return kept.sort((x, y) => (key(y) - key(x)) || (x.order - y.order));
+  const out = kept.filter((r) => r.own);
+  kept.filter((r) => !r.own).sort((x, y) => (key(y) - key(x)) || (x.order - y.order)).forEach((p) => {
+    const i = out.findIndex((r) => key(r) < key(p));
+    if (i < 0) out.push(p); else out.splice(i, 0, p);
+  });
+  return out;
 }
 
 // A news line without its own link points at the paper it is about: an explicit
@@ -1365,7 +1433,8 @@ function linkNewsToPapers(rows: NewsRow[], pubs: Publication[]): NewsRow[] {
     if (r.url || r.links) return r;
     const t = r.title.toLowerCase();
     const p = (r.paper && pubs.find((q) => pubSlug(q) === slugify(r.paper!)))
-      || pubs.find((q) => pubType(q) !== "poster" && pubVenueShort(q) && t.includes(venueInline(pubVenueShort(q)).split(",")[0].toLowerCase()))
+      // A venue label that is only a year (no short venue name) matches too much, so it is skipped.
+      || pubs.find((q) => { const v = venueInline(pubVenueShort(q)).split(",")[0].trim().toLowerCase(); return pubType(q) !== "poster" && /[a-z]/.test(v) && t.includes(v); })
       || pubs.find((q) => pubType(q) !== "poster" && t.includes(pubShortTitle(q).toLowerCase()));
     return p ? { ...r, url: `#pub-${pubSlug(p)}` } : r;
   });
@@ -1376,7 +1445,7 @@ function linkNewsToPapers(rows: NewsRow[], pubs: Publication[]): NewsRow[] {
 // service) first, then the newest dated news and awards. The News section below leaves
 // out what is shown here; Awards keeps the full list.
 // ---------------------------------------------------------------------------
-type LatestRow = { key: string; dt: string; date: string; text: string; url?: string; pinned: boolean; sort: number; order: number; links?: InLink[] };
+type LatestRow = { key: string; dt: string; date: string; text: string; url?: string; pinned: boolean; sort: number; order: number; links?: InLink[]; kind?: "news" | "award" | "role"; paper?: string };
 const newsKey = (r: NewsRow) => "news:" + r.title.toLowerCase();
 function sortKeyOf(iso: string | undefined, year: number): number {
   if (iso) { const [y, m, d] = iso.split("-").map(Number); return y * 10000 + (m || 0) * 100 + (d || 0); }
@@ -1392,30 +1461,38 @@ function buildLatest(opts: { news: NewsRow[]; awards: AwardRow[]; leadership: an
   opts.news.forEach((r) => rows.push({
     key: newsKey(r), dt: r.iso || (r.year && r.year < 9999 ? String(r.year) : ""), date: r.iso ? fmtMonthYear(r.iso) : r.date,
     text: r.title, url: paperPage(r.url), pinned: !!r.pinned, sort: sortKeyOf(r.iso, r.year), order: order++, links: r.links,
+    kind: "news", paper: r.paper ? slugify(r.paper) : (String(r.url || "").match(/^(?:#pub-|\/publications\/)([^/#?]+)\/?$/) || [])[1],
   }));
   opts.awards.forEach((r) => rows.push({
     key: "award:" + r.title.toLowerCase(), dt: r.iso || (r.year ? String(r.year) : ""), date: r.iso ? fmtMonthYear(r.iso) : r.date,
     text: r.title, url: r.paperUrl || r.url || r.press, pinned: !!r.pinned, sort: sortKeyOf(r.iso, r.year), order: order++,
+    kind: "award", paper: (String(r.paperUrl || "").match(/^\/publications\/([^/]+)\/$/) || [])[1],
   }));
   // Roles and talks only appear here when the owner pins them.
   const roleRow = (it: any, text: string, url?: string) => {
     const d = fieldStr(it.date);
     const iso = ISO_RE.test(d) ? d : undefined;
     const year = maxYear(fieldStr(it.period));
-    rows.push({ key: "role:" + text.toLowerCase(), dt: iso || (year && year < 9999 ? String(year) : ""), date: iso ? fmtMonthYear(iso) : fmtPeriod(it.period), text, url, pinned: true, sort: sortKeyOf(iso, year), order: order++ });
+    rows.push({ key: "role:" + text.toLowerCase(), dt: iso || (year && year < 9999 ? String(year) : ""), date: iso ? fmtMonthYear(iso) : fmtPeriod(it.period), text, url, pinned: true, sort: sortKeyOf(iso, year), order: order++, kind: "role" });
   };
-  opts.leadership.forEach((it) => { if (it && it.role && isTrue(it.pinned)) roleRow(it, [noEmoji(it.role), noEmoji(it.organization)].filter(Boolean).join(", "), it.link || undefined); });
+  opts.leadership.forEach((it) => { if (it && it.role && isTrue(it.pinned)) roleRow(it, [noEmoji(it.role), noEmoji(it.organization)].filter(Boolean).join(", "), hrefOf(it.link)); });
   opts.service.forEach((it) => {
     if (!it || !it.role || !isTrue(it.pinned)) return;
     const talk = String(it.category || "").toLowerCase() === "talk";
     const venue = mdPlain(noEmoji(it.venues || it.venue));
-    roleRow(it, talk && it.description ? `Invited talk: ${noEmoji(it.description)}${venue ? `, ${venue}` : ""}` : [noEmoji(it.role), venue].filter(Boolean).join(", "), it.link || undefined);
+    roleRow(it, talk && it.description ? `Invited talk: ${noEmoji(it.description)}${venue ? `, ${venue}` : ""}` : [noEmoji(it.role), venue].filter(Boolean).join(", "), hrefOf(it.link));
   });
   // Curated (SPEC-round3 §19): only items the owner pinned, in list order; no automatic fill.
   const pinned = rows.filter((r) => r.pinned).sort((a, b) => a.order - b.order);
+  // A repeat is the same item (same key), or an award and a news line about that award (their
+  // words mostly match and they do not name different papers). Two news lines are never merged
+  // by their words: "accepted at ICSE" for two different papers are two items.
+  const same = (a: LatestRow, b: LatestRow) => a.key === b.key
+    || (a.kind !== b.kind && (a.kind === "award" || b.kind === "award") && (a.kind === "news" || b.kind === "news")
+      && !(a.paper && b.paper && a.paper !== b.paper) && overlaps(a.text, b.text));
   const out: LatestRow[] = [];
   pinned.forEach((r) => {
-    if (out.length < opts.count && !out.some((o) => o.key === r.key || overlaps(o.text, r.text))) out.push(r);
+    if (out.length < opts.count && !out.some((o) => same(o, r))) out.push(r);
   });
   return out;
 }
@@ -1432,13 +1509,14 @@ function LatestList({ rows, title, more }: { rows: LatestRow[]; title: string; m
           </li>
         ))}
       </ul>
-      {more && <a href={more.href} className="latest-more">{more.label}<span aria-hidden="true" className="latest-arrow">→</span></a>}
+      {more && <a href={more.href} className="latest-more">{more.label}</a>}
     </section>
   );
 }
 
 function NewsList({ rows }: { rows: NewsRow[] }) {
-  // One tag on every row says nothing; show tags only when they tell rows apart.
+  // The titles already say what a row is ("Paper accepted ...", "Won ..."), so only press
+  // coverage keeps its tag, and only when it tells rows apart.
   const sameTag = rows.length > 1 && rows.every((r) => r.tag === rows[0].tag);
   return (
     <ul className="row-list">
@@ -1447,7 +1525,7 @@ function NewsList({ rows }: { rows: NewsRow[] }) {
           <div className="row-date">{r.date}</div>
           <div className="row-main">
             <span className="row-title">{r.url ? <a href={r.url} className="title-link" {...extProps(r.url)}>{r.title}</a> : <LinkedText text={r.title} links={r.links} />}</span>
-            {r.tag && !sameTag && <span className="tag">{r.tag}</span>}
+            {r.tag === "Press" && !sameTag && <span className="tag">{r.tag}</span>}
             {r.meta && <div className="row-meta">{r.meta}</div>}
           </div>
         </li>
@@ -1527,9 +1605,30 @@ function mergeRoles(items: RoleItem[]): RoleRow[] {
   });
   // Newest first; a tie on the latest year (e.g. two "…–Present" roles) goes to the later start.
   // A row dated only "Present" (an ongoing role with no start year) goes first.
+  return rows.sort(roleCmp);
+}
+// The admin's order number first (rows without one follow), then newest first.
+function roleCmp(a: RoleRow, b: RoleRow) {
   const nowOnly = (r: RoleRow) => (r.year === 9999 && !r.span[0] ? 1 : 0);
-  const ord = (r: RoleRow) => (r.order === undefined ? Infinity : r.order);
-  return rows.sort((a, b) => (ord(a) - ord(b) || 0) || nowOnly(b) - nowOnly(a) || b.year - a.year || (b.span[0] || 0) - (a.span[0] || 0));
+  // Without a number, a leadership/teaching/job row counts as 500 and a service row (committee seat,
+  // student, talk) as 1500, so numbering one list never pushes the other list's rows around.
+  const ord = (r: RoleRow) => (r.order === undefined ? (r.src === "service" ? 1500 : 500) : r.order);
+  return (ord(a) - ord(b) || 0) || nowOnly(b) - nowOnly(a) || b.year - a.year || (b.span[0] || 0) - (a.span[0] || 0);
+}
+// The first n rows, then the rest behind "+ label (count)" (no JavaScript needed). n = 0 shows all;
+// a single hidden row is shown instead (a "1 more" link saves no space).
+function MoreRows({ rows, n, more, compact = false }: { rows: RoleRow[]; n: number; more: string; compact?: boolean }) {
+  // The owner's number is followed exactly: with n set, every row after the first n goes under "More".
+  if (!n || rows.length <= n) return <RoleRows rows={rows} compact={compact} />;
+  return (
+    <>
+      <RoleRows rows={rows.slice(0, n)} compact={compact} />
+      <details className="news-older exp-more">
+        <summary>{more} <span className="muted font-normal">({rows.length - n})</span></summary>
+        <RoleRows rows={rows.slice(n)} compact={compact} />
+      </details>
+    </>
+  );
 }
 // compact (homepage Leadership): a leadership role shows its first outcomes (home_outcomes, default 3)
 // and no committee seats; a link goes to /leadership/#anchor with everything.
@@ -1552,7 +1651,7 @@ function RoleRows({ rows, compact = false }: { rows: RoleRow[]; compact?: boolea
                 ? <ul className="row-notes">{r.notes.map((n, j) => <li key={j}>{n.period && <span className="nowrap">{n.period}: </span>}{rich(n.text)}</li>)}</ul>
                 : <div className="row-meta mt-0.5" style={{ maxWidth: "68ch" }}>{rich(r.notes[0].text)}</div>)}
               {r.bullets.length > 0 && shownN > 0 && <ul className="row-bullets">{(short ? r.bullets.slice(0, shownN) : r.bullets).map((b, j) => <li key={j}>{rich(b)}</li>)}</ul>}
-              {moreLabel && <p className="row-more mt-2 mb-0"><a href={`/leadership/#${r.anchor || ""}`}>{moreLabel}<span aria-hidden="true"> →</span></a></p>}
+              {moreLabel && <p className="row-more mt-2 mb-0"><a href={`/leadership/#${r.anchor || ""}`}>{moreLabel}</a></p>}
               {!short && r.subs.length > 0 && (<>
                 {/* Bullets and seats are two lists: a small label keeps them apart. A seat's period is
                     left out when it is the row's own period. */}
@@ -1767,11 +1866,12 @@ function ProfileIcon({ platform }: { platform: string }) {
   );
 }
 type Profile = { label: string; url: string; platform: string };
-function visibleProfiles(links: any[]): Profile[] {
-  return (Array.isArray(links) ? links : [])
+function visibleProfiles(links: any[], manual = false): Profile[] {
+  const list = (Array.isArray(links) ? links : [])
     .filter((l) => l && l.url && !isTrue(l.hidden) && l.platform !== "email" && normUrl(String(l.url)))
-    .map((l) => ({ platform: String(l.platform || "website").toLowerCase(), label: noEmoji(l.label) || PLATFORM_LABEL[l.platform] || "Link", url: normUrl(String(l.url))! }))
-    .sort((a, b) => {
+    .map((l) => ({ platform: String(l.platform || "website").toLowerCase(), label: noEmoji(l.label) || PLATFORM_LABEL[l.platform] || "Link", url: normUrl(String(l.url))! }));
+  // socials.manualOrder (set when the owner moves a link in the admin): their order; else a fixed platform order.
+  return manual ? list : list.sort((a, b) => {
       const ia = PLATFORM_ORDER.indexOf(a.platform), ib = PLATFORM_ORDER.indexOf(b.platform);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
     });
@@ -1819,8 +1919,11 @@ function readDocuments(raw: any, resumeUrl: any): Doc[] {
     const kind = String(d.kind || "other").toLowerCase();
     return { kind, label: noEmoji(d.label) || DOC_LABEL[kind] || "Document", url: normUrl(String(d.url))! };
   });
+  // The old settings.resumeUrl is a CV only when the list has no CV row at all (a hidden or empty
+  // CV row counts, so hiding the CV does not bring back an old file).
   const legacy = resumeUrl && normUrl(String(resumeUrl));
-  if (legacy && !docs.some((d) => d.kind === "cv")) docs.unshift({ kind: "cv", label: "CV", url: legacy });
+  const hasCvRow = listOf(raw).some((d) => d && typeof d === "object" && String(d.kind || "other").toLowerCase() === "cv");
+  if (legacy && !hasCvRow) docs.unshift({ kind: "cv", label: "CV", url: legacy });
   // The admin's order (Documents panel, up/down buttons); the first one is the solid button.
   return docs;
 }
@@ -1847,15 +1950,15 @@ function CardGrid({ cards }: { cards: any[] }) {
   if (!list.length) return null;
   return (
     <ul className="row-list">
-      {list.map((c, i) => (
+      {list.map((c, i) => { const link = hrefOf(c.link); return (
         <li key={i} className="py-4 border-t border-[var(--c-border)] first:border-t-0 flex gap-4">
           {c.image && <img src={c.image} alt="" loading="lazy" decoding="async" className="w-24 h-24 object-cover rounded border border-[var(--c-border)] shrink-0" />}
           <div className="min-w-0">
-            {c.title && <h3 className="font-semibold text-[17px] m-0">{c.link ? <a href={c.link} {...extProps(c.link)}>{noEmoji(c.title)}</a> : noEmoji(c.title)}</h3>}
+            {c.title && <h3 className="font-semibold text-[17px] m-0">{link ? <a href={link} {...extProps(link)}>{noEmoji(c.title)}</a> : noEmoji(c.title)}</h3>}
             {c.description && <p className="muted small mt-1 mb-0" style={{ maxWidth: "68ch" }}>{rich(c.description)}</p>}
           </div>
         </li>
-      ))}
+      ); })}
     </ul>
   );
 }
@@ -1954,20 +2057,37 @@ function SiteFooter({ footer, email, cvUrl, profiles, siteLinks, onPage, onPageL
 // ---------------------------------------------------------------------------
 // Blog
 // ---------------------------------------------------------------------------
+// Blog dates (same text as app_fmt_date in cpanel-backend/api/seo/lib/shells.php and the Node
+// build): "YYYY-MM-DD" -> "Month D, YYYY", "YYYY-MM" -> "Month YYYY", "YYYY" -> "YYYY", anything
+// else (or an impossible day or month) as entered. No Date parsing, so the time zone never shifts the day.
 function fmtDate(d?: string) {
   if (!d) return "";
-  const dt = new Date(d + (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? "T00:00:00" : ""));
-  if (isNaN(dt.getTime())) return String(d);
-  return `${MONTHS_LONG[dt.getMonth()]} ${dt.getDate()}, ${dt.getFullYear()}`;
+  const s = String(d);
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) {
+    const y = +m[1], mo = +m[2], day = +m[3];
+    const last = mo >= 1 && mo <= 12 ? [31, (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1] : 0;
+    return day >= 1 && day <= last ? `${MONTHS_LONG[mo - 1]} ${day}, ${y}` : s;
+  }
+  m = s.match(/^(\d{4})-(\d{2})$/);
+  if (m) return +m[2] >= 1 && +m[2] <= 12 ? `${MONTHS_LONG[+m[2] - 1]} ${+m[1]}` : s;
+  return s;
 }
 function isDraft(p: BlogPost) { const d = String(p?.draft ?? "").toLowerCase(); return p?.draft === true || d === "yes" || d === "true" || d === "1"; }
 function eslug(p: BlogPost) { return (p.slug && p.slug.trim()) ? p.slug.trim() : slugify(p.title); }
+// A post can have its own page only when its address is lowercase letters, digits and single
+// hyphens (the admin refuses anything else); lists leave the others out.
+// Same rule as the server's seo_blog_slug_ok, so the React and server lists show the same posts.
+// (The admin only lets new slugs be plain lowercase words joined by dashes.)
+const slugOk = (s: string) => s !== "." && s !== ".." && /^[^/\\?#\x00-\x1f\x7f]+$/.test(s);
 
 // Blog pages can be served from the homepage shell (SPA fallback, before a rebuild
 // prerenders them), so set their own canonical URL and social tags here.
 const SITE_URL = "https://palashroy.me";
 // Meta descriptions: at most 160 characters, cut at a word boundary.
 function clipDesc(s: string, n = 158) { const t = s.replace(/\s+/g, " ").trim(); if (t.length <= n) return t; const c = t.slice(0, t.lastIndexOf(" ", n - 1)).replace(/[,;:.]$/, ""); return c + "…"; }
+// Blog post <title>: "<post title> | <short name>" when it fits in 60 characters, else the bare title.
+function postTitle(t: string) { if (!ID.shortName) return t; const full = `${t} | ${ID.shortName}`; return full.length <= 60 ? full : t; }
 function setPageHead({ title, description, path, noindex }: { title: string; description?: string; path: string; noindex?: boolean }) {
   if (typeof document === "undefined") return;
   document.title = title;
@@ -1992,15 +2112,14 @@ function setPageHead({ title, description, path, noindex }: { title: string; des
 }
 
 function PostMeta({ post, readTime }: { post: BlogPost; readTime?: boolean }) {
-  const tags = String(post.tags || "").split(",").map((t) => t.trim()).filter(Boolean);
   return (
     <div className="post-meta">
       {post.date && <time dateTime={String(post.date)}>{fmtDate(post.date)}</time>}
       {readTime && <span className="post-read">{readingMinutes(post.body || "")} min read</span>}
-      {tags.length > 0 && <ul className="post-tags" aria-label="Tags">{tags.map((t) => <li key={t} className="tag" style={{ marginLeft: 0 }}>{noEmoji(t)}</li>)}</ul>}
     </div>
   );
 }
+const postTags = (post: BlogPost) => String(post.tags || "").split(",").map((t) => noEmoji(t.trim())).filter(Boolean);
 function PostList({ posts, headingLevel = 2 }: { posts: BlogPost[]; headingLevel?: 2 | 3 }) {
   const H = (headingLevel === 3 ? "h3" : "h2") as "h2" | "h3";
   return (
@@ -2010,8 +2129,9 @@ function PostList({ posts, headingLevel = 2 }: { posts: BlogPost[]; headingLevel
           {p.cover && <img src={p.cover} alt={coverAlt(p)} {...coverSrcset(p, "120px")} loading="lazy" decoding="async" width={160} height={100} className="post-thumb" />}
           <div className="min-w-0">
             <PostMeta post={p} />
-            <H className="post-title"><a href={`/blog/${eslug(p)}/`}>{noEmoji(p.title)}</a></H>
+            <H className="post-title"><a href={`/blog/${encodeURIComponent(eslug(p))}/`}>{noEmoji(p.title)}</a></H>
             {p.summary && <p className="muted small m-0" style={{ maxWidth: "68ch" }}>{noEmoji(p.summary)}</p>}
+            <TopicsLine tags={postTags(p)} />
           </div>
         </li>
       ))}
@@ -2076,7 +2196,7 @@ function BlogPostView({ post }: { post: BlogPost }) {
   const toc = mdOutline(post.body || "").filter((h) => h.tag === 2);
   useEffect(() => {
     // "<post> | <name>", or the post title alone when that is over 60 characters (search engines cut longer titles).
-    if (post?.title) setPageHead({ title: `${post.title} | ${ID.name}`.length > 60 ? String(post.title) : `${post.title} | ${ID.name}`, path: `/blog/${eslug(post)}/`, description: clipDesc(post.summary ? noEmoji(String(post.summary)) : `${noEmoji(post.title)}: a post by ${ID.name}.`), noindex: isDraft(post) });
+    if (post?.title) setPageHead({ title: postTitle(String(post.title)), path: `/blog/${eslug(post)}/`, description: clipDesc(post.summary ? noEmoji(String(post.summary)) : `${noEmoji(post.title)}: a post by ${ID.name}.`), noindex: isDraft(post) });
   }, [post]);
   return (
     <article>
@@ -2086,6 +2206,7 @@ function BlogPostView({ post }: { post: BlogPost }) {
         <h1 className="page-title">{noEmoji(post.title)}</h1>
         {post.summary && <p className="muted mt-3 mb-0 text-[19px]">{noEmoji(post.summary)}</p>}
         <div className="mt-4"><PostMeta post={post} readTime /></div>
+        <TopicsLine tags={postTags(post)} max={0} />
       </header>
       {post.cover && <img src={post.cover} alt={coverAlt(post)} {...coverSrcset(post, "(min-width: 768px) 720px, calc(100vw - 32px)")} {...coverSize(post)} decoding="async" fetchPriority="high" className="post-cover" />}
       {toc.length >= 4 && (
@@ -2118,7 +2239,7 @@ function PostNotFound({ slug }: { slug: string }) {
 const MERGED: Record<string, string> = {
   about: "research", research: "research",
   portfolio: "publications", publications: "publications",
-  software: "tools", tools: "tools", skills: "experience",
+  software: "tools", tools: "tools", skills: "experience", education: "education",
   leadership: "experience", service: "experience", experience: "experience",
   highlights: "awards", awards: "awards",
   news: "news", media: "news",
@@ -2127,6 +2248,7 @@ const MERGED: Record<string, string> = {
   pictures: "", references: "", gallery: "",
 };
 const SOURCES: Record<string, string[]> = {
+  education: ["about"],
   research: ["about"],
   publications: ["portfolio"],
   tools: ["software"],
@@ -2136,7 +2258,8 @@ const SOURCES: Record<string, string[]> = {
   blog: ["blog"],
   contact: ["consultation", "contact"],
 };
-const DEFAULT_ORDER = ["research", "publications", "tools", "experience", "awards", "news", "blog", "contact"];
+// News and Education come first, right after the intro (owner's choice, 2026-12-19).
+const DEFAULT_ORDER = ["news", "education", "research", "publications", "tools", "experience", "awards", "blog", "contact"];
 const DEFAULT_HIDDEN = ["pictures", "references"];
 
 // ---------------------------------------------------------------------------
@@ -2315,7 +2438,7 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  const obj = (k: string, def: any) => ((remote[k] && typeof remote[k] === "object" && !Array.isArray(remote[k])) ? { ...def, ...remote[k] } : def);
+  const obj = (k: string, def: any) => ((remote[k] && typeof remote[k] === "object" && !Array.isArray(remote[k])) ? { ...def, ...withEmail(remote[k]) } : def);
   const arr = <T,>(k: string, def: T[]): T[] => (Array.isArray(remote[k]) ? (remote[k] as T[]) : def);
   // New list sections may be stored as an array or as {items|groups: [...]}.
   const list = (k: string, key = "items"): any[] => {
@@ -2346,6 +2469,7 @@ export default function App() {
     : liveMetrics ? { ...metricsData, ...Object.fromEntries(Object.entries(liveMetrics).filter(([, v]) => v !== undefined)) } : metricsData;
   const hero: any = obj("hero", heroData);
   const about: any = obj("about", aboutData);
+  const education: any[] = Array.isArray(about.education) ? about.education.filter((e: any) => e && e.degree) : [];
   const settings: any = obj("settings", settingsData);
   useVisitBeacon(remote._visit === true);
   const visitorLine = useVisitorLine(settings.visitorLine, remote._visit === true);
@@ -2366,12 +2490,13 @@ export default function App() {
   const cvDoc = documents.find((d) => d.kind === "cv") || documents.find((d) => d.kind === "resume");
   const cvUrl = cvDoc?.url;
   const email = ID.email;
-  const profiles = visibleProfiles(socialLinks);
+  const profiles = visibleProfiles(socialLinks, isTrue(((remote.socials as any) || (socialsData as any) || {}).manualOrder));
   const scholarUrl = profiles.find((p) => p.platform === "scholar")?.url || "https://scholar.google.com/citations?user=Vy_sw5UAAAAJ";
   // Hero link row: Google Scholar · LinkedIn · GitHub · Email by default; an admin list
   // settings.heroLinks (platform names, "email" included) can change the set and order.
   // Hidden socials never show.
-  const heroOrder: string[] = (Array.isArray(settings.heroLinks) && settings.heroLinks.length ? settings.heroLinks : ["scholar", "linkedin", "github", "email"])
+  // A saved empty list means "no icons"; only a missing (or non-list) value gives the default set.
+  const heroOrder: string[] = (Array.isArray(settings.heroLinks) ? settings.heroLinks : ["scholar", "linkedin", "github", "email"])
     .map((x: any) => String(x).toLowerCase().trim());
   const heroProfiles: Profile[] = heroOrder.map((pl) => (pl === "email"
     ? { platform: "email", label: "Email", url: `mailto:${email}` }
@@ -2380,7 +2505,9 @@ export default function App() {
 
   // Published blog posts, newest first (drafts hidden).
   const allPosts = arr<BlogPost>("blog", (blogData as any).items).filter((p) => p && (p.slug || p.title));
-  const blogPosts = allPosts.filter((p) => !isDraft(p)).slice().sort((a, b) => cmpStr(String(b.date || ""), String(a.date || "")));
+  // Lists keep only posts whose address works, and when two posts share an address only the first
+  // (the one its page shows) is listed.
+  const blogPosts = allPosts.filter((p, i) => !isDraft(p) && slugOk(eslug(p)) && allPosts.findIndex((q) => eslug(q) === eslug(p)) === i).slice().sort((a, b) => cmpStr(String(b.date || ""), String(a.date || "")));
 
   // Section order + visibility (computed before any branch so hooks stay stable).
   const customSections: any[] = (Array.isArray(remote.customSections) ? remote.customSections : []).filter((c: any) => c && c.id && !(c.id in MERGED));
@@ -2401,7 +2528,8 @@ export default function App() {
   const hidden = new Set<string>(Array.isArray(remote.sectionsHidden) ? remote.sectionsHidden : DEFAULT_HIDDEN);
   const isHidden = (k: string) => hidden.has(k) || (SOURCES[k] ? SOURCES[k].every((s) => hidden.has(s)) : false);
 
-  const pathname = typeof window !== "undefined" ? window.location.pathname : "/";
+  // /blog/index.html and /blog/<slug>/index.html are served too; route them like the folder URL.
+  const pathname = (typeof window !== "undefined" ? window.location.pathname : "/").replace(/\/index\.html$/i, "/");
   const blogMatch = pathname.match(/^\/blog(?:\/([^/?#]+))?\/?$/i);
   const onHome = !blogMatch;
   const h = (p: string) => (onHome ? `#${p}` : `/#${p}`);
@@ -2419,6 +2547,10 @@ export default function App() {
   const hx = (sec: string, key: string, fallback: string) => noEmoji(headings[sec]?.[key]) || fallback;
   const showBlogNav = settings.blogInNav !== false && !isTrue(headings.blog?.hidden);
   const visibleSet = new Set(order.filter((k) => !isHidden(k)));
+  // Education section heading: its own heading (admin: Sections & Headings), else the old Experience sub-heading.
+  const eduTitle = titleText(["education"], hx("experience", "educationTitle", "Education"));
+  const eduNav = navText(["education"], "Education");
+  const aboutLink: NavLink = { id: "about-page", label: navText(["aboutPage"], "About"), href: "/about/" };
   const navLinks: NavLink[] = [
     { id: "research", label: navText(["research", "about"], "Research", /^(about|about me|bio|biography|home)$/i), href: h("research") },
     { id: "publications", label: navText(["publications", "portfolio"], "Publications", /^portfolio$/i), href: onHome ? "#publications" : "/publications/" },
@@ -2429,11 +2561,15 @@ export default function App() {
   ].filter((l) => l.id === "blog-page" || !l.href.includes("#") || visibleSet.has(l.id) || customOrdered.some((c) => c.id === l.id))
     // The menu follows the homepage order (Blog sits where the blog section is; Contact stays last).
     .map((l, i) => ({ l, i, p: l.id === "contact" ? 1e9 : order.indexOf(l.id === "blog-page" ? "blog" : l.id) }))
-    .sort((a, b) => (a.p - b.p) || (a.i - b.i)).map((x) => x.l).slice(0, 6);
+    .sort((a, b) => (a.p - b.p) || (a.i - b.i)).map((x) => x.l)
+    // About (its own page, /about/) comes right after the first link.
+    .reduce<NavLink[]>((acc, l, i) => (i === 0 ? [l, aboutLink] : [...acc, l]), [aboutLink])
+    // At most six links; About and Contact always stay (the others are cut to make room for them).
+    .filter((l, _i, all) => PINNED_NAV.has(l.id) || all.filter((x) => !PINNED_NAV.has(x.id)).indexOf(l) < 6 - all.filter((x) => PINNED_NAV.has(x.id)).length);
 
   // Older database copies call this section "Software & Data"; the owner renamed it.
-  const softwareTitle = titleText(["tools", "software"], "Tools & Benchmarks", /^software/i);
-  const awardsTitle = titleText(["awards", "highlights"], "Awards & Honors");
+  const softwareTitle = titleText(["tools", "software"], "Tools and benchmarks", /^software/i);
+  const awardsTitle = titleText(["awards", "highlights"], "Awards and honors");
   const newsTitle = titleText(["news"], "News", /recognition/i);
   const awards = buildAwards(isHidden("awards") ? [] : highlightsData, mediaItems, publicationsData);
   const allNewsRows = linkNewsToPapers(buildNews(
@@ -2467,18 +2603,21 @@ export default function App() {
   const hasSoftware = software.length > 0;
 
   const onPageLinks: NavLink[] = [
+    ...(visibleSet.has("news") && newsRows.length ? [{ id: "news", label: navText(["news"], "News"), href: h("news") }] : []),
+    ...(visibleSet.has("education") && education.length ? [{ id: "education", label: eduNav, href: h("education") }] : []),
     ...(visibleSet.has("tools") && hasSoftware ? [{ id: "tools", label: navText(["tools", "software"], "Tools", /^software/i), href: h("tools") }] : []),
     ...(visibleSet.has("awards") && awards.rows.length ? [{ id: "awards", label: navText(["awards", "highlights"], "Awards"), href: h("awards") }] : []),
-    ...(visibleSet.has("news") && newsRows.length ? [{ id: "news", label: navText(["news"], "News"), href: h("news") }] : []),
   ];
   const onPageLabel = onHome ? "On this page" : "On the homepage";
-  const spyIds = onHome ? ["research", "publications", "tools", "experience", "awards", "news", "blog", "contact"] : [];
+  const spyIds = onHome ? order.filter((k) => visibleSet.has(k)) : [];
 
   const siteLinks = [
     { label: navText(["publications", "portfolio"], "Publications", /^portfolio$/i), url: "/publications/", aria: "Publications page (all papers)" },
     { label: navText(["photos"], "Photos"), url: "/photos/" },
     { label: navText(["faq"], "Research FAQ"), url: "/faq/" },
     { label: navText(["aboutPage"], "About"), url: "/about/" },
+    // /leadership/ is built only when a leadership role exists (generate-seo.mjs LEAD_ROLES; same rule in the static footer).
+    ...(leadershipRolesData.some((r) => r && String(r.role || "").trim()) ? [{ label: navText(["leadershipPage"], "Leadership"), url: "/leadership/" }] : []),
     ...(showBlogNav || blogPosts.length ? [{ label: navText(["blog"], "Blog"), url: "/blog/" }] : []),
     { label: navText(["privacy"], "Privacy"), url: "/privacy/" },
   ];
@@ -2494,13 +2633,13 @@ export default function App() {
       {node}
       <SiteFooter footer={footer} email={email} cvUrl={cvUrl} profiles={profiles} siteLinks={siteLinks} visitorLine={visitorLine}
         onPage={[
-          { id: "research", label: navLinks[0].label, href: h("research") },
+          ...onPageLinks,
+          { id: "research", label: navText(["research", "about"], "Research", /^(about|about me|bio|biography|home)$/i), href: h("research") },
           { id: "publications", label: navText(["publications", "portfolio"], "Publications", /^portfolio$/i), href: h("publications") },
-          ...onPageLinks.slice(0, 1),
           { id: "experience", label: navText(["experience"], "Experience"), href: h("experience") },
-          ...onPageLinks.slice(1),
           { id: "contact", label: navText(["contact"], "Contact", /^collaborate$/i), href: h("contact") },
-        ]} onPageLabel={onPageLabel} />
+        // Same order as the homepage; hidden sections are left out (Contact last).
+        ].filter((l) => visibleSet.has(l.id)).sort((x, y) => (x.id === "contact" ? 1e9 : order.indexOf(x.id)) - (y.id === "contact" ? 1e9 : order.indexOf(y.id)))} onPageLabel={onPageLabel} />
     </div>
     </TagVocab.Provider>
   );
@@ -2518,7 +2657,6 @@ export default function App() {
   // ---- Homepage ----
   // Title line (admin: Home / Hero -> Title line), used as entered.
   const titleLine = idStr(hero.title) || idStr(hero.titleLine) || idStr(hero.line2) || DEFAULT_TITLE_LINE;
-  const education: any[] = Array.isArray(about.education) ? about.education.filter((e: any) => e && e.degree) : [];
   const phd = education.find((e) => /ph\.?\s*d/i.test(String(e.degree)));
   const msc = education.find((e) => /\bm\.?\s*sc\b|master/i.test(String(e.degree)));
   const thesisPub = publicationsData.find((p) => pubType(p) === "thesis" && /m\.?\s*sc|master/i.test(`${p.venue || ""} ${(p as any).degree || ""} ${p.venue_short || ""}`))
@@ -2565,7 +2703,7 @@ export default function App() {
   if (metrics?.citations != null && metrics.citations !== "") metricBits.push(`Citations ${metrics.citations}`);
   if (metrics?.hIndex != null && metrics.hIndex !== "") metricBits.push(`h-index ${metrics.hIndex}`);
   const metricsSource = noEmoji(metrics?.source) || "Google Scholar";
-  const metricsUrl = metrics?.profileUrl || (/openalex/i.test(metricsSource) && metrics?.openAlexId ? `https://openalex.org/${metrics.openAlexId}` : scholarUrl);
+  const metricsUrl = hrefOf(metrics?.profileUrl) || (/openalex/i.test(metricsSource) && metrics?.openAlexId ? `https://openalex.org/${metrics.openAlexId}` : scholarUrl);
 
   // ---- Experience ----
   const raw: RoleItem[] = [];
@@ -2584,19 +2722,21 @@ export default function App() {
     const talk = cat ? cat === "talk" : RE_TALK.test(s.role);
     raw.push({ role: talk && s.description ? s.description : s.role, org: noEmoji(s.venues || s.venue), period: s.period, description: talk ? undefined : s.description, src: "service", talk, category: cat || undefined, under: s.under ? String(s.under) : undefined, link: fieldStr(s.link) || undefined, order: orderOf(s.order) });
   });
-  // A role that appears in more than one source is shown once (first source wins).
-  const firstSrc = new Map<string, string>();
+  // A role that appears in more than one source is shown once (first source wins). It is the
+  // same role only when the organization matches too (or one of the two has none), so the same
+  // title at two different places is shown twice.
+  const seenRoles: { k: string; o: string; src: string }[] = [];
   const deduped = raw.filter((it) => {
-    const k = normKey(it.role);
-    const seen = firstSrc.get(k);
     if (it.talk) return true;
-    if (seen === undefined) { firstSrc.set(k, it.src); return true; }
-    return seen === it.src;
+    const k = normKey(it.role), o = normKey(it.org);
+    if (seenRoles.some((x) => x.k === k && x.src !== it.src && (x.o === o || !x.o || !o))) return false;
+    seenRoles.push({ k, o, src: it.src });
+    return true;
   });
   const isTalkItem = (it: RoleItem) => !!it.talk;
   // The admin's `category` field decides the group; without it, the role name does.
   const catOf = (it: RoleItem) => String(it.category || "").toLowerCase();
-  const isTeach = (it: RoleItem) => catOf(it) ? /^(teaching|mentoring|supervision)$/.test(catOf(it)) : RE_TEACH.test(it.role);
+  const isTeach = (it: RoleItem) => catOf(it) ? /^(teaching|mentoring|mentorship|supervision)$/.test(catOf(it)) : RE_TEACH.test(it.role);
   const isReview = (it: RoleItem) => catOf(it) ? catOf(it) === "reviewing" : RE_REVIEW.test(it.role);
   const teaching = deduped.filter((it) => !isTalkItem(it) && isTeach(it));
   const reviewing = deduped.filter((it) => !isTalkItem(it) && !teaching.includes(it) && isReview(it));
@@ -2615,7 +2755,7 @@ export default function App() {
     if (host) host.subs.push({ role: noEmoji(c.role), period: fmtPeriod(c.period) });
     else looseGov.push(c);
   });
-  const govRows = [...leadRows, ...mergeRoles(looseGov)].sort((a, b) => b.year - a.year);
+  const govRows = [...leadRows, ...mergeRoles(looseGov)].sort(roleCmp);
   const teachRows = mergeRoles(teaching);
   const positionRows = mergeRoles(positions);
   const reviewRows = mergeRoles(reviewing);
@@ -2644,6 +2784,67 @@ export default function App() {
 
   const Sub = ({ children, id }: { children: React.ReactNode; id?: string }) => <h3 className="sub-title" id={id}>{children}</h3>;
 
+  // Experience parts in the admin's order (settings.experienceOrder); unknown keys are skipped, missing ones follow.
+  const EXP_PARTS = ["positions", "teaching", "leadership", "talks", "reviewing", "skills"];
+  // Rows shown before "Show more" per part (settings.experienceLimits; 0 = all). Defaults keep the section short.
+  const EXP_LIMITS: Record<string, number> = { teaching: 3, positions: 0, leadership: 3, talks: 3 };
+  const expLimit = (k: string) => { const v = Number((settings.experienceLimits || {})[k]); return Number.isFinite(v) && v >= 0 && String((settings.experienceLimits || {})[k] ?? "") !== "" ? Math.floor(v) : EXP_LIMITS[k] ?? 0; };
+  const expOrder = (() => { const s: string[] = Array.isArray(settings.experienceOrder) ? settings.experienceOrder.filter((k: any) => EXP_PARTS.includes(k)) : [];
+    return [...new Set([...s, ...EXP_PARTS])]; })();
+  const expParts: Record<string, React.ReactNode> = {
+      teaching: (
+        <>
+          {teachRows.length > 0 && <><Sub>{hx("experience", "teachingTitle", "Teaching and mentoring")}</Sub><MoreRows rows={teachRows} n={expLimit("teaching")} more={hx("experience", "moreTeaching", "More teaching and mentoring")} /></>}
+        </>
+      ),
+      positions: (
+        <>
+          {positionRows.length > 0 && <><Sub>{hx("experience", "positionsTitle", "Research and professional positions")}</Sub><MoreRows rows={positionRows} n={expLimit("positions")} more={hx("experience", "morePositions", "Earlier positions")} /></>}
+        </>
+      ),
+      leadership: (
+        <>
+          {govRows.length > 0 && <><Sub>{titleText(["leadership"], "Leadership and service", /^university governance\s*(&|and)\s*leadership$/i)}</Sub><MoreRows rows={govRows} compact n={expLimit("leadership")} more={hx("experience", "moreLeadership", "Earlier leadership and service")} /></>}
+        </>
+      ),
+      reviewing: (
+        <>
+          {reviewRows.length > 0 && (
+            <>
+              <Sub>{titleText(["service"], "Reviewing and service", /^reviewing\s*(&|and)\s*service$/i)}</Sub>
+              <ul className="row-list">
+                {reviewRows.map((r, i) => (
+                  // The venues field may hold [text](url) links (one per venue); unsafe targets become plain text.
+                  <Row key={i} date={r.periods.join(", ")} title={<>{r.role}{(r.orgNode || r.org) && <span className="font-normal review-venues">: {r.orgNode || rich(r.org)}</span>}</>} />
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      ),
+      talks: (
+        <>
+          {talkRows.length > 0 && <><Sub>{hx("experience", "talksTitle", "Invited talks")}</Sub><MoreRows rows={talkRows} n={expLimit("talks")} more={hx("experience", "moreTalks", "More talks")} /></>}
+        </>
+      ),
+      skills: (
+        <>
+          {skillGroups.length > 0 && (
+            <div id="skills">
+              <Sub>{titleText(["skills"], "Skills and methods", /^methods\s*(&|and)\s*tools$/i)}</Sub>
+              <ul className="row-list">
+                {skillGroups.map((g, i) => (
+                  <li key={i} className="row">
+                    <div className="row-date">{noEmoji(g.group)}</div>
+                    <div className="row-main small">{asList(g.items).map(noEmoji).join(" · ")}</div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      ),
+  };
   const sections: Record<string, React.ReactNode> = {
     research: (
       <section id="research" className="site-section" aria-labelledby="research-h">
@@ -2653,10 +2854,10 @@ export default function App() {
         {themeRows.length > 0 && (
           <>
             <Sub id="themes-h">{hx("about", "themesTitle", "Research themes")}</Sub>
-            <ul className="theme-cards" aria-labelledby="themes-h">
+            <ul className="row-list theme-rows" aria-labelledby="themes-h">
               {themeRows.map((t, i) => {
                 const labels = paperLabels(t.papers);
-                const chips = (t.keywords && t.keywords.length ? t.keywords : (t.papers[0] ? pubKeywords(t.papers[0], tagVocab, 3) : [])).slice(0, 4);
+                const chips = (t.keywords && t.keywords.length ? t.keywords : (t.papers[0] ? pubKeywords(t.papers[0], tagVocab, 3) : [])).slice(0, 3);
                 // A paper's own tool that has no Tools & Benchmarks row (e.g. CLEAR) is linked here by name.
                 const toolOf = (p: Publication) => {
                   const u = fieldStr(p.tool_url) && normUrl(fieldStr(p.tool_url));
@@ -2664,13 +2865,12 @@ export default function App() {
                   return u && n && !software.some((x) => x.fromHref === `#pub-${pubSlug(p)}`) ? { u, n } : null;
                 };
                 return (
-                  <li key={i} className="theme-card">
-                    <h4 className="theme-card-title">{t.label}</h4>
-                    {(t.summary || t.description) && <p className="theme-card-sum">{rich(t.summary || t.description)}</p>}
-                    {t.keyResult && <p className="theme-card-result">{rich(t.keyResult)}</p>}
-                    <KeywordChips tags={chips} />
+                  <li key={i} className="theme-row">
+                    <h4 className="theme-row-title">{t.label}</h4>
+                    {(t.summary || t.description) && <p className="theme-row-sum">{rich(t.summary || t.description)}</p>}
+                    {t.keyResult && <p className="theme-row-result">{rich(t.keyResult)}</p>}
                     {t.papers.length > 0 && (
-                      <p className="theme-card-papers theme-papers">
+                      <p className="theme-row-papers theme-papers">
                         {t.papers.map((p, j) => {
                           const tool = toolOf(p);
                           const comps = t.companions.filter((c) => pubShortTitle(c) === pubShortTitle(p));
@@ -2684,6 +2884,7 @@ export default function App() {
                         })}
                       </p>
                     )}
+                    <TopicsLine tags={chips} className="topics-line theme-row-topics" />
                   </li>
                 );
               })}
@@ -2715,12 +2916,18 @@ export default function App() {
             {plan.selected.map((p) => <PublicationEntry key={pubSlug(p)} item={p} companions={plan.companionsOf.get(pubSlug(p)) || []} />)}
           </>
         )}
-        {plan.other.length > 0 && (
+        {plan.other.length > 0 && (plan.selected.length ? (
+          // Papers that are not featured fold away on the homepage (closed by default; no JS needed).
+          <details className="news-older pub-more">
+            <summary>{noEmoji(headings.portfolio?.otherTitle) || "Other publications"} <span className="muted font-normal">({plan.other.length})</span></summary>
+            <OtherPublications items={plan.other} companionsOf={plan.companionsOf} level={3} />
+          </details>
+        ) : (
           <>
-            <Sub>{plan.selected.length ? (noEmoji(headings.portfolio?.otherTitle) || "Other publications") : hx("portfolio", "allTitle", "All publications")}</Sub>
+            <Sub>{hx("portfolio", "allTitle", "All publications")}</Sub>
             <OtherPublications items={plan.other} companionsOf={plan.companionsOf} />
           </>
-        )}
+        ))}
         <p className="small muted mt-8 mb-0">
           {metricBits.length > 0 && <>{metricBits.join(" · ")} · </>}
           Source: <a href={metricsUrl} target="_blank" rel="noopener noreferrer">{metricsSource}</a>
@@ -2736,10 +2943,10 @@ export default function App() {
         <ul className="row-list mt-4">
           {software.map((s, i) => (
             <li key={i} className="py-3 border-t border-[var(--c-border)] first:border-t-0">
-              {/* Name + kind, then "paper: …"; the separator dot is hidden when "paper: …" wraps to a new line. */}
+              {/* Name, then "Paper: …"; the separator dot is hidden when "Paper: …" wraps to a new line. */}
               <div className="sep-list sw-head">
-                <span><span className="font-medium">{s.name}</span>{s.kind && <span className="tag">{s.kind}</span>}</span>
-                {s.from && <span className="muted small sw-from">paper: {s.fromHref ? <a href={s.fromHref} aria-label={`${s.from}, the paper on ${s.name}`}>{s.from}</a> : s.from}</span>}
+                <span className="font-medium">{s.name}</span>
+                {s.from && <span className="muted small sw-from">Paper: {s.fromHref ? <a href={s.fromHref} aria-label={`${s.from}, the paper on ${s.name}`}>{s.from}</a> : s.from}</span>}
               </div>
               {s.note && <div className="small muted mt-0.5" style={{ maxWidth: "68ch" }}>{rich(s.note)}</div>}
               {s.links.length > 0 && <div className="link-row">{s.links.map((l, j) => <a key={j} href={l.url} {...extProps(l.url)} aria-label={`${l.label}: ${s.name}`}>{l.label}</a>)}</div>}
@@ -2748,68 +2955,41 @@ export default function App() {
         </ul>
       </section>
     ) : <span id="software" aria-hidden="true" />,
+    education: education.length > 0 ? (
+      <section id="education" className="site-section" aria-labelledby="education-h">
+        <h2 id="education-h" className="section-title">{eduTitle}</h2>
+        <ul className="row-list">
+          {education.map((e: any, i: number) => {
+            const { org, dates } = splitPlace(e.place);
+            const isPhd = e === phd;
+            // "2024 – Aug 2028 (expected)" once an expected date is set.
+            const start = (String(dates || e.period || "").match(/\b(?:19|20)\d{2}\b/) || [""])[0];
+            const date = isPhd && expected ? `${start ? `${start} – ` : ""}${expected} (expected)` : dates;
+            const rawNote = String(e.note || "").trim();
+            const note = /^(completed|done)$/i.test(rawNote) || (isPhd && expected && /^in progress$/i.test(rawNote)) ? "" : noEmoji(rawNote);
+            // The admin's "Thesis" field (thesis_slug) names the paper; otherwise the M.Sc. row gets the thesis entry.
+            const thesisSlug = fieldStr(e.thesis_slug);
+            const thesis = thesisSlug ? publicationsData.find((p) => pubSlug(p) === slugify(thesisSlug)) : (e === msc ? thesisPub : undefined);
+            const thesisTitle = noEmoji(e.thesis_title);
+            const sup = noEmoji(e.supervisor || e.supervisors);
+            const supLabel = /\band\b|,|;/.test(sup) ? "Supervisors" : "Supervisor";
+            const noteBits: React.ReactNode[] = [];
+            if (thesis) noteBits.push(<React.Fragment key="t">Thesis: <a href={`/publications/${pubSlug(thesis)}/`}>{thesis.title}</a></React.Fragment>);
+            else if (thesisTitle) noteBits.push(<React.Fragment key="t">Thesis: {thesisTitle}</React.Fragment>);
+            if (sup) noteBits.push(<React.Fragment key="s">{noteBits.length ? " · " : ""}{supLabel}: {sup}</React.Fragment>);
+            return <Row key={i} date={date} title={noEmoji(e.degree)} sub={[org, note].filter(Boolean).join(" · ")}
+              note={noteBits.length ? <>{noteBits}</> : undefined} />;
+          })}
+        </ul>
+      </section>
+    ) : <span id="education" aria-hidden="true" />,
     experience: (
       <section id="experience" className="site-section" aria-labelledby="experience-h">
         <span id="leadership" aria-hidden="true" /><span id="service" aria-hidden="true" />
         <h2 id="experience-h" className="section-title">{titleText(["experience"], "Experience")}</h2>
-        {!hidden.has("about") && education.length > 0 && (
-          <>
-            <Sub>{hx("experience", "educationTitle", "Education")}</Sub>
-            <ul className="row-list">
-              {education.map((e: any, i: number) => {
-                const { org, dates } = splitPlace(e.place);
-                const isPhd = e === phd;
-                // "2024 – Aug 2028 (expected)" once an expected date is set.
-                const start = (String(dates || e.period || "").match(/\b(?:19|20)\d{2}\b/) || [""])[0];
-                const date = isPhd && expected ? `${start ? `${start} – ` : ""}${expected} (expected)` : dates;
-                const rawNote = String(e.note || "").trim();
-                const note = /^(completed|done)$/i.test(rawNote) || (isPhd && expected && /^in progress$/i.test(rawNote)) ? "" : noEmoji(rawNote);
-                // The admin's "Thesis" field (thesis_slug) names the paper; otherwise the M.Sc. row gets the thesis entry.
-                const thesisSlug = fieldStr(e.thesis_slug);
-                const thesis = thesisSlug ? publicationsData.find((p) => pubSlug(p) === slugify(thesisSlug)) : (e === msc ? thesisPub : undefined);
-                const thesisTitle = noEmoji(e.thesis_title);
-                const sup = noEmoji(e.supervisor || e.supervisors);
-                const supLabel = /\band\b|,|;/.test(sup) ? "Supervisors" : "Supervisor";
-                const noteBits: React.ReactNode[] = [];
-                if (thesis) noteBits.push(<React.Fragment key="t">Thesis: <a href={`/publications/${pubSlug(thesis)}/`}>{thesis.title}</a></React.Fragment>);
-                else if (thesisTitle) noteBits.push(<React.Fragment key="t">Thesis: {thesisTitle}</React.Fragment>);
-                if (sup) noteBits.push(<React.Fragment key="s">{noteBits.length ? " · " : ""}{supLabel}: {sup}</React.Fragment>);
-                return <Row key={i} date={date} title={noEmoji(e.degree)} sub={[org, note].filter(Boolean).join(" · ")}
-                  note={noteBits.length ? <>{noteBits}</> : undefined} />;
-              })}
-            </ul>
-          </>
-        )}
-        {/* SPEC-round3 §24 order: Education → Teaching & Mentoring → Research & Professional Positions →
-            Leadership & Service → Reviewing (one line) → Invited Talks → Skills & Methods. */}
-        {teachRows.length > 0 && <><Sub>{hx("experience", "teachingTitle", "Teaching & Mentoring")}</Sub><RoleRows rows={teachRows} /></>}
-        {positionRows.length > 0 && <><Sub>{hx("experience", "positionsTitle", "Research & Professional Positions")}</Sub><RoleRows rows={positionRows} /></>}
-        {govRows.length > 0 && <><Sub>{titleText(["leadership"], "Leadership & Service", /^university governance\s*(&|and)\s*leadership$/i)}</Sub><RoleRows rows={govRows} compact /></>}
-        {reviewRows.length > 0 && (
-          <>
-            <Sub>{titleText(["service"], "Reviewing", /^reviewing\s*(&|and)\s*service$/i)}</Sub>
-            <ul className="row-list">
-              {reviewRows.map((r, i) => (
-                // The venues field may hold [text](url) links (one per venue); unsafe targets become plain text.
-                <Row key={i} date={r.periods.join(", ")} title={<>{r.role}{(r.orgNode || r.org) && <span className="font-normal review-venues">: {r.orgNode || rich(r.org)}</span>}</>} />
-              ))}
-            </ul>
-          </>
-        )}
-        {talkRows.length > 0 && <><Sub>{hx("experience", "talksTitle", "Invited Talks")}</Sub><RoleRows rows={talkRows} /></>}
-        {skillGroups.length > 0 && (
-          <div id="skills">
-            <Sub>{titleText(["skills"], "Skills & Methods", /^methods\s*(&|and)\s*tools$/i)}</Sub>
-            <ul className="row-list">
-              {skillGroups.map((g, i) => (
-                <li key={i} className="row">
-                  <div className="row-date">{noEmoji(g.group)}</div>
-                  <div className="row-main small">{asList(g.items).map(noEmoji).join(" · ")}</div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        {/* Education is its own section (above Research). The parts below follow the admin's order
+            (settings.experienceOrder; default: Positions, Teaching, Leadership & Service, Talks, Reviewing, Skills). */}
+        {expOrder.map((k) => <React.Fragment key={k}>{expParts[k]}</React.Fragment>)}
       </section>
     ),
     awards: awards.rows.length ? (
@@ -2850,7 +3030,7 @@ export default function App() {
             <CopyEmail email={email} />
             <p className="muted mt-3 mb-0">{rich(contactLine)}</p>
             {documents.length > 0 && <><Sub>{titleText(["documents"], "Documents")}</Sub><DocumentButtons docs={documents} /></>}
-            {profiles.length > 0 && <><Sub>{hx("contact", "profilesTitle", "Profiles")}</Sub><ProfileLinks items={profiles} /></>}
+            {profiles.length > 0 && <><Sub>{hx("contact", "profilesTitle", "Profiles")}</Sub><ProfileLinks items={profiles} className="contact-profiles" /></>}
           </div>
           {!hidden.has("contact") && (
             <div>
@@ -2873,8 +3053,11 @@ export default function App() {
       <div className="hero-grid">
         <div className="hero-main min-w-0 prose-w">
           <h1 className="hero-name" id="hero-name">{ID.name}</h1>
-          <p className="mt-2 mb-0 text-[17px] font-medium text-[var(--c-text)]">
-            {titleLine}{expected && <span className="muted font-normal"> · expected {expected}</span>}
+          <p className="name-line mt-2 mb-0 text-[17px] font-medium text-[var(--c-text)]">
+            {/* Desktop: "title · university" on one line, "expected ..." on the next. Phones: one part per
+                line with no dots (index.css .name-line), so no line starts or ends with a stray "·". */}
+            {titleLine.split(" · ").map((part, i) => <React.Fragment key={i}>{i > 0 && <span className="nl-sep"> · </span>}<span className={i > 0 ? "nl-part nowrap" : "nl-part"}>{part}</span></React.Fragment>)}
+            {expected && <span className="nl-part nl-exp muted font-normal">expected {expected}</span>}
           </p>
           <p className="mt-1 mb-0 small muted">
             {/* one text node, as before (no sub-pixel shift) */}{(ID.publishedAs ? `Published as ${ID.publishedAs} · ` : "") + "ORCID"}{" "}
@@ -2920,7 +3103,7 @@ export default function App() {
             <img src={heroPhoto} alt={photoAlt} className="hero-photo" width={200} height={200} decoding="async" fetchPriority="high" />
           ) : (
             <picture>
-              {/* object-fit: cover crops the 640x552 photo to a square, so it is drawn about 1.16x the box width. */}
+              {/* object-fit: cover crops the 640x553 photo to a square, so it is drawn about 1.16x the box width. */}
               <source srcSet="/images/palash_roy_headshot-200w.webp 200w, /images/palash_roy_headshot-240w.webp 240w, /images/palash_roy_headshot-480w.webp 480w, /images/palash_roy_headshot.webp 640w" sizes="(min-width: 768px) 200px, 96px" type="image/webp" />
               <img src="/images/palash_roy_headshot.jpg" alt={photoAlt} width={200} height={200} className="hero-photo" decoding="async" fetchPriority="high" />
             </picture>

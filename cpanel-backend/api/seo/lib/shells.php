@@ -61,7 +61,11 @@ function app_clip_desc(string $s, int $n = 158): string
     if (js_len($t) <= $n) return $t;
     return jreplace('/[,;:.]$/', '', js_slice($t, 0, js_last_index_of($t, ' ', $n - 1)), false) . '…';
 }
-/** App.tsx fmtDate(): "November 21, 2026" */
+/**
+ * App.tsx fmtDate(), without any date parsing (so no time zone can move the day):
+ * "2026-11-21" -> "November 21, 2026", "2026-11" -> "November 2026", "2026" -> "2026", anything else
+ * (or an impossible day or month) is shown as written.
+ */
 function app_fmt_date($d): string
 {
     if (!js_truthy($d)) return '';
@@ -69,11 +73,13 @@ function app_fmt_date($d): string
     $M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $s, $m)) {
         if (!checkdate((int)$m[2], (int)$m[3], (int)$m[1])) return $s;
-        return $M[(int)$m[2] - 1] . ' ' . (int)$m[3] . ', ' . (int)$m[1];
+        return $M[(int)$m[2] - 1] . ' ' . (int)$m[3] . ', ' . $m[1];
     }
-    $t = strtotime($s . (preg_match('/^\d{4}-\d{2}$/D', $s) ? '-01' : ''));
-    if ($t === false) return $s;
-    return $M[(int)gmdate('n', $t) - 1] . ' ' . gmdate('j', $t) . ', ' . gmdate('Y', $t);
+    if (preg_match('/^(\d{4})-(\d{2})$/D', $s, $m)) {
+        $mo = (int)$m[2];
+        return $mo >= 1 && $mo <= 12 ? $M[$mo - 1] . ' ' . $m[1] : $s;
+    }
+    return $s;
 }
 function app_yt_id(string $u): ?string
 {
@@ -223,7 +229,8 @@ function app_render_markdown($md): string
             $yid = app_yt_id($solo);
             if ($yid !== null) {
                 $b .= '<div class="relative w-full my-6 overflow-hidden rounded border border-[var(--c-border)] bg-black" style="aspect-ratio: 16 / 9;"><iframe class="absolute inset-0 w-full h-full" src="https://www.youtube-nocookie.com/embed/' . dom_attr($yid) . '" title="YouTube video" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen=""></iframe></div>';
-            } elseif (jtest('/\.pdf(\?|#|$)/i', $solo)) {
+            } elseif (jtest('/\.pdf(\?|#|$)/i', $solo) && jtest('/^https:\/\/palashroy\.me(?=[\/?#]|$)/i', $solo)) {
+                // Only the site's own PDFs are embedded (the page's CSP allows no other frames); others are plain links.
                 $b .= '<div class="my-6"><div class="overflow-hidden rounded border border-[var(--c-border)] bg-[var(--c-surface)]" style="height: 80vh; max-height: 900px;"><iframe src="' . dom_attr($solo) . '" title="PDF document" class="w-full h-full" loading="lazy"></iframe></div><a href="' . dom_attr($solo) . '" target="_blank" rel="noopener noreferrer" class="inline-block mt-2 small">Open or download the PDF</a></div>';
             } elseif (jtest('/\.(png|jpe?g|gif|webp|svg|avif)(\?|#|$)/i', $solo)) {
                 $b .= '<figure class="my-6"><img src="' . dom_attr($solo) . '" alt="" class="w-full rounded border border-[var(--c-border)]" loading="lazy"></figure>';
@@ -252,7 +259,7 @@ function app_post_list(array $posts): string
     foreach ($posts as $p) {
         $cover = js_get($p, 'cover');
         $o .= '<li class="post-item">' . (js_truthy($cover) ? '<img src="' . dom_attr(js_string($cover)) . '" alt="' . dom_attr(app_cover_alt($p)) . '"' . app_cover_srcset($p, '120px') . ' loading="lazy" decoding="async" width="160" height="100" class="post-thumb">' : '')
-            . '<div class="min-w-0">' . app_post_meta($p) . '<h2 class="post-title"><a href="' . dom_attr('/blog/' . app_eslug($p) . '/') . '">' . dom_text(app_no_emoji(js_get($p, 'title'))) . '</a></h2>'
+            . '<div class="min-w-0">' . app_post_meta($p) . '<h2 class="post-title"><a href="' . dom_attr('/blog/' . encode_uri_component(app_eslug($p)) . '/') . '">' . dom_text(app_no_emoji(js_get($p, 'title'))) . '</a></h2>'
             . (js_truthy(js_get($p, 'summary')) ? '<p class="muted small m-0" style="max-width: 68ch;">' . dom_text(app_no_emoji(js_get($p, 'summary'))) . '</p>' : '') . '</div></li>';
     }
     return $o . '</ul>';
@@ -384,13 +391,26 @@ function shell_set_head(string $html, string $title, string $url, string $desc, 
     return $html;
 }
 
-/** Published posts as the React blog list shows them (newest first, plain string order). */
+/**
+ * Published posts as the React blog list shows them (newest first, plain string order). A post whose
+ * address cannot be served (seo_blog_slug_ok) is left out, as on every other page.
+ */
 function app_published_posts(array $content): array
 {
-    $all = js_filter(SeoGen::items($content['blog'] ?? ['items' => []]), fn($p) => js_truthy($p) && (js_truthy(js_get($p, 'slug')) || js_truthy(js_get($p, 'title'))));
-    return js_sort(js_filter($all, fn($p) => !app_is_draft($p)), fn($a, $b) => strcmp(js_string(js_get($b, 'date') ?? ''), js_string(js_get($a, 'date') ?? '')));
+    $all = js_filter(app_all_posts($content), fn($p) => !app_is_draft($p) && seo_blog_slug_ok(app_eslug($p)));
+    return js_sort($all, fn($a, $b) => strcmp(js_string(js_get($b, 'date') ?? ''), js_string(js_get($a, 'date') ?? '')));
 }
+/** All posts with an address, drafts included. Two posts with the same address: the first one wins (React's find()). */
 function app_all_posts(array $content): array
 {
-    return js_filter(SeoGen::items($content['blog'] ?? ['items' => []]), fn($p) => js_truthy($p) && (js_truthy(js_get($p, 'slug')) || js_truthy(js_get($p, 'title'))));
+    $out = [];
+    $seen = [];
+    foreach (SeoGen::items($content['blog'] ?? ['items' => []]) as $p) {
+        if (!js_truthy($p) || !(js_truthy(js_get($p, 'slug')) || js_truthy(js_get($p, 'title')))) continue;
+        $s = app_eslug($p);
+        if (isset($seen[$s])) continue;
+        $seen[$s] = true;
+        $out[] = $p;
+    }
+    return $out;
 }

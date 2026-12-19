@@ -1,7 +1,7 @@
 <?php
 /**
  * Front controller for the live public pages (palash-portfolio/public/.htaccess rule 3b sends the
- * generated URLs here): /, /publications/…, /faq/, /about/, /photos/, /blog/…, sitemap.xml, llms.txt,
+ * generated URLs here): /, /publications/… (and each paper's PDF at /publications/<slug>/<file name>), /faq/, /about/, /photos/, /blog/…, sitemap.xml, llms.txt,
  * llms-full.txt and the Markdown copies, rendered from the database by lib/gen.php (a port of
  * scripts/generate-seo.mjs) and cached in api/cache/seo/.
  *
@@ -32,6 +32,8 @@ $route = ['none' => true];
 set_error_handler(function ($no, $str, $file, $line) { if (!(error_reporting() & $no)) return false; throw new ErrorException($str, 0, $no, $file, $line); });
 try {
     $route = seo_route($path);
+    // A paper PDF while the live pages are switched off (/.seo-static): from the build's map, nothing rendered.
+    if (isset($route['pdf']) && is_file($docroot . '/.seo-static')) throw new SeoStatic('live pages switched off');
     $build = seo_build($docroot, $why);
     if (!$build) throw new SeoStatic($why);
     if (seo_cache_dir() === '') throw new SeoStatic('no private writable cache folder');
@@ -54,7 +56,7 @@ try {
             $ix = null;
         }
         if (!$ix) {
-            $prev = seo_previous_version($key);
+            $prev = seo_previous_version($key, (string)($build['manifest']['hash'] ?? ''));
             if (!$prev) throw new RuntimeException('render failed and no earlier version is cached');
             [$key, $ix, $mode] = [$prev['key'], $prev['index'], 'stale'];
         }

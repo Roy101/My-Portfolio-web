@@ -49,11 +49,13 @@ final class SeoGen
     private string $PUBS_LASTMOD = '', $HOME_LASTMOD = '';
     private array $softwareItems = [];
     private array $HEADSHOTS = [], $PERSON_IMAGES = [];
+    private $socialsJson = null;
     private array $awards = [], $KNOWS = [], $IN_THE_NEWS = [], $NEWS_ARTICLES = [];
     private string $PERSON_DESC = '';
     private array $websiteNode = [];
     private bool $SHOW_PROMPT = true;
     private array $NAV_ITEMS = [], $ON_HOME = [], $FOOTER_ON_HOME = [], $profileLinks = [], $FOOTER_PAGES = [];
+    private string $PUBS_LABEL = '';
     private string $TOOLS_LABEL = '', $COPYRIGHT = '', $VISIT_URL = '';
     private array $themesUsed = [], $areasUsed = [], $mlUsed = [];
     private array $teachRows = [], $researchRows = [], $talks = [], $nominations = [], $serviceRows = [], $newsRows = [];
@@ -64,7 +66,7 @@ final class SeoGen
     // identity / SEO texts (resolveIdentity, mirrors the "identity and SEO texts" block of generate-seo.mjs)
     private array $identity = [], $SEO = [], $IDS = [], $ALT_NAMES = [], $AFFILIATION = [], $MEMBER_OF = [], $ALUMNI_OF = [], $PRON = [], $KNOWS_SEED = [], $PHOTO_SET = [];
     private string $GIVEN = '', $ADDITIONAL = '', $FAMILY = '', $PUBLISHED_AS = '', $LLMS_AS = '', $JOB_TITLE = '', $SUMMARY_TEXT = '', $LABS_LINE = '', $DISAMBIGUATION = '';
-    private string $YEARV = '', $PHOTO_ALT = '', $OG_IMAGE = '', $OG_ALT = '', $CV_NAV = '', $CV_FOOT = '';
+    private string $YEARV = '', $PHOTO_ALT = '', $OG_IMAGE = '', $OG_ALT = '', $CV_NAV = '', $CV_FOOT = '', $OG_SRC = '', $OG_TYPE = '', $SHORT_NAME = '';
     private bool $CV_IS_PDF = false;
     /** normalized extra spellings of the owner (isOwner) */
     private static array $OWNER_SET = [];
@@ -253,9 +255,10 @@ final class SeoGen
         $x = js_is_object($pages) ? js_get($pages, $pg) : null;
         return js_is_object($x) ? self::idStr(js_get($x, $f)) : '';
     }
+    /** {email} becomes EM_MARK (U+E000), which emFill() turns into the scrambled email link: never the plain address. */
     private function fillTokens($t): string
     {
-        $m = ['name' => $this->NAME, 'orcid' => $this->ORCID, 'publishedAs' => $this->PUBLISHED_AS, 'email' => $this->EMAIL, 'year' => $this->YEARV];
+        $m = ['name' => $this->NAME, 'orcid' => $this->ORCID, 'publishedAs' => $this->PUBLISHED_AS, 'email' => $this->EMAIL !== '' ? self::EM_MARK : '', 'year' => $this->YEARV];
         return preg_replace_callback('/\{(name|orcid|publishedAs|year|email)\}/', fn($x) => $m[$x[1]], str($t)) ?? str($t);
     }
     /** mirrors the "identity and SEO texts" block of generate-seo.mjs */
@@ -349,6 +352,13 @@ final class SeoGen
         $this->OG_IMAGE = $og !== '' ? $this->abs($this->encPath($og)) : $this->IMAGE;
         $oa = self::idStr(js_get($this->SEO, 'imageAlt'));
         $this->OG_ALT = $oa !== '' ? $oa : 'Photograph of ' . $this->NAME;
+        // The file behind OG_IMAGE: its size and type for og:image:width/height/type (OG_SRC / OG_TYPE in generate-seo.mjs).
+        $this->OG_SRC = $og !== '' ? $og : '/images/palash_roy_headshot.jpg';
+        $em = jmatch('/\.([a-z]+)(?:[?#]|$)/i', $this->OG_SRC);
+        $this->OG_TYPE = $em ? (['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif'][js_lower($em[1])] ?? '') : '';
+        // SHORT_NAME: the first Latin-script alternate name that is not the name itself.
+        $this->SHORT_NAME = '';
+        foreach ($this->ALT_NAMES as $n) if (preg_match("/^[\p{Latin} .,'-]+\$/u", $n) && $n !== $this->NAME) { $this->SHORT_NAME = $n; break; }
     }
     private function safeUrl($u): string { return jtest('/^(https?:\/\/|\/(?![\/\\\\]))/i', str($u)) ? str($u) : ''; }
 
@@ -486,7 +496,8 @@ final class SeoGen
         $rel = js_is_array($g('relevant_to')) ? $g('relevant_to') : [];
         return [
             'raw' => $p, 'index' => $i, 'title' => $title, 'slug' => $slug, 'type' => $type, 'doi' => $doi, 'arxiv' => $arxiv, 'pdf' => $pdf,
-            'year' => str($g('year')), 'date' => str($g('published_date')) !== '' ? str($g('published_date')) : str($g('year')),
+            // published_date counts only as a real day (2026-07-15); anything else falls back to the year (a warning says so).
+            'year' => str($g('year')), 'date' => self::isoDay($g('published_date')) !== '' ? self::isoDay($g('published_date')) : str($g('year')),
             'venue' => str($g('venue')), 'venueFull' => str($g('venue_full')) !== '' ? str($g('venue_full')) : str($g('venue')), 'venueShort' => $venueShort,
             'publisher' => str($g('publisher')), 'volume' => str($g('volume')), 'issue' => str($g('issue')), 'issn' => str($g('issn')),
             'firstPage' => str($g('first_page')) !== '' ? str($g('first_page')) : (($fp !== null && $fp !== '' && preg_match('/^\d+$/D', $fp)) ? $fp : ''),
@@ -499,6 +510,8 @@ final class SeoGen
             'dissertationName' => $diss, 'inSupportOf' => $inSup,
             'tags' => $tags, 'ml' => $ml, 'equal' => $equal, 'bibtex' => str($g('bibtex')), 'track' => str($g('track')), 'themes' => $themes,
             'myRole' => self::stripEmoji($g('my_role')), 'venueRank' => self::stripEmoji($g('venue_rank')),
+            // status "accepted": not yet in the proceedings ("Accepted, to appear in ..."); seo_description: the owner's meta description.
+            'accepted' => js_lower(str($g('status'))) === 'accepted', 'seoDesc' => self::stripEmoji($g('seo_description')),
             'displayKeywords' => self::listField($g('display_keywords')),
             'url' => $this->SITE . '/publications/' . (str($g('slug')) !== '' ? str($g('slug')) : self::slugify($title)) . '/',
         ];
@@ -540,6 +553,7 @@ final class SeoGen
         $this->about = self::obj($this->readJson('about', []));
         $socialsJson = self::obj($this->readJson('socials', []));
         $this->socials = js_is_array(js_get($socialsJson, 'links')) ? $socialsJson['links'] : [];
+        $this->socialsJson = $socialsJson;
         $hl = [];
         foreach (self::items($this->readJson('highlights', ['items' => []])) as $h) {
             if (is_array($h) && jtest("/^People's Choice Best Paper Award and Student Encouragement Award/i", str(js_get($h, 'title')))) {
@@ -548,11 +562,17 @@ final class SeoGen
             } else $hl[] = $h;
         }
         $this->highlights = $hl;
-        $bp = js_filter(self::items($this->readJson('blog', ['items' => []])), function ($p) {
-            if (!js_truthy($p)) return false;
+        // Two posts with the same address: the first one in the list wins everywhere (drafts included).
+        $bp = [];
+        $seenSlug = [];
+        foreach (self::items($this->readJson('blog', ['items' => []])) as $p) {
+            if (!js_truthy($p) || !(js_truthy(js_get($p, 'slug')) || js_truthy(js_get($p, 'title')))) continue;
+            $s = $this->postSlug($p);
+            if (isset($seenSlug[$s])) continue;
+            $seenSlug[$s] = true;
             $d = js_lower(str(js_get($p, 'draft')));
-            return (js_truthy(js_get($p, 'slug')) || js_truthy(js_get($p, 'title'))) && !(js_get($p, 'draft') === true || $d === 'yes' || $d === 'true' || $d === '1');
-        });
+            if (!(js_get($p, 'draft') === true || $d === 'yes' || $d === 'true' || $d === '1')) $bp[] = $p;
+        }
         $bp = js_filter($bp, fn($p) => seo_blog_slug_ok($this->postSlug($p)));
         $this->blogPosts = js_sort($bp, fn($a, $b) => js_locale_compare(str(js_get($b, 'date')), str(js_get($a, 'date'))));
         $this->footer = self::obj($this->readJson('footer', []));
@@ -599,14 +619,16 @@ final class SeoGen
 
         // documents
         $docs = [];
-        foreach (self::items($this->readJson('documents', ['items' => []])) as $d) {
+        $docRows = self::items($this->readJson('documents', ['items' => []]));
+        foreach ($docRows as $d) {
             if (!js_truthy($d) || $this->safeUrl(js_get($d, 'url')) === '' || js_get($d, 'hidden') === true || jtest('/^(true|yes|1)$/i', str(js_get($d, 'hidden')))) continue;
             $kind = str(js_get($d, 'kind')) !== '' ? str(js_get($d, 'kind')) : 'other';
             $label = self::stripEmoji(js_get($d, 'label'));
             if ($label === '') $label = $S['DOC_LABELS'][str(js_get($d, 'kind'))] ?? 'Document';
             $docs[] = ['kind' => $kind, 'url' => $this->safeUrl(js_get($d, 'url')), 'label' => $label];
         }
-        if ($this->safeUrl(js_get($this->settings, 'resumeUrl')) !== '' && !js_some($docs, fn($d) => $d['kind'] === 'cv')) array_unshift($docs, ['kind' => 'cv', 'url' => $this->safeUrl(js_get($this->settings, 'resumeUrl')), 'label' => 'CV']);
+        // settings.resumeUrl is the CV only when there is no CV row at all (a hidden or empty one means no CV).
+        if ($this->safeUrl(js_get($this->settings, 'resumeUrl')) !== '' && !js_some($docRows, fn($d) => js_truthy($d) && str(js_get($d, 'kind')) === 'cv')) array_unshift($docs, ['kind' => 'cv', 'url' => $this->safeUrl(js_get($this->settings, 'resumeUrl')), 'label' => 'CV']);
         $this->documents = $docs;
         $this->cvDoc = js_find($docs, fn($d) => $d['kind'] === 'cv') ?? js_find($docs, fn($d) => $d['kind'] === 'resume');
 
@@ -664,6 +686,8 @@ final class SeoGen
             $af = js_get($p['raw'], 'authors_full');
             if (!js_is_array($af) || !count($af)) $this->warn("$label has no authors_full; using the abbreviated author string");
             if ($p['abstract'] === '') $this->warn("$label has no abstract (Google Scholar needs a visible abstract)");
+            $pd = str(js_get($p['raw'], 'published_date'));
+            if ($pd !== '' && self::isoDay(js_get($p['raw'], 'published_date')) === '') $this->warn("$label published_date \"$pd\" is not a date like 2026-07-15, so the year is used");
         }
         $this->slugs = array_values(array_unique(array_map(fn($p) => $p['slug'], $pubs)));
         foreach ($this->faqItems as $f) {
@@ -698,7 +722,8 @@ final class SeoGen
             return $hs;
         };
         $hs = $list([$this->safeUrl($this->PHOTO_SET['jpg'] ?? ''), $this->safeUrl(js_get($this->hero, 'photo')), $this->safeUrl(js_get($this->about, 'photo'))]);
-        if (!$hs) $hs = $list(['/images/palash_roy_headshot.jpg', '/images/palash_roy.jpg', '/images/palash_ranjan_roy.jpg']);
+        // Without one, only the main headshot (one face for Person.image on every page).
+        if (!$hs) $hs = $list(['/images/palash_roy_headshot.jpg']);
         $this->HEADSHOTS = $hs;
         $this->PERSON_IMAGES = array_map(function ($h) {
             $extra = ['caption' => $this->NAME];
@@ -736,12 +761,12 @@ final class SeoGen
         }
         $blogGraphPerson = $this->personNode(true); unset($blogGraphPerson['mainEntityOfPage']);
         $blogGraph = ['@context' => 'https://schema.org', '@graph' => [$this->websiteNode, $blogGraphPerson, $this->breadcrumbLd([['Home', $this->SITE . '/'], ['Blog', $this->SITE . '/blog/']])]];
-        $postBySlugLast = [];
-        foreach ($this->blogPosts as $b) $postBySlugLast[$this->postSlug($b)] = $b; // new Map(): the last entry wins
+        $postBySlug = [];
+        foreach ($this->blogPosts as $b) $postBySlug[$this->postSlug($b)] = $b; // slugs are unique here (first post wins)
         foreach ($shells as $rel => $html) {
             if (!preg_match('#^blog/(?:(.+)/)?index\.html$#', $rel, $m)) continue;
             $r = $m[1] ?? '';
-            $post = ($r !== '' && strpos($r, '/') === false) ? ($postBySlugLast[$r] ?? null) : null;
+            $post = ($r !== '' && strpos($r, '/') === false) ? ($postBySlug[$r] ?? null) : null;
             $html = $this->injectGraph($html, $post ? $this->postGraph($post, $r) : $blogGraph);
             $html = $this->shareImage($html);
             if ($post) $html = $this->postHead($html, $post);
@@ -844,12 +869,15 @@ final class SeoGen
             $this->awards[] = implode(', ', js_filter([$name, $orgShort], fn($x) => $x !== '')) . ($y !== '' ? ' ' . $y : '');
         }
     }
+    /** knowsKey() in generate-seo.mjs: the same topic in other capitals or with "&" for "and". */
+    private static function knowsKey(string $k): string { return js_trim(jreplace('/\s+/', ' ', str_replace('&', ' and ', js_lower($k)))); }
     private function buildKnows(): void
     {
-        $out = $this->KNOWS_SEED;
+        $out = [];
         $usedTags = []; $usedMl = [];
         foreach ($this->pubs as $p) { foreach ($p['tags'] as $t) $usedTags[js_lower($t)] = 1; foreach ($p['ml'] as $t) $usedMl[js_lower($t)] = 1; }
-        $push = function ($k) use (&$out) { if ($k === '' || $k === null) return; foreach ($out as $x) if (js_lower($x) === js_lower($k)) return; $out[] = $k; };
+        $push = function ($k) use (&$out) { if ($k === '' || $k === null) return; foreach ($out as $x) if (self::knowsKey($x) === self::knowsKey($k)) return; $out[] = $k; };
+        foreach ($this->KNOWS_SEED as $k) $push($k);
         foreach ($this->TAG_VOCAB as $v) {
             if ($v['label'] === '' || $v['label'] === $v['tag']) continue;
             if (!in_array($v['tag'], $this->S['UMBRELLA_TAGS'], true) && !isset($usedTags[js_lower($v['tag'])])) continue;
@@ -866,30 +894,69 @@ final class SeoGen
         foreach (js_is_array($itn) ? $itn : [] as $n) {
             $e = ['title' => self::stripEmoji(js_get($n, 'title')), 'url' => jtest('/^https?:\/\//i', str(js_get($n, 'url'))) ? str(js_get($n, 'url')) : '', 'publisher' => self::stripEmoji(js_get($n, 'publisher')),
                 'date' => self::isoDay(js_get($n, 'date')), 'kind' => js_lower(str(js_get($n, 'kind'))) === 'profile' ? 'profile' : 'article'];
-            if ($e['title'] !== '' && $e['url'] !== '') $list[] = $e;
+            if ($e['title'] === '' || $e['url'] === '') continue;
+            if (self::newsOrigin($e['url']) === null) { $this->warn('In the news "' . self::clip($e['title'], 60) . '": the address "' . $e['url'] . '" is not a valid web address, so it is left out'); continue; }
+            $list[] = $e;
         }
         $this->IN_THE_NEWS = $list;
         $arts = js_sort(js_filter($list, fn($n) => $n['kind'] === 'article' && $n['date'] !== ''), fn($a, $b) => js_locale_compare($b['date'], $a['date']));
         $this->NEWS_ARTICLES = array_map(function ($n) {
             $o = ['@type' => 'NewsArticle', 'headline' => self::clip($n['title'], 110), 'url' => $n['url'], 'datePublished' => $n['date']];
-            if ($n['publisher'] !== '') $o['publisher'] = ['@type' => 'Organization', 'name' => $n['publisher'], 'url' => js_origin($n['url']) . '/'];
+            if ($n['publisher'] !== '') $o['publisher'] = ['@type' => 'Organization', 'name' => $n['publisher'], 'url' => self::newsOrigin($n['url']) . '/'];
             return $o;
         }, $arts);
     }
+    /**
+     * new URL(u).origin for an "In the news" address, or null when it is not a web address with a real
+     * host name (same rule as NEWS_URL_RE / newsUrlOk in scripts/generate-seo.mjs).
+     */
+    private static function newsOrigin(string $u): ?string
+    {
+        $m = jmatch('/^(https?):\/\/((?:[a-z0-9_-]+\.)*[a-z][a-z0-9_-]*)(?::(\d{1,5}))?(?:[\/?#].*)?$/i', $u);
+        if (!$m) return null;
+        $scheme = strtolower($m[1]);
+        $host = strtolower($m[2]);
+        if (($m[3] ?? null) !== null) {
+            $port = (int)$m[3];
+            if ($port > 65535) return null;
+            if (!(($scheme === 'http' && $port === 80) || ($scheme === 'https' && $port === 443))) $host .= ':' . $port;
+        }
+        return $scheme . '://' . $host;
+    }
+    private function imageFallback(): array { return ['@type' => 'ImageObject', 'url' => $this->IMAGE, 'contentUrl' => $this->IMAGE, 'caption' => $this->NAME]; }
+    /** About.json "glance" facts (strings or {icon, text}), as GLANCE in generate-seo.mjs. */
+    private function glance(): array
+    {
+        $g = js_get($this->about, 'glance');
+        return js_filter(array_map(fn($x) => self::stripEmoji(is_string($x) ? $x : (js_is_object($x) ? js_get($x, 'text') : '')), js_is_array($g) ? $g : []), fn($x) => $x !== '');
+    }
+    /** WORK_LOCATION in generate-seo.mjs: only when the content itself names Saskatoon. */
+    private function workLocation(): ?array
+    {
+        $paras = js_get($this->about, 'paragraphs');
+        foreach (array_merge($this->glance(), js_is_array($paras) ? $paras : []) as $t) if (jtest('/saskatoon/i', str($t))) return ['@type' => 'Place', 'name' => 'Saskatoon, Saskatchewan, Canada'];
+        return null;
+    }
+    // full: the whole profile. Otherwise the medium node of the paper, list and FAQ pages (as in generate-seo.mjs).
     private function personNode(bool $full = true): array
     {
         $base = ['@type' => 'Person', '@id' => $this->PERSON_ID, 'name' => $this->NAME, 'url' => $this->SITE . '/'];
-        if (!$full) return $base + ['identifier' => ['@type' => 'PropertyValue', 'propertyID' => 'ORCID', 'value' => $this->ORCID], 'sameAs' => ['https://orcid.org/' . $this->ORCID]];
+        if (!$full) return $base + [
+            'alternateName' => $this->ALT_NAMES, 'image' => $this->PERSON_IMAGES[0] ?? $this->imageFallback(), 'jobTitle' => $this->JOB_TITLE, 'affiliation' => $this->AFFILIATION,
+            'identifier' => array_map(fn($i) => ['@type' => 'PropertyValue'] + $i, $this->IDS), 'sameAs' => $this->sameAsList(),
+        ];
         $n = $base + [
             'givenName' => $this->GIVEN, 'additionalName' => $this->ADDITIONAL, 'familyName' => $this->FAMILY,
             'alternateName' => $this->ALT_NAMES,
             'description' => $this->PERSON_DESC,
             'jobTitle' => $this->JOB_TITLE,
-            'image' => $this->PERSON_IMAGES ?: [['@type' => 'ImageObject', 'url' => $this->IMAGE, 'contentUrl' => $this->IMAGE, 'caption' => $this->NAME]],
+            'image' => $this->PERSON_IMAGES ?: [$this->imageFallback()],
             'affiliation' => $this->AFFILIATION,
             'memberOf' => $this->MEMBER_OF,
             'alumniOf' => $this->ALUMNI_OF,
         ];
+        $wl = $this->workLocation();
+        if ($wl) $n['workLocation'] = $wl;
         if ($this->NEWS_ARTICLES) $n['subjectOf'] = $this->NEWS_ARTICLES;
         $n['award'] = $this->awards;
         $n['knowsAbout'] = $this->KNOWS;
@@ -996,7 +1063,7 @@ final class SeoGen
     // mirrors postGraph()
     public function postGraph($b, string $slug): array
     {
-        $url = $this->SITE . '/blog/' . $slug . '/';
+        $url = $this->SITE . '/blog/' . encode_uri_component($slug) . '/';
         $cover = $this->absUrl(js_get($b, 'cover'));
         $tags = js_filter(array_map(fn($t) => js_trim(self::stripEmoji(js_sv($t))), js_is_array(js_get($b, 'tags')) ? js_get($b, 'tags') : explode(',', str(js_get($b, 'tags')))), fn($x) => $x !== '');
         $person = $this->personNode(true); unset($person['mainEntityOfPage']);
@@ -1052,24 +1119,38 @@ final class SeoGen
     }
     private function buildNav(): void
     {
-        $this->NAV_ITEMS = [
-            ['research', $this->hn(['research', 'about'], 'Research', '/^(about|home)$/i'), '/#research'],
-            ['publications', $this->hn(['publications', 'portfolio'], 'Publications', '/^portfolio$/i'), '/publications/'],
-            ['experience', $this->hn(['experience'], 'Experience'), '/#experience'],
-        ];
+        // Hidden homepage sections get no link (same rule as SECTIONS_HIDDEN / homeHidden in generate-seo.mjs).
+        $hid = $this->readJson('sectionsHidden', null);
+        $hid = js_is_array($hid) ? array_map('strval', $hid) : ['pictures', 'references'];
+        $homeHidden = fn($k, $src) => in_array($k, $hid, true) || count(array_filter($src, fn($x) => !in_array($x, $hid, true))) === 0;
+        $research = $this->hn(['research', 'about'], 'Research', '/^(about|about me|bio|biography|home)$/i');
+        $this->PUBS_LABEL = $this->hn(['publications', 'portfolio'], 'Publications', '/^portfolio$/i');
+        $hideR = $homeHidden('research', ['about']);
+        $hideE = $homeHidden('experience', ['about', 'leadership', 'service']);
+        $hideC = $homeHidden('contact', ['consultation', 'contact']);
+        $this->NAV_ITEMS = [];
+        if (!$hideR) $this->NAV_ITEMS[] = ['research', $research, '/#research'];
+        // About links to /about/ (its own page) and is always there (owner decision 2026-12-19).
+        $this->NAV_ITEMS[] = ['about', $this->hnav('aboutPage', 'About'), '/about/'];
+        $this->NAV_ITEMS[] = ['publications', $this->PUBS_LABEL, '/publications/'];
+        if (!$hideE) $this->NAV_ITEMS[] = ['experience', $this->hn(['experience'], 'Experience'), '/#experience'];
         if ($this->BLOG_SHOWN) $this->NAV_ITEMS[] = ['blog', $this->hn(['blog'], 'Blog'), '/blog/'];
-        $this->NAV_ITEMS[] = ['contact', $this->hn(['contact'], 'Contact', '/^collaborate$/i'), '/#contact'];
-        $this->TOOLS_LABEL = $this->hn(['software'], 'Tools & Benchmarks', '/^software\b/i');
+        if (!$hideC) $this->NAV_ITEMS[] = ['contact', $this->hn(['contact'], 'Contact', '/^collaborate$/i'), '/#contact'];
+        $this->TOOLS_LABEL = $this->hn(['software'], 'Tools and benchmarks', '/^software\b/i');
         $on = [];
-        if ($this->softwareItems) $on[] = ['Software', $this->TOOLS_LABEL, '/#software'];
-        if (js_some($this->highlights, fn($h) => js_truthy($h) && self::stripEmoji(js_get($h, 'title')) !== '' && !self::isNom($h))) $on[] = ['Awards', $this->hn(['awards', 'highlights'], 'Awards'), '/#awards'];
-        if (self::items($this->readJson('news', ['items' => []]))) $on[] = ['News', $this->hn(['news'], 'News'), '/#news'];
+        if (self::items($this->readJson('news', ['items' => []])) && !$homeHidden('news', ['news'])) $on[] = ['News', $this->hn(['news'], 'News'), '/#news'];
+        if ($this->EDU && !$homeHidden('education', ['about'])) $on[] = ['Education', $this->hn(['education'], 'Education'), '/#education'];
+        if ($this->softwareItems && !$homeHidden('tools', ['software'])) $on[] = ['Software', $this->TOOLS_LABEL, '/#software'];
+        if (js_some($this->highlights, fn($h) => js_truthy($h) && self::stripEmoji(js_get($h, 'title')) !== '' && !self::isNom($h)) && !$homeHidden('awards', ['highlights'])) $on[] = ['Awards', $this->hn(['awards', 'highlights'], 'Awards'), '/#awards'];
         $this->ON_HOME = $on;
-        $f = [['research', $this->NAV_ITEMS[0][1], '/#research'], ['publications', $this->NAV_ITEMS[1][1], '/#publications']];
+        $f = [];
+        foreach ($on as $x) if ($x[0] === 'News' || $x[0] === 'Education') $f[] = $x;
+        if (!$hideR) $f[] = ['research', $research, '/#research'];
+        if (!$homeHidden('publications', ['portfolio'])) $f[] = ['publications', $this->PUBS_LABEL, '/#publications'];
         foreach ($on as $x) if ($x[0] === 'Software') $f[] = $x;
-        $f[] = ['experience', $this->hn(['experience'], 'Experience'), '/#experience'];
-        foreach ($on as $x) if ($x[0] !== 'Software') $f[] = $x;
-        $f[] = ['contact', $this->hn(['contact'], 'Contact', '/^collaborate$/i'), '/#contact'];
+        if (!$hideE) $f[] = ['experience', $this->hn(['experience'], 'Experience'), '/#experience'];
+        foreach ($on as $x) if ($x[0] === 'Awards') $f[] = $x;
+        if (!$hideC) $f[] = ['contact', $this->hn(['contact'], 'Contact', '/^collaborate$/i'), '/#contact'];
         $this->FOOTER_ON_HOME = $f;
 
         $rank = function ($k) { $i = js_index_of($this->S['PLATFORM_ORDER'], $k); return $i < 0 ? 99 : $i; };
@@ -1082,16 +1163,18 @@ final class SeoGen
             $e = ['k' => $k, 'label' => $label, 'url' => jreplace('/[?&]hl=[a-z-]+$/i', '', str(js_get($s, 'url')), false)];
             if ($e['k'] !== 'email') $pl[] = $e;
         }
-        $pl = js_sort($pl, fn($a, $b) => $rank($a['k']) - $rank($b['k']));
+        if (js_get($this->socialsJson, 'manualOrder') !== true) $pl = js_sort($pl, fn($a, $b) => $rank($a['k']) - $rank($b['k']));
         if (!$pl) {
             foreach ([['scholar', 'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ'], ['orcid', 'https://orcid.org/' . $this->ORCID], ['dblp', 'https://dblp.org/pid/355/4465.html'], ['github', 'https://github.com/Roy101'], ['linkedin', 'https://www.linkedin.com/in/palashranjanroy/']] as [$k, $url])
                 $pl[] = ['k' => $k, 'label' => $this->S['PLATFORM_LABEL'][$k], 'url' => $url];
         }
         $this->profileLinks = $pl;
-        $fp = [[$this->NAV_ITEMS[1][1], '/publications/']];
+        $fp = [[$this->PUBS_LABEL, '/publications/']];
         if ($this->galleryItems) $fp[] = [$this->hnav('photos', 'Photos'), '/photos/'];
         if ($this->faqItems) $fp[] = [$this->hnav('faq', 'Research FAQ'), '/faq/'];
         $fp[] = [$this->hnav('aboutPage', 'About'), '/about/'];
+        // /leadership/ exists only when there is a leadership role (the same rule as the link on /about/).
+        if (self::mergeRoles($this->leadership)) $fp[] = [$this->hnav('leadershipPage', 'Leadership'), '/leadership/'];
         if ($this->BLOG_SHOWN || $this->blogPosts) $fp[] = [$this->hn(['blog'], 'Blog'), '/blog/'];
         $fp[] = [$this->hnav('privacy', 'Privacy'), '/privacy/'];
         $this->FOOTER_PAGES = $fp;
@@ -1100,7 +1183,7 @@ final class SeoGen
     {
         $y = (string)$this->env['year'];
         $c = $this->fillTokens(self::stripEmoji(js_get($this->footer, 'copyright')));
-        $this->COPYRIGHT = self::esc($c !== '' ? $c : '© ' . $y . ' ' . $this->NAME);
+        $this->COPYRIGHT = $this->emFill(self::esc($c !== '' ? $c : '© ' . $y . ' ' . $this->NAME));
         $cv = $this->cvDoc;
         $this->CV_IS_PDF = $cv !== null && jtest('/\.pdf([?#]|$)/i', $cv['url']);
         $n = self::idStr(js_get($this->footer, 'cvNavLabel'));
@@ -1127,6 +1210,16 @@ final class SeoGen
     {
         $enc = base64_encode(strrev($this->EMAIL));
         return '<a href="/#contact" data-em="' . $enc . '">' . $inner . ($inner !== '' ? '<span>' . self::esc($label) . '</span>' : self::esc($label)) . '</a>';
+    }
+    /** EM_MARK -> the email link (emFill in generate-seo.mjs). A link written around {email} ("[mail](mailto:{email})") becomes the email link itself. */
+    private function emFill(string $html): string
+    {
+        if (strpos($html, self::EM_MARK) === false) return $html;
+        $l = $this->emLink('Email');
+        $html = preg_replace_callback('#<a href="[^"]*' . self::EM_MARK . '[^"]*"[^>]*>.*?</a>#s', fn() => $l, $html) ?? $html;
+        // A link with the token in its text: the email link replaces it (never a link inside a link).
+        $html = preg_replace_callback('#<a\b[^>]*>(?:(?!</a>).)*?' . self::EM_MARK . '.*?</a>#s', fn() => $l, $html) ?? $html;
+        return str_replace(self::EM_MARK, $l, $html);
     }
     private function profileLink(array $p): string
     {
@@ -1168,11 +1261,17 @@ final class SeoGen
         $h .= '<meta property="og:title" content="' . self::esc($ogt) . "\">\n";
         $h .= '<meta property="og:description" content="' . self::esc($a['description']) . "\">\n";
         $h .= ($canonical !== '' ? '<meta property="og:url" content="' . self::esc($canonical) . "\">\n" : '') . '<meta property="og:image" content="' . self::esc($this->OG_IMAGE) . "\">\n";
+        $ogSize = $this->localImageSize($this->OG_SRC);
+        if ($ogSize) $h .= '<meta property="og:image:width" content="' . $ogSize['w'] . "\">\n<meta property=\"og:image:height\" content=\"" . $ogSize['h'] . "\">\n";
+        if ($this->OG_TYPE !== '') $h .= '<meta property="og:image:type" content="' . $this->OG_TYPE . "\">\n";
         $h .= '<meta property="og:image:alt" content="' . self::esc($this->OG_ALT) . "\">\n";
+        if ($a['ogType'] === 'profile') $h .= '<meta property="profile:first_name" content="' . self::esc($this->GIVEN) . "\">\n<meta property=\"profile:last_name\" content=\"" . self::esc($this->FAMILY) . "\">\n";
         $h .= "<meta name=\"twitter:card\" content=\"summary\">\n";
         $h .= '<meta name="twitter:title" content="' . self::esc($ogt) . "\">\n";
         $h .= '<meta name="twitter:description" content="' . self::esc($a['description']) . "\">\n";
         $h .= '<meta name="twitter:image" content="' . self::esc($this->OG_IMAGE) . "\">\n";
+        $creator = $this->xHandle();
+        if ($creator !== '') $h .= '<meta name="twitter:creator" content="' . self::esc($creator) . "\">\n";
         $h .= "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n";
         $h .= "<link rel=\"alternate\" type=\"application/atom+xml\" title=\"Blog feed\" href=\"/blog/feed.xml\">\n";
         $h .= "<link rel=\"preload\" href=\"/fonts/source-serif-4-latin-600-normal.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n<link rel=\"preload\" href=\"/fonts/inter-latin-400-normal.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n";
@@ -1241,6 +1340,11 @@ final class SeoGen
     private function tagLi(string $t, string $label): string { return '<li>' . ($label !== '' ? '<abbr title="' . self::esc($label) . '">' . self::esc($t) . '</abbr>' : self::esc($t)) . '</li>'; }
     private function chipsHtml(array $list): string { return $list ? '<ul class="tags" aria-label="Keywords">' . implode('', array_map(fn($t) => $this->tagLi($t, $this->kwLabel($t)), $list)) . "</ul>\n" : ''; }
     private function tagsHtml(array $p, int $max = 4): string { return $this->chipsHtml($this->keywordsOf($p, $max)); }
+    /** Same as topicsText() in scripts/generate-seo.mjs: "Topics: a, b, c" (at most 3) for list views instead of chips. */
+    private function topicsText(array $list): string
+    {
+        return $list ? 'Topics: ' . implode(', ', array_map(fn($t) => $this->kwLabel($t) !== '' ? '<abbr title="' . self::esc($this->kwLabel($t)) . '">' . self::esc($t) . '</abbr>' : self::esc($t), array_slice($list, 0, 3))) : '';
+    }
     private function areasText(array $p): string { return implode(', ', array_map(fn($t) => $this->tagLong($t), $p['tags'])); }
     private function mlText(array $p): string { return implode(', ', array_map(fn($t) => $this->mlLong($t), $p['ml'])); }
     private function venueLine(array $p): string
@@ -1251,16 +1355,102 @@ final class SeoGen
             $parts = [$p['venueFull'], ($p['track'] !== '' || $p['type'] === 'doctoral_symposium') && !js_includes(js_lower($p['venueFull']), js_lower($tr)) ? $tr : '',
                 $p['volume'] !== '' ? 'vol. ' . $p['volume'] . ($p['issue'] !== '' ? ' (' . $p['issue'] . ')' : '') : '', $p['pages'] !== '' ? 'pp. ' . $p['pagesText'] : '', $p['year']];
         }
-        return implode(', ', js_filter($parts, fn($x) => $x !== '' && $x !== false));
+        return $this->acceptedPrefix($p) . implode(', ', js_filter($parts, fn($x) => $x !== '' && $x !== false));
     }
+    private function acceptedPrefix(array $p): string { return $p['accepted'] && $p['type'] !== 'thesis' ? 'Accepted, to appear in ' : ''; }
     private function hwDate(array $p): string { return preg_match('/^\d{4}-\d{2}-\d{2}$/D', $p['date']) ? str_replace('-', '/', $p['date']) : $p['year']; }
     private function shortTitle(array $p): string { $c = js_trim(jsplit('/[:?]/', $p['title'])[0]); return js_len($c) <= 60 ? $c : self::clip($p['title'], 60); }
+    /**
+     * Same as localPdfName() / pdfUrl() in scripts/generate-seo.mjs: a paper's own PDF under /papers/ or /uploads/
+     * is announced as /publications/<slug>/<file name> (serve.php streams it there); a file name outside
+     * [A-Za-z0-9._-], a path with "." / ".." segments, or a PDF on another site keeps its real address.
+     */
+    public static function localPdfName($u): string
+    {
+        $u = str($u);
+        $m = jmatch('/^\/(?:papers|uploads)\/(?:[^\/?#]+\/)*([A-Za-z0-9._-]+\.pdf)$/i', $u);
+        return $m && !jtest('/\/\.\.?(?=\/|$)/', $u) ? $m[1] : '';
+    }
+    private function pdfUrl(array $p): string
+    {
+        $n = jtest('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $p['slug']) ? self::localPdfName($p['pdf']) : '';
+        return $n !== '' ? '/publications/' . $p['slug'] . '/' . $n : $p['pdf'];
+    }
+    /** Papers whose PDF is announced under the paper's address: slug => the file's real site path ("/papers/CTT.pdf"). */
+    public function pdfMap(): array
+    {
+        $out = [];
+        foreach ($this->pubs as $p) if ($p['pdf'] !== '' && $this->pdfUrl($p) !== $p['pdf'] && !isset($out[$p['slug']])) $out[$p['slug']] = $p['pdf'];
+        return $out;
+    }
+    /** Same as relatedPapers() in scripts/generate-seo.mjs: companion first, then papers sharing a theme; at most 3. */
+    private function relatedPapers(array $p): array
+    {
+        $out = [];
+        $add = function ($q) use (&$out, $p) { if ($q['slug'] === $p['slug'] || count($out) >= 3) return; foreach ($out as $x) if ($x['slug'] === $q['slug']) return; $out[] = $q; };
+        $co = $this->companionOf($p);
+        foreach ($this->pubs as $q) if ($this->companionOf($q) === $p['slug'] || ($co !== '' && $co === $q['slug'])) $add($q);
+        $th = js_filter($p['themes'], fn($t) => $t !== 'other-work');
+        foreach ($this->pubs as $q) if (js_some($q['themes'], fn($t) => in_array($t, $th, true))) $add($q);
+        return $out;
+    }
+    private static function endStop(string $t): string { return jtest('/[.!?]$/', $t) ? $t : jreplace('/[,;:]$/', '', $t, false) . '.'; }
+    private static function wordCut(string $t, int $n): string
+    {
+        if (js_len($t) <= $n) return $t;
+        $i = js_last_index_of($t, ' ', $n - 1);
+        return self::endStop(jreplace('/[\s,;:.]+$/', '', js_slice($t, 0, $i > 0 ? $i : $n - 1), false));
+    }
+    private static function sentencesOf($t): array
+    {
+        $out = [];
+        $rest = js_trim(jreplace('/\s+/', ' ', str($t)));
+        while ($rest !== '') { $x = self::firstSentence($rest); $rest = js_trim(js_slice($rest, js_len($x))); $out[] = $x; }
+        return $out;
+    }
+    /**
+     * Same as paperDesc() in scripts/generate-seo.mjs: (1) lead and the first whole sentence that fits
+     * (a sentence that only repeats the award is skipped); (2) else the first sentence of the problem or
+     * abstract alone when 70 to 160 characters; (3) else the lead and a clause cut; (4) else the first
+     * sentence cut at a word boundary with "…". seo_description wins.
+     */
+    private function paperDesc(array $p): string
+    {
+        if ($p['seoDesc'] !== '') return $this->metaDesc($p['seoDesc']);
+        $own = js_some($p['authors'], fn($a) => self::isOwner($a));
+        $by = ($own ? $this->NAME : ($p['authors'][0] ?? $this->NAME)) . (count($p['authors']) > 1 ? ' and co-authors' : '');
+        $pre = js_trim(jsplit('/[:?]/', $p['title'])[0]);
+        $thesis = $p['type'] === 'thesis';
+        $venue = self::venueInline($p['venueShort']);
+        $ip = js_filter([$p['institution'], $p['year']], fn($x) => $x !== '');
+        $lead = $thesis ? $p['dissertationName'] . ' by ' . $by . ($ip ? ' (' . implode(', ', $ip) . ')' : '')
+            : ($p['seoTitle'] !== '' ? $p['seoTitle'] : (js_len($pre) <= 60 ? $pre : $p['title'])) . ($venue !== '' ? ' (' . $venue . ')' : '') . ' by ' . $by;
+        $fits = fn($t) => js_len($lead . ': ' . self::endStop($t)) <= 160;
+        $award = jreplace('/[.\s]+$/', '', js_lower($p['award']), false);
+        $about = fn($t) => js_filter(self::sentencesOf($t), fn($x) => !($award !== '' && js_includes(js_lower($x), $award)));
+        $srcs = $thesis ? [js_find([$p['title'], $p['seoTitle']], fn($t) => $t !== '' && $fits($t)) ?? '', $p['problem'], $p['abstract']] : [$p['problem'], $p['description'], $p['abstract']];
+        foreach ($srcs as $src) {
+            $ss = $about($src);
+            if (!$ss || !$fits($ss[0])) continue;
+            $body = $ss[0];
+            foreach (array_slice($ss, 1) as $x) { if (js_len($lead . ': ' . $body) >= 120 || !$fits($body . ' ' . $x)) break; $body = $body . ' ' . $x; }
+            return self::wordCut($lead . ': ' . self::endStop($body), 160);
+        }
+        foreach ([$p['problem'], $p['abstract']] as $src) {
+            $one = self::endStop($about($src)[0] ?? '');
+            if (js_len($one) >= 70 && js_len($one) <= 160) return $one;
+        }
+        $first = $about(js_or($p['problem'], $p['description'], $p['abstract']))[0] ?? '';
+        $part = jsplit('/,\s(?=(?:and|but|so|or|yet)\s)|;\s/', $first)[0];
+        if ($part !== $first && js_len($part) >= 25 && $fits($part)) return self::wordCut($lead . ': ' . self::endStop($part), 160);
+        return $first !== '' ? $this->metaDesc($first) : self::wordCut(self::endStop($lead), 160);
+    }
     private function linkList(array $p): array
     {
         $l = [];
         $add = function ($label, $u, $aria = null) use (&$l) { if ($u === '' || $u === null || $u === false) return; foreach ($l as $x) if ($x[1] === $u) return; $l[] = [$label, $u, $aria]; };
         // Same order as linkList in scripts/generate-seo.mjs: PDF, arXiv (or full text), Slides, Video, DOI, Replication package.
-        $add('PDF', $p['pdf']);
+        $add('PDF', $p['pdf'] !== '' ? $this->pdfUrl($p) : '');
         $add('arXiv', $p['arxiv'] !== '' ? 'https://arxiv.org/abs/' . $p['arxiv'] : '');
         if ($p['handle'] !== '') {
             $hr = jtest('/hdl\.handle\.net\/10388\//i', $p['handle']) ? 'USask HARVEST' : '';
@@ -1288,7 +1478,7 @@ final class SeoGen
     {
         if ($p['type'] === 'thesis') return '<span class="v"><em>' . self::esc($p['dissertationName']) . '</em></span>, ' . self::esc($p['institution']) . ', ' . self::esc($p['year']);
         $tr = $this->trackOf($p);
-        return '<span class="v"><em>' . self::esc($p['venueFull']) . '</em></span>' . ($tr !== '' && !js_includes(js_lower($p['venueFull']), js_lower($tr)) ? ', ' . self::esc($tr) : '')
+        return $this->acceptedPrefix($p) . '<span class="v"><em>' . self::esc($p['venueFull']) . '</em></span>' . ($tr !== '' && !js_includes(js_lower($p['venueFull']), js_lower($tr)) ? ', ' . self::esc($tr) : '')
             . ($p['volume'] !== '' ? ', vol. ' . self::esc($p['volume']) . ($p['issue'] !== '' ? ' (' . self::esc($p['issue']) . ')' : '') : '')
             . ($p['pages'] !== '' ? ', <span class="nw">pp. ' . self::esc($p['pagesText']) . '</span>' : '') . ', ' . self::esc($p['year'])
             . ($p['publisher'] !== '' ? ' · ' . self::esc($p['publisher']) : '') . ($p['venueRank'] !== '' ? ' · <span class="rank">' . self::esc($p['venueRank']) . '</span>' : '');
@@ -1330,7 +1520,7 @@ final class SeoGen
         $h .= $m('citation_firstpage', $p['firstPage']) . $m('citation_lastpage', $p['lastPage']) . ($p['type'] === 'thesis' ? '' : $m('citation_publisher', $p['publisher']));
         $h .= $m('citation_doi', $p['doi']);
         if ($p['type'] === 'thesis') $h .= $m('citation_public_url', $p['handle']);
-        if ($p['pdf'] !== '') $h .= $m('citation_pdf_url', $this->abs($p['pdf']));
+        if ($p['pdf'] !== '') $h .= $m('citation_pdf_url', $this->abs($this->pdfUrl($p)));
         $h .= $m('citation_abstract_html_url', $p['url']);
         $h .= $m('citation_language', 'en');
         return $h;
@@ -1340,7 +1530,7 @@ final class SeoGen
     {
         $m = jmatch('/^(.+?\?)\s/', $p['title']) ?? jmatch('/^(.+?):\s/', $p['title']);
         $pre = $m ? js_trim((string)$m[1]) : '';
-        $forms = fn($t) => [$t . ' · ' . $p['venueShort'] . ' | ' . $this->NAME, $t . ' · ' . $p['venueShort'], $t . ' | ' . $this->NAME, $t];
+        $forms = fn($t) => array_merge([$t . ' · ' . $p['venueShort'] . ' | ' . $this->NAME], $this->SHORT_NAME !== '' ? [$t . ' · ' . $p['venueShort'] . ' | ' . $this->SHORT_NAME] : [], [$t . ' · ' . $p['venueShort'], $t . ' | ' . $this->NAME, $t]);
         $c = array_merge($p['seoTitle'] !== '' ? $forms($p['seoTitle']) : [], $forms($p['title']), ($pre !== '' && js_len($pre) >= 6) ? $forms($pre) : []);
         foreach ($c as $t) if (js_len($t) <= 60) return $t;
         return self::clip($p['seoTitle'] !== '' ? $p['seoTitle'] : $p['title'], 60);
@@ -1394,7 +1584,8 @@ final class SeoGen
         if (count($eq) > 1) $node['creditText'] = implode(' and ', $eq) . ' contributed equally (co-first authors).';
         if ($p['slides'] !== '') $node['subjectOf'] = ['@type' => 'PresentationDigitalDocument', 'name' => 'Slides: ' . $p['title'], 'url' => $this->abs($p['slides'])];
         if ($p['award'] !== '') $node['award'] = $p['award'];
-        if ($p['pdf'] !== '') $node['encoding'] = ['@type' => 'MediaObject', 'contentUrl' => $this->abs($p['pdf']), 'encodingFormat' => 'application/pdf'];
+        if ($p['pdf'] !== '') $node['encoding'] = ['@type' => 'MediaObject', 'contentUrl' => $this->abs($this->pdfUrl($p)), 'encodingFormat' => 'application/pdf'];
+        if ($this->acceptedPrefix($p) !== '') $node['creativeWorkStatus'] = 'Accepted';
         return $node;
     }
     private function papersOut(): void
@@ -1402,17 +1593,18 @@ final class SeoGen
         foreach ($this->pubs as $p) {
             $links = $this->linkList($p);
             $bib = $this->bibtexFor($p);
-            $desc = $this->metaDesc(js_or($p['problem'], $p['description'], self::firstSentence($p['abstract']), $p['title']));
+            $desc = $this->paperDesc($p);
+            $related = $this->relatedPapers($p);
             $body = "<article>\n<h1>" . self::esc($p['title']) . "</h1>\n<p class=\"authors\">" . $this->authorsHtml($p) . "</p>\n"
                 . $this->eqNoteHtml($p) . '<p class="meta">' . $this->metaLine($p) . "</p>\n"
                 . ($p['award'] !== '' ? '<p class="award">' . self::esc($p['award']) . "</p>\n" : '') . ($p['myRole'] !== '' ? '<p class="small role">Role: ' . self::esc($p['myRole']) . "</p>\n" : '')
-                . $this->tagsHtml($p, 0) . '<p class="small">' . self::esc($this->NAME) . ($this->PUBLISHED_AS !== '' ? ' (published as ' . self::esc($this->PUBLISHED_AS) . ')' : '') . ' · <a href="https://orcid.org/' . $this->ORCID . '">ORCID ' . $this->ORCID . "</a></p>\n"
-                . ($links ? '<ul class="links">' . implode('', array_map(fn($x) => '<li><a href="' . self::esc($x[1]) . '"' . ($x[2] !== null && $x[2] !== '' ? ' aria-label="' . self::esc($x[2]) . '"' : '') . '>' . self::esc($x[0]) . '</a></li>', $links)) . '</ul>' : '') . "\n"
+                . $this->tagsHtml($p, 0)
+                . '<ul class="links">' . implode('', array_map(fn($x) => '<li><a href="' . self::esc($x[1]) . '"' . ($x[2] !== null && $x[2] !== '' ? ' aria-label="' . self::esc($x[2]) . '"' : '') . '>' . self::esc($x[0]) . '</a></li>', $links)) . '<li><a href="#cite">Cite (BibTeX)</a></li></ul>' . "\n"
                 . ($p['abstract'] !== '' ? "<h2>Abstract</h2>\n" . $this->absParas($p['abstract']) : ($p['description'] !== '' ? "<h2>Summary</h2>\n<p>" . self::esc($p['description']) . '</p>' : '')) . "\n"
                 . ($p['problem'] !== '' ? "<h2>Problem addressed</h2>\n<p>" . self::esc($p['problem']) . '</p>' : '') . "\n"
-                . ($p['relevant'] ? "<h2>Relevant to</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($r) => '<li>' . self::esc($r) . '</li>', $p['relevant'])) . '</ul>' : '') . "\n"
-                . "<h2>Cite</h2>\n<pre tabindex=\"0\" aria-label=\"BibTeX\">" . self::esc($bib) . "</pre>\n"
-                . '<p class="small"><a href="/publications/' . $p['slug'] . '/cite.bib" download>Download BibTeX</a> · <a href="/publications/' . $p['slug'] . ".md\">Markdown version</a></p>\n</article>";
+                . ($related ? "<h2>Related papers</h2>\n<ul class=\"plain\">" . implode('', array_map(fn($q) => '<li><a href="/publications/' . $q['slug'] . '/">' . self::esc($q['title']) . '</a>' . self::venueParen($q['venueShort']) . '</li>', $related)) . '</ul>' : '') . "\n"
+                . "<h2 id=\"cite\">Cite</h2>\n<pre tabindex=\"0\" aria-label=\"BibTeX\">" . self::esc($bib) . "</pre>\n"
+                . '<p class="small"><a href="/publications/' . $p['slug'] . '/cite.bib" download>Download BibTeX</a></p>' . "\n</article>";
             $crumbs = '<p class="crumbs"><a href="/">Home</a> / <a href="/publications/">Publications</a> / ' . self::esc($p['venueShort']) . "</p>\n";
             $graph = ['@context' => 'https://schema.org', '@graph' => [$this->articleNode($p), $this->personNode(false), $this->breadcrumbLd([['Home', $this->SITE . '/'], ['Publications', $this->SITE . '/publications/'], [$p['title'], $p['url']]])]];
             $this->write('publications/' . $p['slug'] . '/index.html', $this->page([
@@ -1435,6 +1627,7 @@ final class SeoGen
             . ($p['abstract'] !== '' ? "$H# Abstract\n\n{$p['abstract']}\n" : ($p['description'] !== '' ? "$H# Summary\n\n{$p['description']}\n" : ''))
             . ($p['problem'] !== '' ? "\n$H# Problem addressed\n\n{$p['problem']}\n" : '')
             . ($p['relevant'] ? "\n$H# Relevant to research on\n\n" . implode("\n", array_map(fn($r) => "- $r", $p['relevant'])) . "\n" : '')
+            . (($rel = $this->relatedPapers($p)) ? "\n$H# Related papers\n\n" . implode("\n", array_map(fn($q) => '- [' . $q['title'] . '](' . $q['url'] . ')', $rel)) . "\n" : '')
             . "\n$H# BibTeX\n\n```bibtex\n$bib\n```\n";
     }
 
@@ -1480,6 +1673,16 @@ final class SeoGen
         $n = $sw ? self::stripEmoji(js_get($sw, 'name')) : '';
         return $n !== '' && count(jsplit('/\s+/', $n)) <= 2 ? "$n ($v)" : $v;
     }
+    /** The title line as HTML: each " · " part kept on one line (a part over 40 characters may still wrap), as nameLineHtml() in generate-seo.mjs. */
+    private function nameLineHtml(): string
+    {
+        $out = '';
+        foreach (explode(' · ', $this->NAME_LINE) as $i => $x) {
+            $ex = $i > 0 && preg_match('/^expected\b/i', $x) === 1;
+            $out .= ($i ? '<span class="sp' . ($ex ? ' sx' : '') . '"> · </span>' : '') . '<span class="' . (js_len($x) <= 40 ? 'nw ' : '') . 'np' . ($ex ? ' ex' : '') . '">' . self::esc($x) . '</span>';
+        }
+        return $out;
+    }
     private function themeCardsHtml(): string
     {
         $cards = js_filter($this->themesUsed, fn($t) => $t['id'] !== 'other-work');
@@ -1492,23 +1695,25 @@ final class SeoGen
         };
         $o = '<ul class="cards">';
         foreach ($cards as $t) {
-            $chips = array_slice(($t['keywords'] ?? []) ? $t['keywords'] : $this->keywordsOf($t['papers'][0], 3), 0, 4);
+            $chips = array_slice(($t['keywords'] ?? []) ? $t['keywords'] : $this->keywordsOf($t['papers'][0], 3), 0, 3);
             $o .= '<li class="card"><h3>' . self::esc($t['name']) . '</h3>' . (($t['summary'] ?? '') !== '' ? '<p>' . self::esc($t['summary']) . '</p>' : '') . (($t['keyResult'] ?? '') !== '' ? '<p class="res">' . self::esc($t['keyResult']) . '</p>' : '')
-                . $this->chipsHtml($chips) . '<p class="pp">' . implode(' · ', array_map($ref, $t['papers'])) . '</p></li>';
+                . '<p class="pp">' . implode(' · ', array_map($ref, $t['papers'])) . '</p>' . ($chips ? '<p class="topics">' . $this->topicsText($chips) . '</p>' : '') . '</li>';
         }
         $o .= '</ul>' . ($other ? "\n" . '<p class="small">Also: ' . implode(' · ', array_map($ref, $other['papers'])) . '</p>' : '');
         return $o;
     }
     private static function venueInline($v): string { return jreplace('/\s*\(([^()]+)\)/', ', $1', str($v)); }
+    /** Same as venueParen() in scripts/generate-seo.mjs: the venue in parentheses after a paper link, nothing when it is empty. */
+    private static function venueParen($v): string { $x = self::venueInline($v); return $x !== '' ? ' <span class="small">(' . self::esc($x) . ')</span>' : ''; }
     private function entryHtml(array $p): string
     {
         $links = array_merge([['Summary', '/publications/' . $p['slug'] . '/', null]], $this->linkList($p), [['BibTeX', '/publications/' . $p['slug'] . '/cite.bib', null]]);
-        return '<div class="entry"' . ($p['tags'] ? ' data-tags="' . self::esc(implode('|', $p['tags'])) . '"' : '') . ($p['ml'] ? ' data-ml="' . self::esc(implode('|', $p['ml'])) . '"' : '') . '><div class="t"><a href="/publications/' . $p['slug'] . '/">' . self::esc($p['title']) . "</a></div>\n"
+        return '<div class="entry"' . ($p['tags'] ? ' data-tags="' . self::esc(implode('|', $p['tags'])) . '"' : '') . ($p['ml'] ? ' data-ml="' . self::esc(implode('|', $p['ml'])) . '"' : '') . '><h4 class="t"><a href="/publications/' . $p['slug'] . '/">' . self::esc($p['title']) . "</a></h4>\n"
             . '<div>' . $this->authorsHtml($p) . "</div>\n"
-            . $this->eqNoteHtml($p) . '<div class="meta"><span class="v">' . self::esc($p['venueShort']) . '</span>' . ($p['type'] === 'doctoral_symposium' && !jtest('/doctoral/i', $p['venueShort']) ? ' · ' . $this->S['TYPE_LABEL']['doctoral_symposium'] : '')
+            . $this->eqNoteHtml($p) . '<div class="meta">' . $this->acceptedPrefix($p) . '<span class="v">' . self::esc($p['venueShort']) . '</span>' . ($p['type'] === 'doctoral_symposium' && !jtest('/doctoral/i', $p['venueShort']) ? ' · ' . $this->S['TYPE_LABEL']['doctoral_symposium'] : '')
             . ($p['venueRank'] !== '' ? ' · <span class="rank">' . self::esc($p['venueRank']) . '</span>' : '') . ($p['award'] !== '' ? ' · <span class="award">' . self::esc($p['award']) . '</span>' : '') . "</div>\n"
-            . ($p['myRole'] !== '' ? '<div class="small role">Role: ' . self::esc($p['myRole']) . "</div>\n" : '') . $this->tagsHtml($p) . '<div class="small">'
-            . implode(' · ', array_map(fn($x) => '<a href="' . self::esc($x[1]) . '" aria-label="' . self::esc(($x[2] !== null && $x[2] !== '') ? $x[2] : $x[0] . ': ' . $p['title']) . '">' . self::esc($x[0]) . '</a>', $links)) . "</div>\n"
+            . ($p['myRole'] !== '' ? '<div class="small role">Role: ' . self::esc($p['myRole']) . "</div>\n" : '') . (($tt = $this->topicsText($this->keywordsOf($p, 3))) !== '' ? '<div class="small topics">' . $tt . "</div>\n" : '') . '<div class="small lr">'
+            . implode('', array_map(fn($x) => '<a href="' . self::esc($x[1]) . '" aria-label="' . self::esc(($x[2] !== null && $x[2] !== '') ? $x[2] : $x[0] . ': ' . $p['title']) . '">' . self::esc($x[0]) . '</a>', $links)) . "</div>\n"
             . ($p['abstract'] !== '' ? '<details class="abs"><summary>Abstract</summary>' . $this->absParas($p['abstract']) . '</details>' : '') . '</div>';
     }
     private function usedFacet(string $field, array $vocab): array
@@ -1523,7 +1728,7 @@ final class SeoGen
     private function tagName($t): string { return $this->tagLabel($t) !== '' ? '<abbr title="' . self::esc($this->tagLabel($t)) . '">' . self::esc($t) . '</abbr>' : self::esc($t); }
     private function plainList(array $papers): string
     {
-        return '<ul class="plain">' . implode('', array_map(fn($p) => '<li><a href="/publications/' . $p['slug'] . '/">' . self::esc($p['title']) . '</a> <span class="small">(' . self::esc(self::venueInline($p['venueShort'])) . ')</span></li>', $papers)) . '</ul>';
+        return '<ul class="plain">' . implode('', array_map(fn($p) => '<li><a href="/publications/' . $p['slug'] . '/">' . self::esc($p['title']) . '</a>' . self::venueParen($p['venueShort']) . '</li>', $papers)) . '</ul>';
     }
     private function pubsIndex(): void
     {
@@ -1535,22 +1740,22 @@ final class SeoGen
             $n = count($a['papers']);
             return '<button type="button" data-f="' . $f . '" data-tag="' . self::esc($a['tag']) . '" data-name="' . self::esc($name) . '" aria-pressed="false">' . $label . '<span class="n"><span class="sr">, </span>' . $n . '<span class="sr"> publication' . ($n === 1 ? '' : 's') . '</span></span></button>';
         };
-        $filterHtml = ($areas || $mls) ? "<div id=\"tagf\" class=\"tagf-w\" role=\"group\" aria-label=\"Filter publications by topic\" hidden>\n<div class=\"tagf\"><button type=\"button\" data-f=\"\" data-tag=\"\" data-name=\"All\" aria-pressed=\"true\">All</button></div>\n"
-            . ($areas ? '<details class="tagf-d"><summary>Software Engineering areas <span class="n">(' . count($areas) . ')</span></summary><div class="tagf" role="group" aria-label="Software Engineering areas">' . implode('', array_map(fn($a) => $btn('tag', $a, $this->tagLong($a['tag']), $this->tagName($a['tag'])), $areas)) . "</div></details>\n" : '')
+        $filterHtml = ($areas || $mls) ? "<div id=\"tagf\" class=\"tagf-w\" role=\"group\" aria-label=\"Filter publications by topic\" hidden>\n<span class=\"tagf-l\">Filter by topic:</span>\n<div class=\"tagf\"><button type=\"button\" data-f=\"\" data-tag=\"\" data-name=\"All\" aria-pressed=\"true\">All</button></div>\n"
+            . ($areas ? '<details class="tagf-d"><summary>Software engineering areas <span class="n">(' . count($areas) . ')</span></summary><div class="tagf" role="group" aria-label="Software engineering areas">' . implode('', array_map(fn($a) => $btn('tag', $a, $this->tagLong($a['tag']), $this->tagName($a['tag'])), $areas)) . "</div></details>\n" : '')
             . ($mls ? '<details class="tagf-d"><summary>AI/ML topics <span class="n">(' . count($mls) . ')</span></summary><div class="tagf" role="group" aria-label="AI/ML topics">' . implode('', array_map(fn($a) => $btn('ml', $a, $this->mlLong($a['tag']), $this->mlName($a['tag'])), $mls)) . "</div></details>\n" : '')
             . "</div>\n<p id=\"tagf-s\" class=\"small\" role=\"status\"></p>\n" : '';
         $byYear = $this->byYear();
         $PUBS_T = $this->htitle('portfolio', 'Publications');
         if (jtest('/^portfolio$/i', $PUBS_T)) $PUBS_T = 'Publications';
         $intro = self::stripEmoji(js_get(js_get($this->headings, 'portfolio'), 'pageIntro'));
-        $body = '<h1>' . self::esc($PUBS_T) . "</h1>\n<p>" . ($intro !== '' ? $this->inlineMd($this->fillTokens($intro))
-            : 'All peer-reviewed papers and posters by ' . self::esc($this->NAME) . ' (' . ($this->PUBLISHED_AS !== '' ? 'published as ' . self::esc($this->PUBLISHED_AS) . ', ' : '') . "<a href=\"https://orcid.org/{$this->ORCID}\">ORCID {$this->ORCID}</a>)" . (js_some($this->pubs, fn($p) => $p['type'] === 'thesis') ? ', and ' . $this->PRON[1] . ' thesis' : '') . '. Each paper page has the abstract, links to the DOI, arXiv, code and artifacts, and BibTeX.') . "</p>\n"
+        $body = '<h1>' . self::esc($PUBS_T) . "</h1>\n<p>" . ($intro !== '' ? $this->emFill($this->inlineMd($this->fillTokens($intro)))
+            : 'All peer-reviewed papers and posters by ' . self::esc($this->NAME) . ' (' . ($this->PUBLISHED_AS !== '' ? 'published as ' . self::esc($this->PUBLISHED_AS) . ', ' : '') . "<a href=\"https://orcid.org/{$this->ORCID}\">ORCID {$this->ORCID}</a>)" . (js_some($this->pubs, fn($p) => $p['type'] === 'thesis') ? ', and ' . $this->PRON[1] . ' thesis' : '') . '.') . "</p>\n"
             . ($this->themesUsed ? '<p class="small">Jump to: <a href="#by-year">By year</a> · <a href="#by-theme">By theme</a></p>' : '') . "\n"
             . "<div id=\"by-year\">\n<h2 id=\"by-year-h\">All publications by year</h2>\n"
             . $filterHtml . implode("\n", array_map(fn($y) => '<section class="yr" aria-labelledby="y' . $y . '"><h3 id="y' . $y . '">' . $y . "</h3>\n" . implode("\n", array_map(fn($p) => $this->entryHtml($p), $this->yearPubs($y))) . '</section>', $byYear))
-            . "\n</div>\n<h2 id=\"by-theme\">By theme</h2>\n<p class=\"small\">Each paper is listed under its themes here and in full, with links and abstract, <a href=\"#by-year\">by year</a> above.</p>\n"
+            . "\n</div>\n<h2 id=\"by-theme\">By theme</h2>\n"
             . implode("\n", array_map(fn($t) => '<h3 id="' . $t['id'] . '">' . self::esc($t['name']) . "</h3>\n" . $this->plainList($t['papers']), $this->themesUsed)) . "\n"
-            . (($areas || $mls) ? "<details class=\"idx\" id=\"topic-index\"><summary>Index by research area and AI/ML topic</summary>\n<p class=\"small\">Every publication under each of its topics. The filter above shows the same lists.</p>\n"
+            . (($areas || $mls) ? "<details class=\"idx\" id=\"topic-index\"><summary>Index by research area and AI/ML topic</summary>\n"
                 . ($areas ? "<h3 id=\"areas\">Research areas</h3>\n" . implode("\n", array_map(fn($a) => '<h4 id="' . $this->tagId($a['tag']) . '">' . ($this->tagLabel($a['tag']) !== '' ? self::esc($this->tagLabel($a['tag'])) . ' (' . self::esc($a['tag']) . ')' : self::esc($a['tag'])) . "</h4>\n" . $this->plainList($a['papers']), $areas)) : '') . "\n"
                 . ($mls ? "<h3 id=\"ml-topics\">AI/ML topics</h3>\n" . implode("\n", array_map(fn($a) => '<h4 id="' . $this->mlId($a['tag']) . '">' . ($this->mlLabel($a['tag']) !== '' ? self::esc($this->mlLabel($a['tag'])) . ' (' . self::esc($a['tag']) . ')' : self::esc($a['tag'])) . "</h4>\n" . $this->plainList($a['papers']), $mls)) : '') . "\n</details>" : '') . "\n"
             . "<p class=\"small\"><a href=\"/publications.md\">Markdown version</a></p>\n"
@@ -1570,7 +1775,7 @@ final class SeoGen
         $md .= implode("\n\n", array_map(function ($y) {
             return "## $y\n\n" . implode("\n", array_map(function ($p) {
                 $e = $this->eqMd($p);
-                return '- [' . $p['title'] . '](' . $this->SITE . '/publications/' . $p['slug'] . '.md). ' . $this->authorsMd($p) . '. *' . $p['venueShort'] . '*.' . ($e !== '' ? " $e" : '') . ($p['award'] !== '' ? ' ' . $p['award'] . '.' : '')
+                return '- [' . $p['title'] . '](' . $this->SITE . '/publications/' . $p['slug'] . '.md). ' . $this->authorsMd($p) . '. *' . $this->acceptedPrefix($p) . $p['venueShort'] . '*.' . ($e !== '' ? " $e" : '') . ($p['award'] !== '' ? ' ' . $p['award'] . '.' : '')
                     . ($p['tags'] ? ' Areas: ' . implode(', ', $p['tags']) . '.' : '') . ($p['ml'] ? ' ML topics: ' . implode(', ', $p['ml']) . '.' : '') . ($p['doi'] !== '' ? ' DOI: ' . $p['doi'] . '.' : '') . ($p['arxiv'] !== '' ? ' arXiv: ' . $p['arxiv'] . '.' : '')
                     . ($p['handle'] !== '' ? ' Handle: ' . $p['handle'] . '.' : '') . ($p['slides'] !== '' ? ' Slides: ' . $this->abs($p['slides']) . '.' : '') . ($p['video'] !== '' ? ' Video: ' . $this->abs($p['video']) . '.' : '');
             }, $this->yearPubs($y)));
@@ -1583,9 +1788,24 @@ final class SeoGen
     {
         if (!$this->faqItems) return;
         $FAQ_T = $this->htitle('faq', 'Research FAQ');
-        $body = '<h1>' . self::esc($FAQ_T) . "</h1>\n<p>" . ($this->hsub('faq') !== '' ? $this->inlineMd($this->hsub('faq')) : 'Short, factual answers to questions this research addresses, with pointers to related work by other researchers. Written by ' . $this->NAME . '.') . "</p>\n<dl class=\"faq\">\n"
-            . implode("\n", array_map(fn($f, $i) => '<dt id="q' . ($i + 1) . '">' . self::esc(js_get($f, 'q')) . "</dt>\n<dd>" . $this->mdParas(js_get($f, 'a')) . '</dd>', $this->faqItems, array_keys($this->faqItems)))
-            . "\n</dl>\n<p class=\"small\"><a href=\"/faq.md\">Markdown version</a></p>";
+        // Each question is a section with its own heading: a readable anchor from the question and the
+        // old numbered one (#q1) on the section, so links shared earlier still work (as in generate-seo.mjs).
+        $items = array_values($this->faqItems);
+        $seen = ['main', 'tt', 'tp', 'tp-l', 'f-onhome'];
+        $ids = [];
+        foreach ($items as $i => $f) {
+            // At most 60 characters, cut at the last word break (a "-" at or before character 60), as in generate-seo.mjs.
+            $id = self::slugify(js_get($f, 'q'));
+            if (js_len($id) > 60) { $cut = js_last_index_of($id, '-', 60); $id = js_slice($id, 0, $cut > 0 ? $cut : 60); }
+            $id = jreplace('/-+$/', '', $id, false);
+            if ($id === '' || in_array($id, $seen, true) || jtest('/^q\d+$/', $id)) $id = ($id !== '' ? $id : 'question') . '-' . ($i + 1);
+            $seen[] = $id;
+            $ids[] = $id;
+        }
+        $body = '<h1>' . self::esc($FAQ_T) . "</h1>\n<p>" . ($this->hsub('faq') !== '' ? $this->inlineMd($this->hsub('faq')) : 'Short, factual answers to questions this research addresses, with pointers to related work by other researchers. Written by ' . $this->NAME . '.') . "</p>\n"
+            . '<nav aria-label="Questions on this page"><ul class="plain faq-toc">' . implode('', array_map(fn($f, $i) => '<li><a href="#' . $ids[$i] . '">' . self::esc(js_get($f, 'q')) . '</a></li>', $items, array_keys($items))) . "</ul></nav>\n<div class=\"faq\">\n"
+            . implode("\n", array_map(fn($f, $i) => '<section id="q' . ($i + 1) . '" aria-labelledby="' . $ids[$i] . '"><h2 id="' . $ids[$i] . '">' . self::esc(js_get($f, 'q')) . "</h2>\n" . $this->mdParas(js_get($f, 'a')) . '</section>', $items, array_keys($items)))
+            . "\n</div>\n<p class=\"small\"><a href=\"/faq.md\">Markdown version</a></p>";
         $this->write('faq/index.html', $this->page([
             'title' => js_or($this->seoPage('faq', 'title'), ($FAQ_T === 'Research FAQ' ? 'Research FAQ: Code Clones and LLMs' : $FAQ_T) . ' | ' . $this->NAME), 'canonical' => $this->SITE . '/faq/',
             'ogTitle' => js_or($this->seoPage('faq', 'ogTitle'), ($FAQ_T === 'Research FAQ' ? 'Research FAQ: code clones and LLMs for software engineering' : $FAQ_T) . ' | ' . $this->NAME),
@@ -1598,7 +1818,7 @@ final class SeoGen
                 $this->websiteNode, $this->personNode(false), $this->breadcrumbLd([['Home', $this->SITE . '/'], [$FAQ_T, $this->SITE . '/faq/']]),
             ]],
         ]));
-        $this->write('faq.md', '# Research FAQ: ' . $this->NAME . "\n\n" . implode("\n\n", array_map(fn($f) => '## ' . js_string(js_get($f, 'q')) . "\n\n" . $this->mdAbsLinks(js_get($f, 'a')), $this->faqItems)) . "\n");
+        $this->write('faq.md', '# Research FAQ: ' . $this->NAME . "\n\n" . implode("\n\n", array_map(fn($f) => '## ' . js_string(js_get($f, 'q')) . "\n\n" . $this->mdSafeLinks(js_get($f, 'a')), $this->faqItems)) . "\n");
     }
 
     // ---------------------------------------------------------------- about
@@ -1680,11 +1900,13 @@ final class SeoGen
     private function buildAboutRows(): void
     {
         $TEACH = '/^(teaching|mentoring|mentorship|supervision)$/i';
+        // Same rule as the website (App.tsx isTeach): the category decides; no category goes by the job title.
+        $expTeach = fn($e) => str(js_get($e, 'category')) !== '' ? jtest($TEACH, str(js_get($e, 'category'))) : jtest('/\\b(teach\\w*|mentor\\w*|supervis\\w*|tutor\\w*|instructor|lecturer|marker|grader)\\b/i', str(js_get($e, 'role')));
         $exp = js_get($this->about, 'experience');
         $exp = js_is_array($exp) ? $exp : [];
         $rows = [];
         foreach ($exp as $e) {
-            if (!js_truthy($e) || !js_truthy(js_get($e, 'role')) || !jtest($TEACH, str(js_get($e, 'category')))) continue;
+            if (!js_truthy($e) || !js_truthy(js_get($e, 'role')) || !$expTeach($e)) continue;
             $parts = js_filter(array_map('js_trim', explode('|', self::stripEmoji(js_get($e, 'place')))), fn($t) => $t !== '');
             $rows[] = ['role' => self::stripEmoji(js_get($e, 'role')), 'org' => count($parts) > 1 ? implode(', ', array_slice($parts, 0, -1)) : self::stripEmoji(js_or(js_get($e, 'organization'), $parts[0] ?? null, '')),
                 'period' => self::fmtPeriod(count($parts) > 1 ? $parts[count($parts) - 1] : js_get($e, 'period')), 'description' => self::stripEmoji(js_get($e, 'description')), 'details' => self::stripEmoji(js_get($e, 'details')), 'date' => js_get($e, 'date'), 'order' => self::orderNum(js_get($e, 'order')), 'bullets' => self::expBullets($e)];
@@ -1699,14 +1921,19 @@ final class SeoGen
             if ($d != 0) return $d < 0 ? -1 : 1;
             return js_locale_compare(self::sortKey($b), self::sortKey($a));
         });
-        $this->researchRows = js_filter($exp, fn($e) => js_truthy($e) && js_truthy(js_get($e, 'role')) && !jtest($TEACH, str(js_get($e, 'category'))));
+        $this->researchRows = js_filter($exp, fn($e) => js_truthy($e) && js_truthy(js_get($e, 'role')) && !$expTeach($e));
         $talks = [];
         foreach ($this->serviceItems as $x) {
             if (js_lower(str(js_get($x, 'category'))) !== 'talk') continue;
-            $t = ['title' => self::stripEmoji(js_get($x, 'description')), 'role' => self::stripEmoji(js_get($x, 'role')), 'venue' => self::roleOrg($x), 'period' => self::fmtPeriod(js_get($x, 'period')), 'date' => js_get($x, 'date'), 'url' => $this->safeUrl(js_or(js_get($x, 'link'), js_get($x, 'url')))];
+            $t = ['title' => self::stripEmoji(js_get($x, 'description')), 'role' => self::stripEmoji(js_get($x, 'role')), 'venue' => self::roleOrg($x), 'period' => self::fmtPeriod(js_get($x, 'period')), 'date' => js_get($x, 'date'), 'order' => self::orderNum(js_get($x, 'order')), 'url' => $this->safeUrl(js_or(js_get($x, 'link'), js_get($x, 'url')))];
             if ($t['title'] !== '') $talks[] = $t;
         }
-        $this->talks = js_sort($talks, fn($a, $b) => js_locale_compare(self::sortKey($b), self::sortKey($a)));
+        $this->talks = js_sort($talks, function ($a, $b) {
+            $d = $a['order'] - $b['order'];
+            if (is_nan($d)) $d = 0;
+            if ($d != 0) return $d < 0 ? -1 : 1;
+            return js_locale_compare(self::sortKey($b), self::sortKey($a));
+        });
         $this->nominations = js_filter($this->highlights, fn($h) => js_truthy($h) && self::isNom($h));
         $this->serviceRows = [];
         foreach ($this->serviceItems as $x) {
@@ -1731,6 +1958,23 @@ final class SeoGen
         $M3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         return $m ? ($M3[(int)$m[2] - 1] ?? 'undefined') . ' ' . $m[1] : '';
     }
+    /** ABOUT_PHOTO in generate-seo.mjs: the homepage photo (and its resized copies) next to the name on /about/. */
+    private function aboutPhoto(): string
+    {
+        $h = $this->HEADSHOTS[0] ?? null;
+        if (!$h) return '';
+        $set = ($this->PHOTO_SET['srcset'] ?? '') !== '' && ($this->PHOTO_SET['jpg'] ?? null) === $h['u'] ? $this->PHOTO_SET['srcset'] : '';
+        $type = ($this->PHOTO_SET['type'] ?? '') !== '' ? $this->PHOTO_SET['type'] : 'image/webp';
+        if ($set === '' && jtest('/^\/[^?#]*\.(jpe?g|png)$/i', $h['u'])) {
+            $stem = jreplace('/\.[a-z]+$/i', '', $h['u'], false);
+            $parts = [];
+            foreach ([$stem . '-200w.webp', $stem . '-240w.webp', $stem . '-480w.webp', $stem . '.webp'] as $u) { $z = $this->localImageSize($u); if ($z) $parts[] = $this->encPath($u) . ' ' . $z['w'] . 'w'; }
+            $set = implode(', ', $parts);
+            $type = 'image/webp';
+        }
+        $img = '<img src="' . self::esc($this->encPath($h['u'])) . '" alt="' . self::esc($this->PHOTO_ALT) . '"' . ($h['size'] ? ' width="' . $h['size']['w'] . '" height="' . $h['size']['h'] . '"' : '') . ' class="bio-photo" loading="eager" decoding="async" fetchpriority="high">';
+        return $set !== '' ? '<picture><source srcset="' . self::esc($set) . '" sizes="(min-width: 768px) 160px, 112px" type="' . $type . '">' . $img . '</picture>' : $img;
+    }
     private function aboutOut(): void
     {
         $this->buildAboutRows();
@@ -1749,8 +1993,12 @@ final class SeoGen
             $hl = js_filter(array_map(fn($x) => self::stripEmoji($x), js_filter(js_is_array($h) ? $h : [], fn($x) => is_string($x))), fn($x) => $x !== '');
             return $hl ? '<li><span class="d">' . $e(implode(', ', $l['periods'])) . '</span><div>' . $what . '<ul>' . implode('', array_map(fn($x) => '<li>' . $this->inlineMd($x) . '</li>', $hl)) . '</ul></div></li>' : $roleRow(implode(', ', $l['periods']), $what);
         };
-        $body = '<h1>' . $e($this->NAME) . "</h1>\n<p class=\"meta\">" . $e($this->NAME_LINE) . "</p>\n<p class=\"small\">" . ($this->PUBLISHED_AS !== '' ? 'Published as ' . $e($this->PUBLISHED_AS) . ' · ' : '') . "<a href=\"https://orcid.org/{$this->ORCID}\">ORCID {$this->ORCID}</a></p>\n"
-            . implode("\n", array_map(fn($p) => '<p>' . $this->inlineMd($p) . '</p>', $paras)) . "\n"
+        $glance = $this->glance();
+        $bio = array_map(fn($p) => '<p>' . $this->inlineMd($p) . '</p>', $paras);
+        if ($glance) array_splice($bio, min(1, count($bio)), 0, ['<section class="glance" aria-labelledby="glance-h"><h2 id="glance-h">At a glance</h2>' . "\n" . '<ul class="plain">' . implode('', array_map(fn($g) => '<li>' . $this->inlineMd($g) . '</li>', $glance)) . '</ul></section>']);
+        $photo = $this->aboutPhoto();
+        $body = ($photo !== '' ? $photo . "\n" : '') . '<h1>' . $e($this->NAME) . "</h1>\n<p class=\"meta nl\">" . $this->nameLineHtml() . "</p>\n<p class=\"small\">" . ($this->PUBLISHED_AS !== '' ? 'Published as ' . $e($this->PUBLISHED_AS) . ' · ' : '') . "<a href=\"https://orcid.org/{$this->ORCID}\">ORCID {$this->ORCID}</a></p>\n"
+            . implode("\n", $bio) . "\n"
             . ($this->galleryItems ? '<p><a href="/photos/">Photos</a></p>' : '') . "\n<h2>Research</h2>\n" . $this->themeCardsHtml() . "\n"
             . '<p><a href="/publications/">All publications</a>' . ($this->faqItems ? ' · <a href="/faq/">Research FAQ</a>' : '') . "</p>\n"
             . ($edu ? "<h2>Education</h2>\n<ul class=\"plain\">" . implode('', array_map(function ($x) use ($e) { $th = $this->thesisFor($x); return '<li>' . $e(self::stripEmoji(js_get($x, 'degree'))) . ', ' . $e($this->eduPlace($x)) . ($th ? '<br><span class="small">Thesis: ' . ($th['url'] !== '' ? '<a href="' . $e($th['url']) . '">' . $e($th['title']) . '</a>' : $e($th['title'])) . '</span>' : '') . '</li>'; }, $edu)) . '</ul>' : '') . "\n"
@@ -1770,7 +2018,7 @@ final class SeoGen
             'title' => js_or($this->seoPage('about', 'title'), 'About ' . $this->NAME . ': Biography, Education, Awards'), 'canonical' => $this->SITE . '/about/', 'ogType' => 'profile',
             'ogTitle' => js_or($this->seoPage('about', 'ogTitle'), 'About ' . $this->NAME . ' | PhD Researcher, University of Saskatchewan'),
             'description' => $this->metaDesc(js_or($this->seoPage('about', 'description'), 'Biography of ' . $this->NAME . (($this->ALT_NAMES[0] ?? '') !== '' ? ' (' . $this->ALT_NAMES[0] . ')' : '') . ', PhD researcher at the University of Saskatchewan: education, teaching, leadership, awards and news coverage.')),
-            'crumbs' => '<p class="crumbs"><a href="/">Home</a> / ' . $e($this->htitle('aboutPage', 'About')) . "</p>\n", 'body' => $body,
+            'crumbs' => '<p class="crumbs"><a href="/">Home</a> / ' . $e($this->htitle('aboutPage', 'About')) . "</p>\n", 'body' => $body, 'active' => 'about',
             'jsonld' => ['@context' => 'https://schema.org', '@graph' => [
                 ['@type' => 'AboutPage', '@id' => $this->SITE . '/about/#page', 'url' => $this->SITE . '/about/', 'name' => 'About ' . $this->NAME, 'isPartOf' => ['@id' => $this->WEBSITE_ID], 'mainEntity' => ['@id' => $this->PERSON_ID], 'about' => ['@id' => $this->PERSON_ID]],
                 $this->websiteNode, $person, $this->breadcrumbLd([['Home', $this->SITE . '/'], [$this->htitle('aboutPage', 'About'), $this->SITE . '/about/']]),
@@ -1847,7 +2095,7 @@ final class SeoGen
             'jsonld' => ['@context' => 'https://schema.org', '@graph' => [
                 ['@type' => 'ImageGallery', '@id' => $this->SITE . '/photos/#gallery', 'url' => $this->SITE . '/photos/', 'name' => 'Photos of ' . $this->NAME, 'inLanguage' => 'en',
                     'isPartOf' => ['@id' => $this->WEBSITE_ID], 'about' => ['@id' => $this->PERSON_ID], 'associatedMedia' => $media],
-                $this->websiteNode, $this->personNode(false) + ['image' => $this->PERSON_IMAGES], $this->breadcrumbLd([['Home', $this->SITE . '/'], [$PH_T, $this->SITE . '/photos/']]),
+                $this->websiteNode, array_merge($this->personNode(false), ['image' => $this->PERSON_IMAGES ?: [$this->imageFallback()]]), $this->breadcrumbLd([['Home', $this->SITE . '/'], [$PH_T, $this->SITE . '/photos/']]),
             ]],
         ]));
     }
@@ -1889,7 +2137,7 @@ final class SeoGen
             return '<li><span class="d">' . $e(self::fmtPeriod(js_get($x, 'period'))) . '</span><span>' . $title . ($org !== '' ? ', ' . $e($org) : '') . (str(js_get($x, 'description')) !== '' ? '<br><span class="small">' . $this->inlineMd(self::stripEmoji(js_get($x, 'description'))) . '</span>' : '') . '</span></li>';
         };
         $sub = $this->hsub('leadershipPage');
-        $body = '<h1>' . $e($LP_T) . "</h1>\n<p>" . ($sub !== '' ? $this->inlineMd($sub) : 'Leadership roles of ' . $e($this->NAME) . ', with what each role achieved and the committee seats held in it.') . "</p>\n"
+        $body = '<h1>' . $e($LP_T) . "</h1>\n" . ($sub !== '' ? '<p>' . $this->inlineMd($sub) . "</p>\n" : '')
             . implode("\n", array_map($section, $roles)) . "\n"
             . ($other ? "<h2>Other committee and organizing work</h2>\n<ul class=\"roles\">" . implode('', array_map($otherRow, $other)) . "</ul>\n" : '')
             . '<p><a href="/about/">About ' . $e($this->NAME) . '</a></p>';
@@ -1899,7 +2147,8 @@ final class SeoGen
             'description' => $this->metaDesc(js_or($this->seoPage('leadership', 'description'), $LP_T . ' of ' . $this->NAME . ': ' . $names . '.')),
             'crumbs' => '<p class="crumbs"><a href="/">Home</a> / ' . $e($LP_T) . "</p>\n", 'body' => $body,
             'jsonld' => ['@context' => 'https://schema.org', '@graph' => [
-                ['@type' => 'ProfilePage', '@id' => $this->SITE . '/leadership/#webpage', 'url' => $this->SITE . '/leadership/', 'name' => $LP_T . ' | ' . $this->NAME, 'inLanguage' => 'en',
+                // WebPage, not ProfilePage: the homepage is the one profile page (as in generate-seo.mjs).
+                ['@type' => 'WebPage', '@id' => $this->SITE . '/leadership/#webpage', 'url' => $this->SITE . '/leadership/', 'name' => $LP_T . ' | ' . $this->NAME, 'inLanguage' => 'en',
                     'isPartOf' => ['@id' => $this->WEBSITE_ID], 'about' => ['@id' => $this->PERSON_ID], 'mainEntity' => ['@id' => $this->PERSON_ID]],
                 $this->websiteNode, $this->breadcrumbLd([['Home', $this->SITE . '/'], [$LP_T, $this->SITE . '/leadership/']]),
             ]],
@@ -1908,6 +2157,7 @@ final class SeoGen
 
     // ---------------------------------------------------------------- privacy
     // Same as the privacy block in scripts/generate-seo.mjs (built-in text, or settings.privacyText).
+    private const EM_MARK = "\u{E000}";
     public const LAND_DEFAULT = 'I live and work on Treaty 6 Territory and the Homeland of the Métis.';
     public const PRIVACY_DATE = '2026-11-22';
     public const PRIVACY_DEFAULT = [
@@ -1919,7 +2169,7 @@ final class SeoGen
         '## Microsoft Clarity',
         'Every page also uses Microsoft Clarity, which shows how visitors use the page, for example where they click and how far they scroll, and can replay a visit. What you type into the contact form is hidden from it. Clarity sets cookies and sends Microsoft your IP address and browser details. Like Google Analytics, it does not load if your browser sends Do Not Track or Global Privacy Control.',
         '## Contact form',
-        'If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address.',
+        'If you send a message with the contact form, your name, email address and message are emailed to me so I can reply. The website does not store them. To stop repeated messages, the server also keeps a scrambled (hashed) form of your network address for two minutes. It is deleted the next time the form is used after that.',
         '## Server logs',
         'Like almost every website, the hosting company keeps standard server logs (IP address, page, browser and time) to keep the site safe and running.',
         '## Other things on the page',
@@ -1959,7 +2209,7 @@ final class SeoGen
             $blocks[] = '<p>' . $this->inlineMd(implode(' ', $lines)) . '</p>';
         }
         $sub = $this->hsub('privacy');
-        $body = '<h1>' . self::esc($PR_T) . "</h1>\n" . ($sub !== '' ? '<p>' . $this->inlineMd($sub) . "</p>\n" : '') . implode("\n", $blocks)
+        $body = '<h1>' . self::esc($PR_T) . "</h1>\n" . ($sub !== '' ? '<p>' . $this->inlineMd($sub) . "</p>\n" : '') . $this->emFill(implode("\n", $blocks))
             . "\n<p class=\"small\">Last updated: " . self::esc($updated) . '</p>';
         $this->write('privacy/index.html', $this->page([
             'title' => js_or($this->seoPage('privacy', 'title'), $PR_T . ' | ' . $this->NAME), 'canonical' => $this->SITE . '/privacy/', 'ogTitle' => $this->seoPage('privacy', 'ogTitle'),
@@ -2011,7 +2261,7 @@ final class SeoGen
         $bt = self::stripEmoji(js_get($bh, 'title'));
         $bs = self::stripEmoji(js_get($bh, 'subtitle'));
         $body = '<h1>' . self::esc($bt !== '' ? $bt : 'Blog') . "</h1>\n" . ($bs !== '' ? '<p class="meta">' . $this->inlineMd($bs) . '</p>' : '') . "\n"
-            . ($this->blogPosts ? implode("\n", array_map(fn($b) => '<article class="post"><p class="small">' . self::esc(self::showDate(js_get($b, 'date'))) . '</p><h2><a href="/blog/' . self::esc($this->postSlug($b)) . '/">' . self::esc(self::stripEmoji(js_get($b, 'title'))) . '</a></h2>' . (str(js_get($b, 'summary')) !== '' ? '<p>' . self::esc(self::stripEmoji(js_get($b, 'summary'))) . '</p>' : '') . '</article>', $this->blogPosts))
+            . ($this->blogPosts ? implode("\n", array_map(fn($b) => '<article class="post"><p class="small">' . self::esc(self::showDate(js_get($b, 'date'))) . '</p><h2><a href="/blog/' . self::esc(encode_uri_component($this->postSlug($b))) . '/">' . self::esc(self::stripEmoji(js_get($b, 'title'))) . '</a></h2>' . (str(js_get($b, 'summary')) !== '' ? '<p>' . self::esc(self::stripEmoji(js_get($b, 'summary'))) . '</p>' : '') . '</article>', $this->blogPosts))
                 : '<p class="empty">' . self::esc(js_or(self::stripEmoji(js_get($bh, 'emptyTitle')), 'Posts coming soon')) . '.</p>');
         $this->write('blog/index.html', $this->page([
             'title' => js_or($this->seoPage('blog', 'title'), ($bt !== '' ? $bt : 'Blog') . ' | ' . $this->NAME), 'canonical' => $this->SITE . '/blog/', 'active' => 'blog',
@@ -2032,7 +2282,7 @@ final class SeoGen
         $mt = js_get($this->settings, 'maintenance');
         $MT = self::esc(js_or(self::stripEmoji(js_is_object($mt) ? js_get($mt, 'title') : ''), 'Back soon'));
         $EM = self::esc($this->EMAIL);
-        $this->write('maintenance.html', "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>$MT | $N</title>\n<meta name=\"robots\" content=\"noindex\">\n<meta name=\"description\" content=\"The website of $N is undergoing maintenance.\">\n<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n<script>" . $this->S['THEME_JS'] . "</script>\n<style>" . $this->S['CSS'] . "\n.maint{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding-top:48px;padding-bottom:48px}\n.maint .until:empty{display:none}\n.maint ul.prof a{color:var(--muted);display:inline-flex;align-items:center;gap:6px;min-height:40px}\n.maint ul.prof a:hover{color:var(--accent)}</style>\n</head>\n<body>\n<main id=\"main\" class=\"wrap maint\">\n<h1>$N</h1>\n<p class=\"meta\">" . self::esc($this->NAME_LINE) . "</p>\n<p><!--MAINT-MESSAGE-->The site is undergoing maintenance. It will be back soon.<!--/MAINT-MESSAGE--></p>\n<p class=\"small until\"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>\n<ul class=\"prof\" aria-label=\"Contact and profiles\"><li>" . $this->emLink('Email', $this->icon('email')) . '</li><li>' . $this->profileLink($scholar) . '</li><li>' . $this->profileLink($orcid) . "</li></ul>\n</main>\n<script>" . ($this->S['EM_JS'] ?? '') . "</script>\n</body>\n</html>\n");
+        $this->write('maintenance.html', "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>$MT | $N</title>\n<meta name=\"robots\" content=\"noindex\">\n<meta name=\"description\" content=\"The website of $N is undergoing maintenance.\">\n<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n<script>" . $this->S['THEME_JS'] . "</script>\n<style>" . $this->S['CSS'] . "\n.maint{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding-top:48px;padding-bottom:48px}\n.maint .until:empty{display:none}\n.maint ul.prof a{color:var(--muted);display:inline-flex;align-items:center;gap:6px;min-height:40px}\n.maint ul.prof a:hover{color:var(--accent)}</style>\n</head>\n<body>\n<main id=\"main\" class=\"wrap maint\">\n<h1>$N</h1>\n<p class=\"meta nl\">" . $this->nameLineHtml() . "</p>\n<p><!--MAINT-MESSAGE-->The site is undergoing maintenance. It will be back soon.<!--/MAINT-MESSAGE--></p>\n<p class=\"small until\"><!--MAINT-UNTIL--><!--/MAINT-UNTIL--></p>\n<ul class=\"prof\" aria-label=\"Contact and profiles\"><li>" . $this->emLink('Email', $this->icon('email')) . '</li><li>' . $this->profileLink($scholar) . '</li><li>' . $this->profileLink($orcid) . "</li></ul>\n</main>\n<script>" . ($this->S['EM_JS'] ?? '') . "</script>\n</body>\n</html>\n");
     }
 
     // ---------------------------------------------------------------- 404
@@ -2043,7 +2293,7 @@ final class SeoGen
         $NF_T = js_or(self::stripEmoji(js_get($NF, 'title')), 'Page not found');
         $this->write('404.html', $this->page([
             'title' => $NF_T . ' | ' . $this->NAME, 'description' => js_or(self::stripEmoji(js_get($NF, 'description')), 'This page does not exist.'), 'canonical' => '', 'beacon' => false, 'fonts' => [500],
-            'body' => '<h1>' . self::esc($NF_T) . "</h1>\n<p>" . (self::stripEmoji(js_get($NF, 'text')) !== '' ? $this->inlineMd($this->fillTokens(self::stripEmoji(js_get($NF, 'text')))) : 'There is no page at this address. It may have moved.') . "</p>\n<ul class=\"plain\"><li><a href=\"/\">Home</a></li>" . implode('', array_map(fn($x) => '<li><a href="' . $x[1] . '">' . self::esc($x[0]) . '</a></li>', $this->FOOTER_PAGES)) . '</ul>',
+            'body' => '<h1>' . self::esc($NF_T) . "</h1>\n<p>" . (self::stripEmoji(js_get($NF, 'text')) !== '' ? $this->emFill($this->inlineMd($this->fillTokens(self::stripEmoji(js_get($NF, 'text'))))) : 'There is no page at this address. It may have moved.') . "</p>\n<ul class=\"plain\"><li><a href=\"/\">Home</a></li>" . implode('', array_map(fn($x) => '<li><a href="' . $x[1] . '">' . self::esc($x[0]) . '</a></li>', $this->FOOTER_PAGES)) . '</ul>',
         ]));
     }
 
@@ -2081,7 +2331,7 @@ final class SeoGen
     private function paperLine(array $p): string
     {
         $eq = $this->eqSentence($p);
-        $s = '- [' . $p['title'] . '](' . $this->SITE . '/publications/' . $p['slug'] . '.md): ' . $p['venueShort'] . ($p['type'] === 'doctoral_symposium' && !jtest('/doctoral/i', $p['venueShort']) ? ' (Doctoral Symposium)' : '') . '.'
+        $s = '- [' . $p['title'] . '](' . $this->SITE . '/publications/' . $p['slug'] . '.md): ' . $this->acceptedPrefix($p) . $p['venueShort'] . ($p['type'] === 'doctoral_symposium' && !jtest('/doctoral/i', $p['venueShort']) ? ' (Doctoral Symposium)' : '') . '.'
             . ($p['award'] !== '' ? ' ' . $p['award'] . '.' : '') . ($eq !== '' ? ' ' . $eq : '') . (($c = self::clip(js_or($p['problem'], $p['description'], self::firstSentence($p['abstract'])), 240)) !== '' ? ' ' . $c : '')
             . ($p['doi'] !== '' ? ' DOI ' . $p['doi'] . '.' : '') . ($p['arxiv'] !== '' ? ' arXiv ' . $p['arxiv'] . '.' : '') . ($p['handle'] !== '' ? ' Handle ' . $p['handle'] . '.' : '');
         return jreplace('/\s+$/', '', $s, false);
@@ -2116,6 +2366,8 @@ final class SeoGen
             $this->LABS_LINE,
             $eqPapers ? $this->PRON[0] . ' ' . $this->PRON[2] . ' co-first author (equal contribution) of ' . implode(' and of ', array_map(fn($p) => $this->shortName($p) . ' (' . $p['venueShort'] . '; with ' . implode(' and ', js_filter($p['authors'], fn($a) => self::isEqual($p, $a) && !self::isOwner($a))) . ')', $eqPapers)) . '.' : '',
             $this->DISAMBIGUATION,
+            // The official photo, so a tool that reads only this file can match the name to a face.
+            'Photo: ' . (isset($this->HEADSHOTS[0]) ? $this->abs($this->encPath($this->HEADSHOTS[0]['u'])) : $this->IMAGE),
             "Each paper below has an HTML page with the abstract and BibTeX and a Markdown version (linked here). Contact: {$this->SITE}/#contact.",
         ], fn($x) => $x !== ''));
         $UMB = $this->S['UMBRELLA_TAGS'];
@@ -2148,7 +2400,15 @@ final class SeoGen
         $LLMS_PROFILES = js_filter($this->profileLinks, fn($p) => !in_array($p['k'], ['scholar', 'orcid', 'dblp'], true) && !js_some($this->IDS, fn($i) => ($i['url'] ?? null) === $p['url']));
         $TOOLS_HEADING = $this->TOOLS_LABEL;
         $faqQs = implode(' ', array_map(fn($f) => js_string(js_get($f, 'q')), $this->faqItems));
-        $llms = "# $N\n\n$intro\n\n$prose\n\n" . implode("\n\n", $sections) . "\n"
+        // llms.txt starts with the date, the owner's key facts (about.json glance) and the selected papers
+        // (newest first; the newest five when none is marked), then the papers by topic.
+        $isSel = fn($p) => js_get($p['raw'], 'selected') === true || jtest('/^(true|yes|1)$/i', str(js_get($p['raw'], 'selected')));
+        $sel = js_some($this->pubs, $isSel) ? js_filter($this->pubs, $isSel) : array_slice($this->pubs, 0, 5);
+        $glance = $this->glance();
+        $top = [];
+        if ($glance) $top[] = "## Key facts\n\n" . implode("\n", array_map(fn($g) => '- ' . self::plainFromMd($g), $glance));
+        if ($sel) $top[] = "## Selected papers (newest first)\n\n" . implode("\n", array_map(fn($p) => $this->paperLine($p), $sel));
+        $llms = "# $N\n\n$intro\n\n" . ($this->HOME_LASTMOD !== '' ? "Last updated: {$this->HOME_LASTMOD}\n\n" : '') . "$prose\n\n" . implode("\n\n", array_merge($top, $sections)) . "\n"
             . ($this->software ? "\n## $TOOLS_HEADING\n\n" . implode("\n", array_map($swLine, $this->software)) . "\n" : '')
             . ($this->awards ? "\n## Awards\n\n$awardLines\n" : '')
             . ($this->teachRows ? "\n## Teaching and mentoring\n\n" . implode("\n", array_map(fn($t) => self::teachLine($t) . implode('', array_map(fn($h) => "\n  - " . $this->mdSafeLinks($h), $t['bullets'] ?? [])), $this->teachRows)) . "\n" : '')
@@ -2185,7 +2445,7 @@ final class SeoGen
             . ($this->nominations ? "\n## Nominations\n\n" . implode("\n", array_map(fn($n) => '- ' . self::stripEmoji(js_get($n, 'title')) . ': ' . self::stripEmoji(js_get($n, 'description')), $this->nominations)) . "\n" : '')
             . ($this->blogPosts ? "\n## Blog\n\n" . implode("\n", array_map(fn($b) => $this->blogLine($b), $this->blogPosts)) . "\n" : '')
             . ($this->newsRows ? "\n## In the news\n\n" . implode("\n", array_map(fn($n) => '- [' . $n['title'] . '](' . $n['url'] . ')' . ($n['publisher'] !== '' ? ', ' . $n['publisher'] : '') . ($n['kind'] === 'article' && $n['date'] !== '' ? ' (' . $n['date'] . ')' : ($n['kind'] === 'profile' ? ' (lab profile page)' : '')), $this->newsRows)) . "\n" : '')
-            . ($this->faqItems ? "\n## Research questions\n\n" . implode("\n\n", array_map(fn($f) => '### ' . js_string(js_get($f, 'q')) . "\n\n" . $this->mdAbsLinks(js_get($f, 'a')), $this->faqItems)) . "\n" : '')
+            . ($this->faqItems ? "\n## Research questions\n\n" . implode("\n\n", array_map(fn($f) => '### ' . js_string(js_get($f, 'q')) . "\n\n" . $this->mdSafeLinks(js_get($f, 'a')), $this->faqItems)) . "\n" : '')
             . "\n## Profiles\n\n" . implode("\n", array_map(fn($i) => '- ' . $i['propertyID'] . ': ' . ($i['url'] ?? $i['value']), $this->IDS)) . "\n"
             . implode("\n", array_map(fn($p) => '- ' . $p['label'] . ': ' . $p['url'], $LLMS_PROFILES)) . "\n";
         $this->write('llms-full.txt', $full);
@@ -2199,14 +2459,14 @@ final class SeoGen
         $urls = [[$SITE . '/', '1.0', $this->HOME_LASTMOD, $imgLocs(array_map(fn($h) => $h['u'], array_slice($this->HEADSHOTS, 0, 1)))], [$SITE . '/publications/', '0.9', $this->PUBS_LASTMOD]];
         foreach ($this->pubs as $p) $urls[] = [$p['url'], '0.8', $this->paperLastmod($p)];
         if ($this->faqItems) $urls[] = [$SITE . '/faq/', '0.6', self::newest(js_get($this->readJson('faq', []), 'updated'), $this->PUBS_LASTMOD, $this->sectionDate('faq'))];
-        $urls[] = [$SITE . '/about/', '0.6', self::newest(js_get($this->about, 'updated'), $this->HOME_LASTMOD, array_map(fn($s) => $this->sectionDate($s), ['about', 'service', 'leadership', 'highlights']))];
+        $urls[] = [$SITE . '/about/', '0.6', self::newest(js_get($this->about, 'updated'), $this->HOME_LASTMOD, array_map(fn($s) => $this->sectionDate($s), ['about', 'service', 'leadership', 'highlights'])), $imgLocs(array_map(fn($h) => $h['u'], array_slice($this->HEADSHOTS, 0, 1)))];
         if (self::mergeRoles($this->leadership)) $urls[] = [$SITE . '/leadership/', '0.5', self::newest($this->HOME_LASTMOD, $this->sectionDate('leadership'), $this->sectionDate('service'))];
         if ($this->photos) $urls[] = [$SITE . '/photos/', '0.5', self::newest(js_get($this->readJson('gallery', []), 'updated'), array_map(fn($p) => $p['date'], $this->photos), $this->sectionDate('gallery')), $imgLocs(array_map(fn($p) => $p['src'], $this->photos))];
         if ($this->blogPosts) {
             $urls[] = [$SITE . '/blog/', '0.5', self::newest(array_map(fn($b) => $this->blogLastmod($b), $this->blogPosts), $this->sectionDate('blog'))];
             foreach ($this->blogPosts as $b) $urls[] = [$SITE . '/blog/' . encode_uri_component($this->postSlug($b)) . '/', '0.5', $this->blogLastmod($b), $imgLocs(js_filter([$this->safeUrl(js_get($b, 'cover'))], fn($x) => $x !== ''))];
         }
-        foreach ($this->pubs as $p) if ($p['pdf'] !== '') $urls[] = [$this->abs($p['pdf']), '0.5', $this->paperLastmod($p)];
+        foreach ($this->pubs as $p) if ($p['pdf'] !== '') $urls[] = [$this->abs($this->pdfUrl($p)), '0.5', $this->paperLastmod($p)];
         $urls[] = [$SITE . '/privacy/', '0.3', $this->privacyUpdated()];
         $locEsc = fn($u) => self::esc(encode_uri(safe_decode($u)));
         $lines = array_map(function ($x) use ($locEsc) {
@@ -2220,6 +2480,8 @@ final class SeoGen
     // Accessors for the live layer (shells.php)
     public function blogPostsAll(): array { return $this->blogPosts; }
     public function ownerName(): string { return $this->NAME; }
+    /** The short name for tight titles: the first Latin-script alternate name that is not the name ("Palash Roy"); '' when there is none. */
+    public function ownerShortName(): string { return $this->SHORT_NAME; }
     public function setting(string $k) { return js_get($this->settings, $k); }
     public function heading(string $k) { return js_get($this->headings, $k); }
     public function slugOf($b): string { return $this->postSlug($b); }

@@ -29,6 +29,15 @@ try {
       n++;
     }
   }
+  // The API sends the owner's address scrambled ("email_b64r": base64 of the reversed address) so
+  // robots cannot read it. The committed files keep the plain "email" the build expects.
+  for (const obj of ["footer", "consultation", "identity"]) {
+    const o = d[obj];
+    if (o && typeof o === "object" && typeof o.email_b64r === "string" && typeof o.email !== "string") {
+      try { o.email = [...Buffer.from(o.email_b64r, "base64").toString("latin1")].reverse().join(""); } catch {}
+    }
+    if (o && typeof o === "object") delete o.email_b64r;
+  }
   for (const obj of ["metrics", "hero", "about", "settings", "headings", "research", "socials", "footer", "consultation", "identity"]) {
     if (d[obj] && typeof d[obj] === "object" && !Array.isArray(d[obj])) {
       // In "auto" metrics mode, keep the OpenAlex numbers fetched by fetch-metrics.mjs.
@@ -51,6 +60,8 @@ try {
     writeFileSync(dir + obj + ".json", JSON.stringify(Array.isArray(v) ? { [key]: list } : v, null, 2) + "\n");
     n++;
   }
+  // Hidden sections: the static pages leave out links to them (generate-seo.mjs SECTIONS_HIDDEN).
+  if (Array.isArray(d.sectionsHidden)) { writeFileSync(dir + "sectionsHidden.json", JSON.stringify(d.sectionsHidden, null, 2) + "\n"); n++; }
   console.log(`  synced ${n} content sections + metrics/hero/about/settings/headings from the live database`);
 } catch (e) {
   console.log("  content sync skipped (using committed files):", e.message);

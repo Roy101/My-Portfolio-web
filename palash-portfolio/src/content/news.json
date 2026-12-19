@@ -7,7 +7,18 @@
       "description": "\"Clones Are Social: Predicting Cross-Author Code Duplication from Developer Collaboration Networks\" (research track), IEEE/ACM International Conference on Software Engineering.",
       "tag": "Paper",
       "paper_slug": "clones-are-social",
-      "pinned": true
+      "pinned": true,
+      "links": [
+        {
+          "text": "Clones Are Social",
+          "url": "/publications/clones-are-social/"
+        },
+        {
+          "text": "ICSE 2027",
+          "url": "https://conf.researchr.org/home/icse-2027",
+          "label": "ICSE 2027 conference website"
+        }
+      ]
     },
     {
       "date": "2026-12-12",
@@ -15,51 +26,115 @@
       "title": "Tool paper accepted at ICSE 2027: CloneSocial",
       "description": "\"CloneSocial: Linking Developer Collaboration Networks to Code Duplication\" (Tool Track), IEEE/ACM International Conference on Software Engineering.",
       "tag": "Paper",
-      "paper_slug": "clonesocial"
-    },
-    {
-      "date": "2026-06-18",
-      "icon": "",
-      "title": "Two papers accepted at ASE 2026 (research track and tool track)",
-      "description": "\"A Unified Model for Cross-Domain Clone Detection via Model Merging\" (research track) and \"MergeSE: Post-Hoc Model Merging for Software Engineering Tasks without Retraining\" (Tool Track), IEEE/ACM International Conference on Automated Software Engineering.",
-      "tag": "Paper",
-      "pinned": true,
+      "paper_slug": "clonesocial",
       "links": [
         {
-          "text": "research track",
-          "url": "/publications/cross-domain-clone-detection-model-merging/",
-          "label": "ASE 2026 research track paper: A Unified Model for Cross-Domain Clone Detection via Model Merging"
+          "text": "CloneSocial",
+          "url": "/publications/clonesocial/"
         },
         {
-          "text": "tool track",
-          "url": "/publications/mergese/",
-          "label": "ASE 2026 Tool Track paper: MergeSE"
+          "text": "ICSE 2027",
+          "url": "https://conf.researchr.org/home/icse-2027",
+          "label": "ICSE 2027 conference website"
         }
       ]
     },
     {
-      "date": "2026-06-18",
+      "date": "2026-07-29",
+      "icon": "",
+      "title": "Research paper accepted at ASE 2026: Cross-Domain Clone Detection via Model Merging",
+      "description": "\"A Unified Model for Cross-Domain Clone Detection via Model Merging\" (research track), IEEE/ACM International Conference on Automated Software Engineering.",
+      "tag": "Paper",
+      "paper_slug": "cross-domain-clone-detection-model-merging",
+      "pinned": true,
+      "links": [
+        {
+          "text": "Cross-Domain Clone Detection via Model Merging",
+          "url": "/publications/cross-domain-clone-detection-model-merging/"
+        },
+        {
+          "text": "ASE 2026",
+          "url": "https://conf.researchr.org/home/ase-2026",
+          "label": "ASE 2026 conference website"
+        }
+      ]
+    },
+    {
+      "date": "2026-07-29",
+      "icon": "",
+      "title": "Tool paper accepted at ASE 2026: MergeSE",
+      "description": "\"MergeSE: Post-Hoc Model Merging for Software Engineering Tasks without Retraining\" (Tool Track), IEEE/ACM International Conference on Automated Software Engineering.",
+      "tag": "Paper",
+      "paper_slug": "mergese",
+      "links": [
+        {
+          "text": "MergeSE",
+          "url": "/publications/mergese/"
+        },
+        {
+          "text": "ASE 2026",
+          "url": "https://conf.researchr.org/home/ase-2026",
+          "label": "ASE 2026 conference website"
+        }
+      ]
+    },
+    {
+      "date": "2025-12-22",
       "icon": "",
       "title": "Carbon-Taxed Transformers accepted at FSE 2026 (PACMSE)",
       "description": "Accepted to Proceedings of the ACM on Software Engineering (FSE 2026).",
       "tag": "Paper",
-      "paper_slug": "carbon-taxed-transformers"
+      "paper_slug": "carbon-taxed-transformers",
+      "links": [
+        {
+          "text": "Carbon-Taxed Transformers",
+          "url": "/publications/carbon-taxed-transformers/"
+        },
+        {
+          "text": "FSE 2026",
+          "url": "https://conf.researchr.org/home/fse-2026",
+          "label": "FSE 2026 conference website"
+        }
+      ]
     },
     {
-      "date": "2026",
+      "date": "2026-07-05",
       "icon": "",
       "title": "Won an ACM SIGSOFT Distinguished Paper Award at FSE 2026",
       "description": "Carbon-Taxed Transformers received a Distinguished Paper Award at the ACM International Conference on the Foundations of Software Engineering.",
       "tag": "Award",
-      "paper_slug": "carbon-taxed-transformers"
+      "paper_slug": "carbon-taxed-transformers",
+      "links": [
+        {
+          "text": "ACM SIGSOFT Distinguished Paper Award",
+          "url": "/publications/carbon-taxed-transformers/"
+        },
+        {
+          "text": "FSE 2026",
+          "url": "https://conf.researchr.org/home/fse-2026",
+          "label": "FSE 2026 conference website"
+        }
+      ]
     },
     {
-      "date": "2026",
+      "date": "2026-09",
       "icon": "",
       "title": "Joined the program committee of HUGS 2027 at ICSE 2027",
       "description": "Reviewing for the 1st International Workshop on Human-First Generative Software Engineering, held with ICSE 2027 in Dublin.",
       "tag": "Service",
-      "url": "https://conf.researchr.org/home/icse-2027/hugs-2027"
+      "url": "https://conf.researchr.org/home/icse-2027/hugs-2027",
+      "links": [
+        {
+          "text": "HUGS 2027",
+          "url": "https://conf.researchr.org/home/icse-2027/hugs-2027",
+          "label": "HUGS 2027 workshop website"
+        },
+        {
+          "text": "ICSE 2027",
+          "url": "https://conf.researchr.org/home/icse-2027",
+          "label": "ICSE 2027 conference website"
+        }
+      ]
     },
     {
       "date": "2026",
@@ -79,7 +154,7 @@
         {
           "text": "CARA",
           "url": "https://cara-acaar.ca/",
-          "label": "Canadian Association of Research Administrators (CARA)"
+          "label": "CARA (Canadian Association of Research Administrators)"
         }
       ]
     },
@@ -89,7 +164,18 @@
       "title": "Won the Best Doctoral Proposal Award at ICSME 2025",
       "description": "For \"Towards Just-In-Time, Inclusive Clone Refactoring\" at the ICSME 2025 Doctoral Symposium.",
       "tag": "Award",
-      "paper_slug": "jit-inclusive-clone-refactoring"
+      "paper_slug": "jit-inclusive-clone-refactoring",
+      "links": [
+        {
+          "text": "Best Doctoral Proposal Award",
+          "url": "/publications/jit-inclusive-clone-refactoring/"
+        },
+        {
+          "text": "ICSME 2025",
+          "url": "https://conf.researchr.org/home/icsme-2025",
+          "label": "ICSME 2025 conference website"
+        }
+      ]
     },
     {
       "date": "2025-07-11",
@@ -97,7 +183,18 @@
       "title": "Doctoral Symposium paper accepted at ICSME 2025",
       "description": "\"Towards Just-In-Time, Inclusive Clone Refactoring\", ICSME 2025 Doctoral Symposium.",
       "tag": "Paper",
-      "paper_slug": "jit-inclusive-clone-refactoring"
+      "paper_slug": "jit-inclusive-clone-refactoring",
+      "links": [
+        {
+          "text": "Doctoral Symposium paper",
+          "url": "/publications/jit-inclusive-clone-refactoring/"
+        },
+        {
+          "text": "ICSME 2025",
+          "url": "https://conf.researchr.org/home/icsme-2025",
+          "label": "ICSME 2025 conference website"
+        }
+      ]
     },
     {
       "date": "2025-06-05",
@@ -105,7 +202,18 @@
       "title": "Research paper accepted at ICSME 2025",
       "description": "\"Are Classical Clone Detectors Good Enough for the AI Era?\", ICSME 2025 research track.",
       "tag": "Paper",
-      "paper_slug": "classical-clone-detectors-ai-era"
+      "paper_slug": "classical-clone-detectors-ai-era",
+      "links": [
+        {
+          "text": "Research paper",
+          "url": "/publications/classical-clone-detectors-ai-era/"
+        },
+        {
+          "text": "ICSME 2025",
+          "url": "https://conf.researchr.org/home/icsme-2025",
+          "label": "ICSME 2025 conference website"
+        }
+      ]
     },
     {
       "date": "2025",
@@ -157,7 +265,19 @@
       "title": "Won the People's Choice Best Paper Award at IWSC 2023",
       "description": "Our paper on generating semantic and cross-language clones with large language models was voted best by attendees at the International Workshop on Software Clones in Bogotá, Colombia.",
       "tag": "Award",
-      "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php"
+      "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php",
+      "links": [
+        {
+          "text": "People's Choice Best Paper Award",
+          "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php",
+          "label": "USask news article about the award"
+        },
+        {
+          "text": "IWSC 2023",
+          "url": "https://iwsc2023.github.io",
+          "label": "IWSC 2023 conference website"
+        }
+      ]
     }
   ]
 }

@@ -9,8 +9,10 @@
  * the key (palash-portfolio/public/<key>.txt). config.php may override: 'indexnow_key',
  * and 'indexnow_endpoint' (tests point it at a local fake server).
  *
- * State (api/cache/indexnow.json, never served): the lastmod of each URL when it was last sent,
- * and the result of the last send, so "Send changed pages" sends only what is new.
+ * State (api/cache/indexnow.json, never served): for each URL, its lastmod and a short hash of the
+ * page's main text when it was last sent ("2026-12-19 3f9a..."), and the result of the last send, so
+ * "Send changed pages" sends only what is new. The hash matters because lastmod is a whole day: a
+ * second edit on the same day keeps the same lastmod but changes the hash.
  */
 declare(strict_types=1);
 
@@ -80,16 +82,61 @@ function indexnow_parse_sitemap(string $xml): array
         $lm = preg_match('#<lastmod>\s*([^<]+?)\s*</lastmod>#', $block, $x) ? $x[1] : '';
         $urls[$u] = $lm;
     }
+    // Add a hash of each page's current text, when the live pages (api/seo/) are loaded.
+    $hashes = indexnow_page_hashes(array_keys($urls));
+    foreach ($hashes as $u => $h) $urls[$u] = $urls[$u] . ' ' . $h;
     return [$urls, $host];
+}
+
+/**
+ * [url => short hash] of each page's text in the current live version (api/seo/lib/live.php), for
+ * the URLs whose page is there. Only the part from <main> to </main> (else from <body>) is hashed,
+ * so a new build with new asset names does not make every page look changed. Empty when the live
+ * pages are not loaded or not rendered yet (then only lastmod is compared).
+ */
+function indexnow_page_hashes(array $urlList): array
+{
+    if (!function_exists('seo_status') || !function_exists('seo_version_index') || !function_exists('seo_body')) return [];
+    try {
+        $key = (string)(seo_status()['version'] ?? '');
+        $ix = $key !== '' ? seo_version_index($key) : null;
+        if (!is_array($ix) || !is_array($ix['files'] ?? null)) return [];
+        $out = [];
+        foreach ($urlList as $u) {
+            $path = (string)parse_url((string)$u, PHP_URL_PATH);
+            $rel = ltrim(rawurldecode($path === '' ? '/' : $path), '/');
+            if ($rel === '' || substr($rel, -1) === '/') $rel .= 'index.html';
+            if (!isset($ix['files'][$rel])) continue;
+            $b = seo_body($key, $rel);
+            if ($b === null) continue;
+            $i = stripos($b, '<main');
+            $j = strripos($b, '</main>');
+            if ($i !== false && $j !== false && $j > $i) $b = substr($b, $i, $j - $i);
+            elseif (($i = stripos($b, '<body')) !== false) $b = substr($b, $i);
+            $out[$u] = substr(sha1($b), 0, 12);
+        }
+        return $out;
+    } catch (Throwable $e) {
+        return [];
+    }
 }
 
 /** Which URLs are new or changed since they were last sent. */
 function indexnow_changed(array $urls, array $state): array
 {
     $out = [];
-    foreach ($urls as $u => $lm) {
-        // New, or its lastmod moved since it was sent. A URL without lastmod counts once (when new).
-        if (!array_key_exists($u, $state['sent']) || $state['sent'][$u] !== $lm) $out[] = $u;
+    foreach ($urls as $u => $v) {
+        // New, or its lastmod or page hash moved since it was sent. A URL without either counts once (when new).
+        if (!array_key_exists($u, $state['sent'])) { $out[] = $u; continue; }
+        $was = (string)$state['sent'][$u];
+        $now = (string)$v;
+        // When one side has no hash (sent before hashes were kept, or the live pages are not rendered
+        // right now), compare the lastmod part alone.
+        if ((strpos($was, ' ') === false) !== (strpos($now, ' ') === false)) {
+            $was = explode(' ', $was)[0];
+            $now = explode(' ', $now)[0];
+        }
+        if ($was !== $now) $out[] = $u;
     }
     return $out;
 }

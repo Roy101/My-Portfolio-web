@@ -4,12 +4,13 @@
  * admin hook. Used by serve.php (public, read-only), the admin (after every content write) and cli.php.
  *
  * Cache (api/cache/seo/, never served: api/cache/.htaccess + api/.htaccess):
- *   state.json            {fp, checkedAt, dbMax, dates:{section: Y-m-d}, dbError}
- *   v-<key>/index.json    {files: {rel: etag}, facts, warnings, builtAt, lastMod}
+ *   state.json            {fp, cfp, checkedAt, dbMax, dates:{section: Y-m-d}, dbError, rebuild?}
+ *   v-<key>/index.json    {files: {rel: etag}, build, moved, pdfs: {slug: site path}, facts, warnings, builtAt, lastMod}
  *   v-<key>/<sha1(rel)>.bin   page bodies; v-<key>/.complete when the version is fully written
  *   render.lock, errors.log
- * key = sha1(fp + build hash + SEO_LIB_VERSION + UTC year): a save, a new build, a new PHP release
- * or a new year each make a new version. At most two versions are kept (current + previous).
+ * key = sha1(fp + build hash + SEO_LIB_VERSION + UTC year [+ rebuild nonce]): a save, a new build, a
+ * new PHP release, a new year or a forced rebuild (seo_rebuild_now) each make a new version. At most
+ * two versions are kept (current + previous).
  */
 declare(strict_types=1);
 require_once __DIR__ . '/build.php';
@@ -104,14 +105,16 @@ function seo_fingerprint(PDO $db): array
         $max = max($max, $t);
         if ($t > 0) $dates[(string)$r['section']] = gmdate('Y-m-d', $t);
     }
-    // The content alone (what the homepage snapshot is rendered from; no dates or metrics).
+    // The content alone (what the homepage snapshot is rendered from; no dates or metrics). New
+    // citation numbers do not make the snapshot stale (only the numbers would differ); the admin asks
+    // for a fresh snapshot when it sees new numbers.
     $cfp = sha1(implode("\n", $parts));
     // Item dates (admin-kept) and the homepage snapshot: part of the version, since they change pages.
     $st = $db->prepare("SELECT section, LENGTH(data) AS l, CRC32(data) AS c FROM content WHERE section IN (?, ?) ORDER BY section");
     $st->execute([SEO_PRIVATE_ROW, SEO_HOME_ROW]);
     foreach ($st->fetchAll() as $r) $parts[] = ($r['section'] === SEO_PRIVATE_ROW ? 'items' : 'home') . '|' . $r['l'] . '|' . $r['c'];
-    $m = seo_metrics_auto_data();
-    if ($m !== null) $parts[] = 'metrics|' . js_json($m);
+    $ma = seo_metrics_auto_data();
+    if ($ma !== null) $parts[] = 'metrics|' . js_json($ma);
     return ['fp' => sha1(implode("\n", $parts)), 'cfp' => $cfp, 'dbMax' => $max, 'dates' => $dates];
 }
 /** In automatic metrics mode the live numbers (api/cache/metrics.json) replace the stored ones. Never fetches. */
@@ -202,6 +205,7 @@ function seo_state(bool $force = false, bool $write = true): ?array
     try {
         $f = seo_fingerprint(seo_db());
         $n = ['fp' => $f['fp'], 'cfp' => $f['cfp'], 'checkedAt' => time(), 'dbMax' => $f['dbMax'], 'dates' => $f['dates'], 'dbError' => false];
+        if ($s && is_string($s['rebuild'] ?? null) && $s['rebuild'] !== '') $n['rebuild'] = $s['rebuild']; // the last forced rebuild stays part of the key
     } catch (Throwable $e) {
         if (!$s) return null;
         seo_log('state: database unavailable: ' . $e->getMessage());
@@ -216,7 +220,8 @@ function seo_state_write(array $n): void
 }
 function seo_version_key(array $state, array $build): string
 {
-    return substr(sha1($state['fp'] . '|' . ($build['manifest']['hash'] ?? '') . '|' . SEO_LIB_VERSION . '|' . gmdate('Y')), 0, 20);
+    $nonce = is_string($state['rebuild'] ?? null) && $state['rebuild'] !== '' ? '|rebuild:' . $state['rebuild'] : '';
+    return substr(sha1($state['fp'] . '|' . ($build['manifest']['hash'] ?? '') . '|' . SEO_LIB_VERSION . '|' . gmdate('Y') . $nonce), 0, 20);
 }
 function seo_vdir(string $key): string { return seo_cache_dir() . '/v-' . $key; }
 function seo_version_index(string $key): ?array
@@ -226,15 +231,20 @@ function seo_version_index(string $key): ?array
     $ix = json_decode((string)@file_get_contents($d . '/index.json'), true);
     return is_array($ix) ? $ix : null;
 }
-/** Newest complete version other than $except (stale-if-error). */
-function seo_previous_version(string $except = ''): ?array
+/**
+ * Newest complete version other than $except (stale-if-error). With $buildHash, only a version made
+ * from that same website build: one from an older build has its old CSS and /assets/ file names.
+ */
+function seo_previous_version(string $except = '', ?string $buildHash = null): ?array
 {
     $dirs = glob(seo_cache_dir() . '/v-*', GLOB_ONLYDIR) ?: [];
     usort($dirs, fn($a, $b) => filemtime($b) <=> filemtime($a));
     foreach ($dirs as $d) {
         $k = substr(basename($d), 2);
         if ($k === $except) continue;
-        if ($ix = seo_version_index($k)) return ['key' => $k, 'index' => $ix];
+        $ix = seo_version_index($k);
+        if (!$ix || ($buildHash !== null && ($ix['build'] ?? null) !== $buildHash)) continue;
+        return ['key' => $k, 'index' => $ix];
     }
     return null;
 }
@@ -272,6 +282,7 @@ function seo_live_files(SeoGen $g, array $content, array $build, array $env): ar
     $all = app_all_posts($content);
     $head = js_get($content['headings'] ?? [], 'blog');
     $owner = $g->ownerName();
+    $short = $g->ownerShortName();
     $seoBlog = $g->seoPage('blog', 'title') . "\n" . $g->seoPage('blog', 'description');
     // The built name / blog texts: what the prerendered pages were made with.
     $bi = js_get($builtContent, 'identity');
@@ -279,7 +290,9 @@ function seo_live_files(SeoGen $g, array $content, array $build, array $env): ar
     $bs = js_get(js_get($builtContent['settings'] ?? [], 'seo'), 'pages');
     $bsb = is_array($bs) ? js_get($bs, 'blog') : null;
     $builtSeoBlog = (is_array($bsb) && is_string($bsb['title'] ?? null) ? app_no_emoji($bsb['title']) : '') . "\n" . (is_array($bsb) && is_string($bsb['description'] ?? null) ? app_no_emoji($bsb['description']) : '');
-    $headChanged = $owner !== $builtOwner || $seoBlog !== $builtSeoBlog;
+    // Alternate names give the short name in post titles: a change re-renders the posts too.
+    $altSig = fn($c) => js_json(js_get(js_get($c, 'identity'), 'alternateNames'));
+    $headChanged = $owner !== $builtOwner || $seoBlog !== $builtSeoBlog || $altSig($content) !== $altSig($builtContent);
     $sig = fn($c) => js_json([app_published_posts($c), js_get($c['headings'] ?? [], 'blog')]);
     // /blog/: re-render the list and head only when the posts or the blog heading changed since the build.
     if ($headChanged || $sig($content) !== $sig($builtContent)) {
@@ -307,7 +320,7 @@ function seo_live_files(SeoGen $g, array $content, array $build, array $env): ar
         $want[$slug] = $p;
     }
     $gPosts = [];
-    foreach ($g->blogPostsAll() as $b) $gPosts[$g->slugOf($b)] = $b;
+    foreach ($g->blogPostsAll() as $b) if (!isset($gPosts[$g->slugOf($b)])) $gPosts[$g->slugOf($b)] = $b; // the first post with a slug wins
     foreach ($want as $slug => $p) {
         $rel = 'blog/' . $slug . '/index.html';
         $draft = app_is_draft($p);
@@ -317,9 +330,10 @@ function seo_live_files(SeoGen $g, array $content, array $build, array $env): ar
         if ($html === null) continue;
         $html = app_cover_preload($html, $p);
         $html = $g->shareImage($html);
-        // As in App.tsx: "<post> | <name>", or the post title alone when that is over 60 characters.
-        $title = js_string(js_get($p, 'title') ?? '') . ' | ' . $owner;
-        if (js_len($title) > 60) $title = js_string(js_get($p, 'title') ?? '');
+        // As postTitle() in App.tsx: "<post> | <short name>" (the first Latin-script alternate name,
+        // "Palash Roy"), or the post title alone when that is over 60 characters or there is no short name.
+        $pt = js_string(js_get($p, 'title') ?? '');
+        $title = $short !== '' && js_len($pt . ' | ' . $short) <= 60 ? $pt . ' | ' . $short : $pt;
         $sum = js_get($p, 'summary');
         $desc = app_clip_desc(js_truthy($sum) ? app_no_emoji(js_string($sum)) : app_no_emoji(js_get($p, 'title')) . ': a post by ' . $owner . '.');
         $html = shell_set_head($html, $title, $SITE . '/blog/' . encode_uri_component($slug) . '/', $desc, $draft ? 'noindex' : 'index, follow, max-image-preview:large');
@@ -337,12 +351,48 @@ function seo_live_files(SeoGen $g, array $content, array $build, array $env): ar
     }
     // Pages written here (not the build's snapshots) carry the blog data React needs for its first
     // render (App.tsx reads #seo-live), so the app does not first draw the build's older posts.
-    $live = str_replace('<', '\\u003c', js_json(['blog' => $content['blog'] ?? [], 'headings' => $content['headings'] ?? new stdClass(), 'identity' => $content['identity'] ?? new stdClass(), 'footer' => $content['footer'] ?? new stdClass()]));
+    // Public HTML: only published posts (plus the draft whose own page this is) and no email fields.
     foreach ($files as $rel => $html) {
         if (strncmp($rel, 'blog/', 5) !== 0 || isset($g->files[$rel]) && $g->files[$rel] === $html) continue;
-        $files[$rel] = SeoGen::replaceFirst($html, '</head>', '<script type="application/json" id="seo-live">' . $live . "</script>\n</head>");
+        $draft = preg_match('#^blog/([^/]+)/index\.html$#', $rel, $m) && isset($want[$m[1]]) && app_is_draft($want[$m[1]]) ? $want[$m[1]] : null;
+        $files[$rel] = SeoGen::replaceFirst($html, '</head>', '<script type="application/json" id="seo-live">' . seo_live_json($content, $draft) . "</script>\n</head>");
     }
     return $files;
+}
+/** The #seo-live JSON of a live blog page: published posts (plus $draft, the draft shown on this page), headings, identity, footer; no email. */
+function seo_live_json(array $content, $draft): string
+{
+    $blog = $content['blog'] ?? [];
+    // As the pages: the first post with an address wins, so a later post with the same address is left out too.
+    $keep = function (array $list) use ($draft) {
+        $out = []; $seen = [];
+        foreach ($list as $p) {
+            if (js_truthy($p) && (js_truthy(js_get($p, 'slug')) || js_truthy(js_get($p, 'title')))) {
+                $s = app_eslug($p);
+                if (isset($seen[$s])) continue;
+                $seen[$s] = true;
+                if (app_is_draft($p) && !($draft !== null && $p === $draft)) continue;
+            }
+            $out[] = $p;
+        }
+        return $out;
+    };
+    if (is_array($blog) && array_is_list($blog)) $blog = $keep($blog);
+    elseif (is_array($blog) && is_array($blog['items'] ?? null)) $blog['items'] = $keep($blog['items']);
+    $data = seo_strip_email(['blog' => $blog, 'headings' => $content['headings'] ?? new stdClass(), 'identity' => $content['identity'] ?? new stdClass(), 'footer' => $content['footer'] ?? new stdClass()]);
+    return str_replace('<', '\\u003c', js_json($data));
+}
+/** Drops every field named "email" or "email_b64r" (at any depth): the address never goes into page HTML. */
+function seo_strip_email($v)
+{
+    if (!is_array($v)) return $v;
+    $list = array_is_list($v);
+    foreach ($v as $k => $x) {
+        if (!$list && ($k === 'email' || $k === 'email_b64r')) { unset($v[$k]); continue; }
+        $v[$k] = seo_strip_email($x);
+    }
+    // An object that only had an email field stays an object ({}), not a list ([]).
+    return !$list && $v === [] ? new stdClass() : $v;
 }
 /** Put the JSON-LD into a pristine shell: from a graph, or copied from an already rendered page. */
 function seo_inject_ld(string $html, string $from, ?array $graph = null): string
@@ -395,7 +445,7 @@ function seo_build_version(array $build, array $state, bool $wait = true): ?arra
         // Last-Modified is when this version was made: anything that makes a new version (a save, a
         // deleted row, new metrics, a new build or year) moves it, so If-Modified-Since is safe.
         $lastMod = time();
-        $ix = ['files' => $index, 'moved' => $r['moved'], 'facts' => $r['gen']->facts, 'warnings' => $r['gen']->warnings, 'builtAt' => time(), 'lastMod' => $lastMod, 'ms' => (int)round((microtime(true) - $t0) * 1000)];
+        $ix = ['files' => $index, 'build' => (string)($build['manifest']['hash'] ?? ''), 'moved' => $r['moved'], 'pdfs' => (object)$r['gen']->pdfMap(), 'facts' => $r['gen']->facts, 'warnings' => $r['gen']->warnings, 'builtAt' => time(), 'lastMod' => $lastMod, 'ms' => (int)round((microtime(true) - $t0) * 1000)];
         seo_atomic_write($dir . '/index.json', js_json($ix));
         seo_atomic_write($dir . '/.complete', '');
         @touch($dir);
@@ -433,8 +483,9 @@ function seo_body(string $key, string $rel): ?string
  * version, render it, and rewrite the two files Apache serves without PHP (404.html, maintenance.html,
  * keeping the owner's maintenance message). Never throws; returns a status for the admin.
  * $old / $new: the section's JSON before and after the write (for the item dates).
+ * $force: render a new version even when the content did not change (see seo_rebuild_now).
  */
-function seo_after_write(?string $section, ?string $old = null, ?string $new = null): array
+function seo_after_write(?string $section, ?string $old = null, ?string $new = null, bool $force = false): array
 {
     $out = ['ok' => false];
     try {
@@ -451,6 +502,9 @@ function seo_after_write(?string $section, ?string $old = null, ?string $new = n
         // the previous version (a cache hit) until the new one is complete.
         $state = seo_state(true, false);
         if (!$state || !empty($state['dbError'])) throw new RuntimeException('database unavailable');
+        // A forced rebuild gets a new key, so every page is rendered again; public requests keep the
+        // current version until the new one is complete.
+        if ($force) $state['rebuild'] = bin2hex(random_bytes(8));
         $key0 = seo_version_key($state, $build);
         try { $ix = seo_build_version($build, $state); }
         catch (Throwable $e) { seo_render_failed($key0); seo_state_write($state); throw $e; }
@@ -471,12 +525,37 @@ function seo_after_write(?string $section, ?string $old = null, ?string $new = n
                 }
                 if ($cur !== $mt) seo_atomic_write($docroot . '/maintenance.html', $mt);
             }
+            seo_security_txt_refresh($docroot);
         } else $out['warnings'][] = 'The web root is not writable, so 404.html and maintenance.html keep the build version.';
     } catch (Throwable $e) {
         seo_log('after_write(' . ($section ?? '-') . '): ' . $e->getMessage());
         $out = ['ok' => false, 'error' => $e->getMessage()];
     }
     return $out;
+}
+/**
+ * "Rebuild cache now" in the admin: render every page again from the database and the files on the
+ * server (uploaded PDFs, images), even when no content changed. Same answer as seo_after_write.
+ */
+function seo_rebuild_now(): array
+{
+    return seo_after_write(null, null, null, true);
+}
+/**
+ * /.well-known/security.txt is written by the build with an Expires date one year ahead. With live
+ * pages the build may not be uploaded again for a long time, so once that date is less than 300 days
+ * away it is moved to one year from now. Nothing else in the file changes.
+ */
+function seo_security_txt_refresh(string $docroot): void
+{
+    $f = $docroot . '/.well-known/security.txt';
+    if (!is_file($f) || !is_writable($f)) return;
+    $t = (string)@file_get_contents($f);
+    if (!preg_match('/^Expires: *(\S+) *$/m', $t, $m)) return;
+    $exp = strtotime($m[1]);
+    if ($exp !== false && $exp > time() + 300 * 86400) return;
+    $n = preg_replace('/^Expires: *\S+ *$/m', 'Expires: ' . gmdate('Y-m-d\TH:i:s\Z', time() + 365 * 86400), $t, 1);
+    if (is_string($n) && $n !== $t) seo_atomic_write($f, $n);
 }
 /** Item change dates in the private row _private_seo: a new or changed paper/post gets today's date. */
 function seo_track_items(PDO $db, string $section, ?string $old, ?string $new): void
@@ -485,15 +564,21 @@ function seo_track_items(PDO $db, string $section, ?string $old, ?string $new): 
     $keyOf = $section === 'publications'
         ? fn($p) => str(js_get($p, 'slug')) !== '' ? str(js_get($p, 'slug')) : SeoGen::slugify(js_get($p, 'title'))
         : fn($p) => app_eslug($p);
-    // [key => hash] plus, per position, [key, identity] (DOI, arXiv id or PDF: what stays when a slug changes)
+    // [key => hash] plus, per position, [key, identity, title] (identity: DOI, arXiv id or PDF, what
+    // stays when a slug changes; the title tells whether the item at a position is still the same one)
     $read = function (?string $json) use ($keyOf, $section) {
         $out = []; $rows = [];
         foreach (SeoGen::items($json !== null ? json_decode($json, true) : []) as $p) {
-            if (!is_array($p)) { $rows[] = ['', '']; continue; }
+            if (!is_array($p)) { $rows[] = ['', '', '', '']; continue; }
             $k = $keyOf($p);
             $id = '';
             if ($section === 'publications') foreach (['doi', 'arxiv', 'pdf'] as $f) { $v = strtolower(str(js_get($p, $f))); if ($v !== '') { $id = $f . ':' . $v; break; } }
-            $rows[] = [$k, $id];
+            // Second clue that the item at a position is the same one when its title (and so its
+            // address) was edited: a post's date, or a paper's year and venue.
+            $anchor = $section === 'publications'
+                ? (str(js_get($p, 'year')) !== '' && str(js_get($p, 'venue')) !== '' ? str(js_get($p, 'year')) . '|' . js_lower(str(js_get($p, 'venue'))) : '')
+                : str(js_get($p, 'date'));
+            $rows[] = [$k, $id, js_lower(app_no_emoji(js_get($p, 'title'))), $anchor];
             if ($k !== '' && !isset($out[$k])) $out[$k] = sha1(json_encode(seo_ksort_deep($p)));
         }
         return [$out, $rows];
@@ -513,14 +598,17 @@ function seo_track_items(PDO $db, string $section, ?string $old, ?string $new): 
         if ($was === null || $was !== $h) $items[$pfx . $k] = ['h' => $h, 'd' => $today];
         elseif (!$prev) $items[$pfx . $k] = ['h' => $h, 'd' => ''];
     }
-    // Moved pages: an item whose slug changed (same DOI/arXiv/PDF, or the same place in an equally
-    // long list) keeps its old address as a permanent redirect to the new one (serve.php answers 301).
+    // Moved pages: an item whose slug changed (same DOI/arXiv/PDF, or at the same place in an equally
+    // long list with the same title, or the same date (post) / year and venue (paper)) keeps its old address as a permanent redirect to the new one (serve.php
+    // answers 301). A different item at that place (one removed and another added) is not a move: the
+    // old address then answers 404.
     $gone = array_filter($oldRows, fn($r) => $r[0] !== '' && !isset($after[$r[0]]));
     $fresh = array_filter($newRows, fn($r) => $r[0] !== '' && !isset($before[$r[0]]));
-    foreach ($gone as $i => [$ok, $oid]) {
+    foreach ($gone as $i => [$ok, $oid, $otitle, $oanchor]) {
         $to = null;
         if ($oid !== '') foreach ($fresh as $r) if ($r[1] === $oid) { $to = $r[0]; break; }
-        if ($to === null && count($oldRows) === count($newRows) && isset($fresh[$i])) $to = $fresh[$i][0];
+        if ($to === null && count($oldRows) === count($newRows) && isset($fresh[$i])
+            && (($otitle !== '' && $fresh[$i][2] === $otitle) || ($oanchor !== '' && $fresh[$i][3] === $oanchor))) $to = $fresh[$i][0];
         if ($to !== null && $to !== $ok) $moved[$pfx . $ok] = $to;
     }
     foreach ($moved as $k => $to) {

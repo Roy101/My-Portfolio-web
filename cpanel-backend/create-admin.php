@@ -3,6 +3,8 @@
  * ONE-TIME admin setup. Visit https://palashroy.me/create-admin.php once,
  * set your username + password in the form, submit. It then DELETES ITSELF.
  * It refuses to run if an admin already exists (so it can't be used to hijack the login).
+ * When config.php has a 'setup_token' (16+ characters), the form also asks for it, so nobody else can
+ * take the account while the admin table is empty (for example during a password reset, see SECURITY.md).
  */
 declare(strict_types=1);
 require __DIR__ . '/api/db.php';
@@ -12,6 +14,9 @@ session_start();
 if (empty($_SESSION['csrf'])) $_SESSION['csrf'] = bin2hex(random_bytes(32));
 
 $msg = '';
+$cfg = config();
+$token = is_string($cfg['setup_token'] ?? null) ? trim($cfg['setup_token']) : '';
+if ($token !== '' && strlen($token) < 16) exit('The setup_token in config.php is too short. Use at least 16 characters, then reload.');
 try {
     $count = (int) db()->query("SELECT COUNT(*) c FROM admin_users")->fetch()['c'];
 } catch (Throwable $e) {
@@ -28,13 +33,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $user = trim($_POST['username'] ?? '');
     $pass = (string) ($_POST['password'] ?? '');
-    if (strlen($user) < 3 || strlen($pass) < 10) {
+    if ($token !== '' && !hash_equals($token, (string)($_POST['setup_token'] ?? ''))) {
+        $msg = 'The setup token is not right. It is the setup_token value in config.php.';
+    } elseif (strlen($user) < 3 || strlen($pass) < 10) {
         $msg = 'Username must be 3+ chars and password 10+ chars.';
     } else {
         $hash = password_hash($pass, PASSWORD_DEFAULT);
-        db()->prepare("INSERT INTO admin_users (username, password_hash) VALUES (?, ?)")->execute([$user, $hash]);
+        // Only while the table is still empty, checked in the same statement as the insert.
+        try {
+            $st = db()->prepare("INSERT INTO admin_users (username, password_hash) SELECT ?, ? FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM admin_users)");
+            $st->execute([$user, $hash]);
+            $made = $st->rowCount() === 1;
+        } catch (Throwable $e) {
+            // A database problem is not "an admin exists": keep this file so the owner can try again.
+            exit('The database could not be reached or written, so nothing was created. Check api/config.php and that the admin_users table exists (see SETUP.md), then reload this page.');
+        }
         @unlink(__FILE__); // remove this provisioner
-        exit('Admin created. You can now log in at /admin. (This setup file has deleted itself.)');
+        exit($made ? 'Admin created. You can now log in at /admin. (This setup file has deleted itself.)'
+            : 'An admin account already exists, so nothing was created. This setup file is now disabled.');
     }
 }
 ?><!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -51,5 +67,6 @@ button{width:100%;padding:11px;background:linear-gradient(90deg,#35c7ff,#ff4081)
   <input type="hidden" name="csrf" value="<?= htmlspecialchars($_SESSION['csrf']) ?>">
   <input name="username" placeholder="Username (3+ chars)" required autofocus>
   <input name="password" type="password" placeholder="Password (10+ chars)" required>
+  <?php if ($token !== ''): ?><input name="setup_token" type="password" placeholder="Setup token (from config.php)" autocomplete="off" required><?php endif; ?>
   <button type="submit">Create admin</button>
 </form></body></html>

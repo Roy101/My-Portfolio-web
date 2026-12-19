@@ -21,6 +21,8 @@
         "LLM-Generated Code"
       ],
       "papers": [
+        "clones-are-social",
+        "clonesocial",
         "classical-clone-detectors-ai-era",
         "gptclonebench",
         "llm-clone-generation-iwsc"

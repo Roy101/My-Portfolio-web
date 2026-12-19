@@ -22,25 +22,25 @@
   "leadership": {
     "nav": "Leadership",
     "badge": "",
-    "title": "Leadership & Service",
+    "title": "Leadership and service",
     "subtitle": ""
   },
   "service": {
     "nav": "Service",
     "badge": "",
-    "title": "Reviewing & Service",
+    "title": "Reviewing and service",
     "subtitle": ""
   },
   "highlights": {
     "nav": "Awards",
     "badge": "",
-    "title": "Awards & Honors",
+    "title": "Awards and honors",
     "subtitle": ""
   },
   "media": {
     "nav": "Media",
     "badge": "",
-    "title": "Media Coverage",
+    "title": "Media coverage",
     "subtitle": ""
   },
   "pictures": {
@@ -83,15 +83,15 @@
     "subtitle": ""
   },
   "software": {
-    "nav": "Tools & Benchmarks",
+    "nav": "Tools and benchmarks",
     "badge": "",
-    "title": "Tools & Benchmarks",
+    "title": "Tools and benchmarks",
     "subtitle": ""
   },
   "skills": {
-    "nav": "Skills & Methods",
+    "nav": "Skills and methods",
     "badge": "",
-    "title": "Skills & Methods",
+    "title": "Skills and methods",
     "subtitle": ""
   },
   "documents": {

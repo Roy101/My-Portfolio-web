@@ -1,0 +1,46 @@
+{
+ "id": "2026-12-round12",
+ "title": "2026-12 round 12: procrastination workshop without slides or co-presenter name",
+ "created": "2026-12-19",
+ "notes": [
+  "Teaching & Mentoring, Graduate Peer Mentor (PAL): the workshop \"Managing Procrastination in Grad School\" is listed with its date only. The link to its slides and the co-presenter's name are removed.",
+  "If round 6 already did this, this update finds nothing to change. Then click Mark this update as done.",
+  "The slides' old address now answers \"gone\", even if the PDF is still on the server. You can also delete the file on the Files page (slides/workshops)."
+ ],
+ "operations": [
+  {
+   "op": "patch_items",
+   "section": "about",
+   "list_key": "experience",
+   "match_by": [
+    "role"
+   ],
+   "label": "Graduate Peer Mentor (PAL): procrastination workshop without slides link or co-presenter name",
+   "update": [
+    {
+     "match": {
+      "role": "Graduate Peer Mentor (PAL)"
+     },
+     "set": {
+      "highlights": {
+       "from": [
+        "Workshop: [Managing Procrastination in Grad School](/slides/workshops/managing-procrastination-in-grad-school.pdf), with Emily Zepick (August 2026)",
+        "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)",
+        "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)",
+        "Workshop: [Designing a Research Poster](/slides/workshops/designing-a-research-poster.pdf) (September 2026)"
+       ],
+       "to": [
+        "Workshop: Managing Procrastination in Grad School (August 2026)",
+        "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)",
+        "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)",
+        "Workshop: [Designing a Research Poster](/slides/workshops/designing-a-research-poster.pdf) (September 2026)"
+       ]
+      }
+     }
+    }
+   ],
+   "remove": [],
+   "add": []
+  }
+ ]
+}

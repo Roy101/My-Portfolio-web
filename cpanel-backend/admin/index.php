@@ -34,6 +34,35 @@ function require_csrf(string $token): void
 function is_logged_in(): bool { return !empty($_SESSION['admin']); }
 function json_out($data): void { header('Content-Type: application/json'); echo json_encode($data); exit; }
 
+// ---- session limits ----
+// A sign-in lasts at most ADMIN_MAX_AGE, and ends after ADMIN_IDLE without any real activity (a page
+// load, a save, or typing reported by the editor's keep-alive). It also ends when the password changes:
+// the session keeps a mark of the password hash it signed in with (admin/upload.php and
+// admin/fetchtitle.php apply the same rules).
+const ADMIN_MAX_AGE = 12 * 3600;
+const ADMIN_IDLE = 4 * 3600;
+function admin_pw_mark(string $hash): string { return substr(hash('sha256', 'pw|' . $hash), 0, 32); }
+function admin_end_session(): void
+{
+    $_SESSION = [];
+    session_regenerate_id(true);
+}
+if (is_logged_in()) {
+    $now = time();
+    $end = (int)($_SESSION['login_at'] ?? 0) <= 0 || $now - (int)$_SESSION['login_at'] > ADMIN_MAX_AGE
+        || $now - (int)($_SESSION['seen_at'] ?? 0) > ADMIN_IDLE;
+    if (!$end) {
+        try {
+            $st = db()->prepare("SELECT password_hash FROM admin_users WHERE username = ? LIMIT 1");
+            $st->execute([(string)$_SESSION['admin']]);
+            $h = $st->fetchColumn();
+            if ($h === false || !hash_equals((string)($_SESSION['pw_mark'] ?? ''), admin_pw_mark((string)$h))) $end = true;
+        } catch (Throwable $e) { /* database unreachable: keep the session (every save fails anyway) */ }
+    }
+    if ($end) admin_end_session();
+    elseif (($_GET['action'] ?? '') !== 'ping') $_SESSION['seen_at'] = $now; // the keep-alive alone does not count as activity
+}
+
 // ================= Live public pages (api/seo/) =================
 // Every public page, sitemap.xml, llms.txt, llms-full.txt and the Markdown copies are rendered from
 // the database by api/seo/ (see api/seo/lib/live.php). After each content write the admin refreshes
@@ -192,7 +221,118 @@ function maint_write_page(string $message, string $until): bool
     return true;
 }
 
+// ================= Login limits =================
+// Failed sign-ins are counted per network (the IP address; for IPv6 its /64) and per username typed,
+// in a small table of their own. LOGIN_IP_MAX failures from one network within LOGIN_WINDOW lock that
+// network for LOGIN_WINDOW; LOGIN_USER_MAX failures for one username, from anywhere, lock that username.
+// Guesses from one network stop after 5, and spreading guesses over many networks still stops after 20.
+// (Someone who keeps failing with the real username from several networks can keep that username locked
+// for everyone, the owner included, until they stop; the fix then is to wait or empty the table.) A lock that has ended starts a new count. The username is counted whether or not
+// it exists, so the "Too many attempts" answer does not reveal it.
+const LOGIN_WINDOW = 900;
+const LOGIN_IP_MAX = 5;
+const LOGIN_USER_MAX = 20;
+// A bcrypt hash of a random password nobody knows: checked when the username does not exist.
+const LOGIN_DUMMY_HASH = '$2y$10$EJIPbpa1DQmX/ON8.apfj.2JBISeinfS23syAh1cNeHHyrfD92Y0a';
+/** [throttle key => limit] for this request's network and the typed username (sorted, so rows lock in one order). */
+function login_keys(string $user): array
+{
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $bin = @inet_pton($ip);
+    if (is_string($bin) && strlen($bin) === 16) $bin = substr($bin, 0, 8);
+    $keys = [
+        'ip:' . hash('sha256', is_string($bin) ? $bin : $ip) => LOGIN_IP_MAX,
+        'user:' . hash('sha256', strtolower(trim($user))) => LOGIN_USER_MAX,
+    ];
+    ksort($keys);
+    return $keys;
+}
+/**
+ * Counts one attempt for every key, in one transaction with the rows locked (SELECT ... FOR UPDATE),
+ * and returns false (counting nothing) when any key is locked now.
+ */
+function login_claim(PDO $db, array $keys, int $now): bool
+{
+    $db->exec("CREATE TABLE IF NOT EXISTS admin_login_throttle (
+        k VARCHAR(80) NOT NULL PRIMARY KEY,
+        fails INT NOT NULL DEFAULT 0,
+        first_at INT NOT NULL DEFAULT 0,
+        locked_until INT NOT NULL DEFAULT 0
+    ) ENGINE=InnoDB DEFAULT CHARSET=ascii");
+    $db->beginTransaction();
+    try {
+        $ins = $db->prepare("INSERT IGNORE INTO admin_login_throttle (k, fails, first_at, locked_until) VALUES (?, 0, ?, 0)");
+        $sel = $db->prepare("SELECT fails, first_at, locked_until FROM admin_login_throttle WHERE k = ? FOR UPDATE");
+        $rows = [];
+        foreach ($keys as $k => $max) {
+            $ins->execute([$k, $now]);
+            $sel->execute([$k]);
+            $rows[$k] = $sel->fetch() ?: ['fails' => 0, 'first_at' => $now, 'locked_until' => 0];
+        }
+        foreach ($rows as $r) {
+            if ((int)$r['locked_until'] > $now) { $db->commit(); return false; }
+        }
+        $upd = $db->prepare("UPDATE admin_login_throttle SET fails = ?, first_at = ?, locked_until = ? WHERE k = ?");
+        foreach ($rows as $k => $r) {
+            $fails = (int)$r['fails'];
+            $first = (int)$r['first_at'];
+            // The window is over, or an earlier lock has ended: start counting again.
+            if ($fails <= 0 || $now - $first > LOGIN_WINDOW || (int)$r['locked_until'] > 0) { $fails = 0; $first = $now; }
+            $fails++;
+            $upd->execute([$fails, $first, $fails >= $keys[$k] ? $now + LOGIN_WINDOW : 0, $k]);
+        }
+        $db->commit();
+        return true;
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $e;
+    }
+}
+
+// ================= Blog page addresses =================
+// A post's address is its slug, or (when empty) its title made into a slug, as the site does. The address
+// must look like "my-first-post" (lowercase letters and digits, single hyphens between them), and no two
+// posts may share one. Returns plain messages for the owner; empty when everything is fine.
+function blog_slugify($t): string
+{
+    $s = strtolower(trim(is_scalar($t) ? (string)$t : ''));
+    return trim((string)preg_replace('/[^a-z0-9]+/', '-', $s), '-');
+}
+function blog_slug_errors($data): array
+{
+    $list = is_array($data) ? $data : (is_object($data) && isset($data->items) && is_array($data->items) ? $data->items : []);
+    $errs = [];
+    $seen = [];
+    foreach ($list as $i => $p) {
+        if (!is_object($p)) continue;
+        $title = isset($p->title) && is_scalar($p->title) ? trim((string)$p->title) : '';
+        $raw = isset($p->slug) && is_scalar($p->slug) ? (string)$p->slug : '';
+        $name = 'post #' . ($i + 1) . ($title !== '' ? ' ("' . (function_exists('mb_substr') ? mb_substr($title, 0, 60, 'UTF-8') : substr($title, 0, 60)) . '")' : '');
+        if ($raw === '' && $title === '') continue; // the site skips a post with neither
+        $slug = $raw !== '' ? $raw : blog_slugify($title);
+        if ($slug === '') { $errs[] = $name . ' needs a page address (More details > Page address), for example my-first-post'; continue; }
+        if (!preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/D', $slug)) {
+            $errs[] = $name . ': the page address "' . $slug . '" may use only lowercase letters, digits and single hyphens, like my-first-post';
+            continue;
+        }
+        if (isset($seen[$slug])) { $errs[] = $name . ' has the same page address as post #' . $seen[$slug] . ' ("' . $slug . '"). Each post needs its own.'; continue; }
+        $seen[$slug] = $i + 1;
+    }
+    return $errs;
+}
+
 $action = $_GET['action'] ?? '';
+
+// ---- keep-alive (AJAX): keeps the session open while the editor is open, and hands back the current
+// CSRF token (after a sign-in in another tab, this tab picks up the new one). {"active": true} counts as
+// activity for the idle limit (the editor sends it only when the owner typed or clicked since the last ping).
+if ($action === 'ping' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    header('Cache-Control: no-store');
+    if (!is_logged_in()) { http_response_code(401); json_out(['error' => 'Not logged in']); }
+    $body = json_decode((string)file_get_contents('php://input'), true);
+    if (is_array($body) && ($body['active'] ?? false) === true) $_SESSION['seen_at'] = time();
+    json_out(['ok' => true, 'csrf' => csrf()]);
+}
 
 // ---- logout ----
 if ($action === 'logout') {
@@ -223,23 +363,30 @@ if ($action === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $err = 'Invalid username or password.';
     try {
-        $stmt = db()->prepare("SELECT * FROM admin_users WHERE username = ? LIMIT 1");
-        $stmt->execute([$user]);
-        $row = $stmt->fetch();
+        $db = db();
         $now = time();
-        if ($row && (int)$row['locked_until'] > $now) {
-            $err = 'Too many attempts. Try again in a few minutes.';
-        } elseif ($row && password_verify($pass, $row['password_hash'])) {
-            session_regenerate_id(true);
-            $_SESSION['admin'] = $row['username'];
-            db()->prepare("UPDATE admin_users SET failed_attempts=0, locked_until=0 WHERE id=?")->execute([$row['id']]);
-            maint_set_cookie(); // lets the owner see the real site while maintenance mode is on
-            header('Location: index.php');
-            exit;
-        } elseif ($row) {
-            $fa = (int)$row['failed_attempts'] + 1;
-            $lock = $fa >= 5 ? $now + 600 : 0; // lock 10 min after 5 fails
-            db()->prepare("UPDATE admin_users SET failed_attempts=?, locked_until=? WHERE id=?")->execute([$fa, $lock, $row['id']]);
+        $keys = login_keys($user);
+        // Count this attempt before the password is checked, so parallel requests cannot get past the limit.
+        if (!login_claim($db, $keys, $now)) {
+            $err = 'Too many attempts. Try again in ' . (int)ceil(LOGIN_WINDOW / 60) . ' minutes.';
+        } else {
+            $stmt = $db->prepare("SELECT * FROM admin_users WHERE username = ? LIMIT 1");
+            $stmt->execute([$user]);
+            $row = $stmt->fetch();
+            // The same work whether or not the username exists, so the answer time does not tell.
+            $ok = password_verify($pass, $row ? (string)$row['password_hash'] : LOGIN_DUMMY_HASH) && $row;
+            if ($ok) {
+                session_regenerate_id(true);
+                $_SESSION['admin'] = $row['username'];
+                $_SESSION['login_at'] = $_SESSION['seen_at'] = $now;
+                $_SESSION['pw_mark'] = admin_pw_mark((string)$row['password_hash']);
+                // A good sign-in clears the count for this network and this username.
+                $db->prepare("DELETE FROM admin_login_throttle WHERE k IN (?, ?)")->execute(array_keys($keys));
+                $db->prepare("UPDATE admin_users SET failed_attempts=0, locked_until=0 WHERE id=?")->execute([$row['id']]);
+                maint_set_cookie(); // lets the owner see the real site while maintenance mode is on
+                header('Location: index.php');
+                exit;
+            }
         }
     } catch (Throwable $e) {
         $err = 'Server error. Check config.php / database.';
@@ -275,6 +422,11 @@ if ($action === 'save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } catch (Throwable $e) { $blocked = ['the do-not-publish list could not be checked (' . $e->getMessage() . ')']; }
         if ($blocked) { http_response_code(422); json_out(['error' => 'Not saved: ' . implode('; ', $blocked), 'errors' => $blocked]); }
+    }
+    if ($section === 'blog') {
+        // Page addresses (slugs): each post needs its own, in the form the live pages accept.
+        $slugErr = blog_slug_errors($body->data);
+        if ($slugErr) { http_response_code(422); json_out(['error' => 'Not saved: ' . implode('; ', $slugErr), 'errors' => $slugErr]); }
     }
     if ($section === 'blog' && seo_lib()) {
         try { $warnings = seo_blog_warnings(json_decode(json_encode($body->data), true)); } catch (Throwable $e) {}
@@ -312,7 +464,14 @@ if (in_array($action, ['seo_status', 'seo_rebuild', 'seo_static'], true) && $_SE
         $ok = $on ? (is_file($flag) || @file_put_contents($flag, "static pages since " . gmdate('c') . "\n") !== false) : (!is_file($flag) || @unlink($flag));
         if (!$ok) { http_response_code(500); json_out(['error' => 'Could not change /.seo-static (web root not writable?)']); }
     }
-    $r = $action === 'seo_rebuild' ? seo_hook(null) : null;
+    // "Rebuild cache now" (and the Refresh-pages step after an update or restore) renders every page again,
+    // even when the content did not change (uploaded files may have).
+    $r = null;
+    if ($action === 'seo_rebuild') {
+        if (function_exists('seo_rebuild_now')) {
+            try { $r = seo_rebuild_now(); } catch (Throwable $e) { $r = ['ok' => false, 'error' => $e->getMessage()]; }
+        } else $r = seo_hook(null);
+    }
     json_out(['ok' => true, 'result' => $r, 'status' => seo_status()]);
 }
 
@@ -535,12 +694,31 @@ function files_used_map(): array
 function files_used_in(array $rows, string $url): array
 {
     $out = [];
-    $esc = str_replace('/', '\\/', $url);
+    // The link as typed, its percent-encoded form (a name with spaces or quotes), each also as JSON writes it.
+    $forms = array_values(array_unique([$url, files_url_encode($url)]));
+    foreach ($forms as $f) $forms[] = str_replace('/', '\\/', $f);
     foreach ($rows as $sec => $data) {
         if ($sec !== '' && $sec[0] === '_') continue; // private rows (backups of the homepage, maintenance, ...)
-        if (strpos($data, $url) !== false || strpos($data, $esc) !== false) $out[] = $sec;
+        foreach ($forms as $f) { if (strpos($data, $f) !== false) { $out[] = $sec; break; } }
     }
     return $out;
+}
+/** "/uploads/My Poster.pdf" -> "/uploads/My%20Poster.pdf" (each part of the path encoded on its own). */
+function files_url_encode(string $url): string { return implode('/', array_map('rawurlencode', explode('/', $url))); }
+/**
+ * A file inside /uploads named by its path there, also when the name was not made by this admin (spaces,
+ * capitals, other characters; for example uploaded with cPanel's File Manager): no hidden parts (".htaccess"),
+ * no "..", and the real path must stay inside /uploads. Symbolic links are refused.
+ */
+function files_rel_ok(string $root, string $rel): bool
+{
+    if ($rel === '' || strlen($rel) > 500 || preg_match('/[\x00-\x1f\x7f\\\\]/', $rel)) return false;
+    foreach (explode('/', $rel) as $part) { if ($part === '' || $part[0] === '.') return false; }
+    $base = realpath($root);
+    $path = $root . '/' . $rel;
+    if ($base === false || is_link($path)) return false;
+    $real = realpath($path);
+    return $real !== false && strpos($real, $base . '/') === 0 && is_file($real);
 }
 if (in_array($action, ['files_list', 'files_delete', 'files_mkdir', 'files_rmdir'], true) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!is_logged_in()) { http_response_code(401); json_out(['error' => 'Not logged in']); }
@@ -564,7 +742,7 @@ if (in_array($action, ['files_list', 'files_delete', 'files_mkdir', 'files_rmdir
     }
     if ($action === 'files_delete') {
         $name = is_string($body['name'] ?? null) ? $body['name'] : '';
-        if (!files_name_ok($name) || !is_file($dir . '/' . $name)) json_out(['ok' => false, 'error' => 'That file is not in /uploads.']);
+        if (!files_rel_ok($dir, $name)) json_out(['ok' => false, 'error' => 'That file is not in /uploads.']);
         $used = files_used_in($rows, '/uploads/' . $name);
         if ($used && ($body['force'] ?? false) !== true) json_out(['ok' => false, 'used' => $used, 'error' => 'This file is still linked from your site.']);
         if (!@unlink($dir . '/' . $name)) json_out(['ok' => false, 'error' => 'The server could not delete the file (check the folder permissions in cPanel).']);
@@ -583,7 +761,8 @@ if (in_array($action, ['files_list', 'files_delete', 'files_mkdir', 'files_rmdir
             $rel = ltrim(str_replace('\\', '/', substr($f->getPathname(), strlen($base))), '/');
             if ($skipDotDirs && (strpos('/' . $rel, '/.') !== false)) continue; // e.g. half-finished replace files
             $url = $urlBase . '/' . $rel;
-            $out[] = ['name' => $rel, 'url' => $url, 'ext' => $ext, 'size' => (int)$f->getSize(), 'time' => (int)$f->getMTime(), 'used' => files_used_in($rows, $url)];
+            // The link the page copies is percent-encoded, so a name with spaces or brackets still works in [text](link).
+            $out[] = ['name' => $rel, 'url' => files_url_encode($url), 'ext' => $ext, 'size' => (int)$f->getSize(), 'time' => (int)$f->getMTime(), 'used' => files_used_in($rows, $url)];
         }
         usort($out, fn($a, $b) => $b['time'] <=> $a['time']);
         return $out;
@@ -622,7 +801,9 @@ if ($action === 'maintenance' && $_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $root = maint_root();
     if (!is_writable($root)) { http_response_code(500); json_out(['error' => 'The web root is not writable, so the switch cannot be changed. Check folder permissions.']); }
-    if (!maint_write_page($message, $until)) { http_response_code(500); json_out(['error' => 'Could not write maintenance.html']); }
+    // Off: the page gets the plain default text. It is also shown during a database outage, where an old
+    // "Expected back" time would be wrong. The owner's text stays in settings.maintenance for next time.
+    if (!maint_write_page($on ? $message : '', $on ? $until : '')) { http_response_code(500); json_out(['error' => 'Could not write maintenance.html']); }
     $flag = $root . '/.maintenance';
     if ($on) {
         // New token for every ON switch; this response re-issues the owner's cookie (maint_set_cookie
@@ -674,8 +855,12 @@ if ($action === 'changepw' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$row || !password_verify($cur, $row['password_hash'])) {
             http_response_code(403); json_out(['error' => 'Current password is incorrect']);
         }
-        db()->prepare("UPDATE admin_users SET password_hash = ? WHERE id = ?")
-            ->execute([password_hash($new, PASSWORD_DEFAULT), $row['id']]);
+        $hash = password_hash($new, PASSWORD_DEFAULT);
+        db()->prepare("UPDATE admin_users SET password_hash = ? WHERE id = ?")->execute([$hash, $row['id']]);
+        // Every other session signed in with the old password ends at its next request (see "session
+        // limits" above); this one continues under a new session id.
+        session_regenerate_id(true);
+        $_SESSION['pw_mark'] = admin_pw_mark($hash);
         json_out(['ok' => true]);
     } catch (Throwable $e) {
         http_response_code(500); json_out(['error' => 'Database error']);
@@ -743,7 +928,10 @@ $maintState = [
 // Content migrations shipped with the backend (admin/migrations/*.json, not web-served).
 // Applied from the Maintenance panel; decoded as objects so {} stays {}.
 $migrations = [];
-foreach ((glob(__DIR__ . '/migrations/*.json') ?: []) as $mf) {
+// Natural order, so round 10 and 11 come after round 9 (not after round 1).
+$migFiles = glob(__DIR__ . '/migrations/*.json') ?: [];
+usort($migFiles, fn($a, $b) => strnatcmp(basename($a), basename($b)));
+foreach ($migFiles as $mf) {
     $m = json_decode((string)file_get_contents($mf));
     if (is_object($m) && isset($m->operations) && is_array($m->operations)) {
         $migrations[] = ['file' => basename($mf), 'data' => $m];
@@ -761,6 +949,8 @@ $schemas = [
         'relevant_to'=>'lines','keywords'=>'lines','pdf'=>'pdf','code_url'=>'text','tool_url'=>'text','artifact_url'=>'text','dataset_url'=>'text',
         // round 2: homepage "Featured publications" + companion entries (e.g. a poster shown under its paper)
         'selected'=>'bool','companion_of'=>'text',
+        // round 13: 'accepted' until the proceedings are out; the date the entry last changed (sitemap)
+        'status'=>'select','updated'=>'text',
         // citation details: the paper page's citation tags (Highwire), venue line and JSON-LD use them
         'venue_full'=>'text','track'=>'text','publisher'=>'text','volume'=>'text','issue'=>'text',
         'first_page'=>'text','last_page'=>'text','published_date'=>'text','issn'=>'text',
@@ -870,6 +1060,12 @@ textarea{min-height:74px;resize:vertical;line-height:1.45}
 .item.closed>.item-head{margin-bottom:0}
 .acts{display:flex;gap:6px;flex-shrink:0;align-items:center}
 .mv{background:#2a2f45;padding:4px 10px;font-size:15px;line-height:1}
+.xpbar{display:flex;gap:10px;margin:12px 0 6px}
+.xplimits{display:flex;flex-wrap:wrap;gap:10px 18px;margin:6px 0 4px}.xplimits label{display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef}
+.grip{background:transparent;border:1px solid transparent;color:#8a8fa8;cursor:grab;padding:2px 6px;margin-right:6px;font-size:16px;line-height:1;touch-action:none;border-radius:6px}
+.grip:hover,.grip:focus-visible{color:#e8e8ef;border-color:#3a4060;background:#22263a}
+.dragging{opacity:.85;outline:2px dashed #7ec8e3;outline-offset:2px;position:relative;z-index:5;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+body.is-dragging,body.is-dragging *{cursor:grabbing!important;user-select:none!important}
 button{background:#2a2f45;border:0;color:#fff;padding:8px 14px;border-radius:8px;cursor:pointer;font-size:14px;font-family:inherit}
 button:hover{background:#343a55}
 button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
@@ -991,12 +1187,15 @@ textarea[data-k="body"]{min-height:320px}
 </div>
 <div class="toast" id="toast"></div>
 <script>
-const CSRF = <?= json_encode(csrf()) ?>;
+let CSRF = <?= json_encode(csrf()) ?>; // refreshed by the keep-alive after a sign-in in another tab
 const SCHEMAS = <?= json_encode($schemas) ?>;
 const LAND_BUILTIN = "I live and work on Treaty 6 Territory and the Homeland of the Métis.";
 const PRIVACY_BUILTIN = <?= json_encode((seo_lib() && class_exists('SeoGen')) ? implode("\n\n", SeoGen::PRIVACY_DEFAULT) : '', JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;
 const DATA = <?= json_encode($content, JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?>;
 const LABELS = {publications:'Publications',highlights:'Awards & Honors',news:'News',media:'Press articles',gallery:'Photos',leadership:'Leadership roles',service:'Service items',references:'References',blog:'Blog posts',faq:'FAQ'};
+// The content as last saved (page load, then every successful save). "Leave this page anyway" puts DATA
+// back to it, so changes the owner chose to throw away are never saved later from another page.
+const CLEAN = JSON.parse(JSON.stringify(DATA));
 const MIGRATIONS = <?= $migrationsJson ?>;
 const MAINT = <?= json_encode($maintState) ?>;
 const UPLOAD_LIMITS = <?= json_encode($uploadLimits) ?>; // PHP limits on this server // live state of the maintenance switch on the server
@@ -1011,13 +1210,15 @@ const NAV = [
       {id:'identity:basic', label:'Name, email and ORCID', parent:'hero'},
       {id:'settings:latest', label:'Latest list', parent:'hero'},
     {id:'documents', label:'CV and documents'},
+    {id:'news', label:'News'},
+      {id:'media', label:'Press articles', parent:'news'},
+    {id:'about:edu', label:'Education'},
     {id:'research', label:'Research'},
     {id:'publications', label:'Publications'},
       {id:'metrics', label:'Citation numbers', parent:'publications'},
       {id:'settings:tags', label:'Topic tags', parent:'publications'},
     {id:'software', label:'Tools & Benchmarks'},
     {id:'exp', label:'Experience'},
-      {id:'about:edu', label:'Education', parent:'exp'},
       {id:'about:teaching', label:'Teaching & Mentoring', parent:'exp'},
       {id:'service:supervision', label:'Students you supervise', parent:'exp'},
       {id:'about:jobs', label:'Research & Professional Positions', parent:'exp'},
@@ -1027,8 +1228,6 @@ const NAV = [
       {id:'service:talk', label:'Invited Talks', parent:'exp'},
       {id:'skills', label:'Skills & Methods', parent:'exp'},
     {id:'highlights', label:'Awards & Honors'},
-    {id:'news', label:'News'},
-      {id:'media', label:'Press articles', parent:'news'},
     {id:'blog', label:'Blog posts'},
     {id:'consultation', label:'Contact'},
       {id:'socials', label:'Profile links', parent:'consultation'},
@@ -1076,14 +1275,14 @@ const PAGES = {
   'settings:tags':{title:'Topic tags', editor:'settings', what:'The topic tags you can tick on each paper.', where:'The keyword chips on papers and the filter on the Publications page.', at:'/publications/', parts:['tags','mltags','topicorder'], saveText:'Save topic tags', toast:'Topic tags'},
   software:{title:'Tools & Benchmarks', what:'Tools, benchmarks and datasets: ones that come with one of your papers, and tools of your own with a website (like CiteProof).', where:'Homepage Tools & Benchmarks, and the Tools part of llms.txt for AI search.', at:'/#tools', toast:'Tools & Benchmarks', heads:[['software','title','Section heading'],['software','nav','Name in the top menu']]},
   exp:{title:'Experience', editor:null, what:'The heading of the Experience section, and the list of its parts.', where:'Homepage Experience.', at:'/#experience', toast:'Experience', heads:[['experience','title','Section heading'],['experience','nav','Name in the top menu']], headOpen:true},
-  'about:edu':{title:'Education', editor:'about', what:'Your degrees, thesis and supervisor.', where:'Homepage Experience, Education part, and the About page.', at:'/#experience', parts:['edu'], saveText:'Save education', toast:'Education', heads:[['experience','educationTitle','Heading of this part']]},
-  'about:teaching':{title:'Teaching & Mentoring', editor:'about', what:'Teaching jobs, such as teaching assistant or lab instructor.', where:'Homepage Experience, Teaching & Mentoring part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['teaching']}, preset:{category:'teaching'}, saveText:'Save teaching roles', toast:'Teaching & Mentoring', addText:'+ Add teaching role', heads:[['experience','teachingTitle','Heading of this part']]},
+  'about:edu':{title:'Education', editor:'about', what:'Your degrees, thesis and supervisor.', where:'Homepage Education section (near the top, after News) and the About page.', at:'/#education', parts:['edu'], saveText:'Save education', toast:'Education', heads:[['experience','educationTitle','Heading of this part']]},
+  'about:teaching':{title:'Teaching & Mentoring', editor:'about', what:'Teaching jobs, such as teaching assistant or lab instructor.', where:'Homepage Experience, Teaching & Mentoring part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['teaching']}, preset:{category:'teaching'}, saveText:'Save teaching roles', toast:'Teaching & Mentoring', addText:'+ Add teaching role', heads:[['experience','teachingTitle','Heading of this part'],['experience','moreTeaching','Text of the "Show more" link']]},
   'service:supervision':{title:'Students you supervise', editor:'service', what:'Students and mentees you supervise.', where:'Homepage Experience, Teaching & Mentoring part (after your teaching roles), and the About page.', at:'/#experience', items:{keep:['supervision']}, preset:{category:'supervision'}, saveText:'Save students', toast:'Students', addText:'+ Add student', heads:[['experience','teachingTitle','Heading of this part']]},
-  'about:jobs':{title:'Research & Professional Positions', editor:'about', what:'Your research and work positions, with smaller roles as bullet points.', where:'Homepage Experience, Research & Professional Positions part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['research']}, preset:{category:'research'}, saveText:'Save positions', toast:'Positions', addText:'+ Add position', heads:[['experience','positionsTitle','Heading of this part']]},
-  leadership:{title:'Leadership roles', what:'Leadership roles such as GSA President.', where:'Homepage Experience (the first outcomes of each role), the Leadership page (everything) and the About page.', at:'/#leadership', saveText:'Save leadership roles', addText:'+ Add leadership role', heads:[['leadership','title','Heading of this part (empty shows Leadership & Service)'],['leadershipPage','title','Heading of the Leadership page'],['leadershipPage','subtitle','Intro line of the Leadership page (optional)']]},
+  'about:jobs':{title:'Research & Professional Positions', editor:'about', what:'Your research and work positions, with smaller roles as bullet points.', where:'Homepage Experience, Research & Professional Positions part, and the About page.', at:'/#experience', parts:['exp'], rows:{box:'#a_exp', keep:['research']}, preset:{category:'research'}, saveText:'Save positions', toast:'Positions', addText:'+ Add position', heads:[['experience','positionsTitle','Heading of this part'],['experience','morePositions','Text of the "Show more" link']]},
+  leadership:{title:'Leadership roles', what:'Leadership roles such as GSA President.', where:'Homepage Experience (the first outcomes of each role), the Leadership page (everything) and the About page.', at:'/#leadership', saveText:'Save leadership roles', addText:'+ Add leadership role', heads:[['leadership','title','Heading of this part (empty shows Leadership & Service)'],['leadershipPage','title','Heading of the Leadership page'],['leadershipPage','subtitle','Intro line of the Leadership page (optional)'],['experience','moreLeadership','Text of the "Show more" link under Leadership & Service']]},
   'service:committees':{title:'Committee seats and organizing', editor:'service', what:'Committees you sit on and events you help run. A seat can show under one of your leadership roles.', where:'Homepage Experience, Leadership & Service part, and the About page.', at:'/#leadership', items:{keep:['governance','organizing'], unknown:true}, preset:{category:'governance'}, saveText:'Save committee seats', toast:'Committee seats', addText:'+ Add committee seat', heads:[['leadership','title','Heading of this part (empty shows Leadership & Service)']]},
   'service:reviewing':{title:'Reviewing', editor:'service', what:'The journals and conferences you review for.', where:'Homepage Experience, one "Reviewer" line, and the About page.', at:'/#service', items:{keep:['reviewing']}, preset:{category:'reviewing'}, saveText:'Save reviewing', toast:'Reviewing', addText:'+ Add a separate reviewing line', newName:'reviewing line', heads:[['service','title','Heading of this part (empty shows Reviewing)']]},
-  'service:talk':{title:'Invited Talks', editor:'service', what:'Talks you were invited to give.', where:'Homepage Experience, Invited Talks part, and the About page.', at:'/#experience', items:{keep:['talk']}, preset:{category:'talk'}, saveText:'Save talks', toast:'Invited Talks', addText:'+ Add talk', heads:[['experience','talksTitle','Heading of this part']]},
+  'service:talk':{title:'Invited Talks', editor:'service', what:'Talks you were invited to give.', where:'Homepage Experience, Invited Talks part, and the About page.', at:'/#experience', items:{keep:['talk']}, preset:{category:'talk'}, saveText:'Save talks', toast:'Invited Talks', addText:'+ Add talk', heads:[['experience','talksTitle','Heading of this part'],['experience','moreTalks','Text of the "Show more" link']]},
   skills:{title:'Skills & Methods', what:'Up to 3 groups of skills, one line each.', where:'Homepage Experience, the last part.', at:'/#skills', toast:'Skills & Methods', heads:[['skills','title','Heading of this part']]},
   highlights:{title:'Awards & Honors', what:'Awards, scholarships and nominations, one line each.', where:'Homepage Awards & Honors. Nominations show only on the About page.', at:'/#awards', addText:'+ Add award', heads:[['highlights','title','Section heading'],['highlights','nav','Name in the top menu'],['highlights','scholarshipsTitle','Heading above scholarships']]},
   news:{title:'News', what:'Short dated updates, such as a paper accepted or a talk given.', where:'Homepage News: the newest 5, then "Older news".', at:'/#news', addText:'+ Add news item', sets:['st_newsawards'], heads:[['news','title','Section heading'],['news','nav','Name in the top menu'],['news','olderTitle','Label of the older news list']]},
@@ -1129,13 +1328,13 @@ let DIRTY = false;       // something on this page changed and is not saved
 // Page-layout (section order) editing
 // Homepage sections of the 2026-11 design, in their fixed order (the website uses this order
 // for built-in sections; only custom sections can be moved, and they appear before Contact).
-const SECTION_LABELS = {research:'Research',publications:'Publications',software:'Tools & Benchmarks',experience:'Experience (education, teaching, positions, service, Skills & Methods)',awards:'Awards & Honors',news:'News',blog:'From the blog (latest posts on the homepage)',contact:'Contact'};
-const DEFAULT_ORDER = ['research','publications','software','experience','awards','news','blog','contact'];
+const SECTION_LABELS = {news:'News',education:'Education (degrees, thesis, supervisor)',research:'Research',publications:'Publications',software:'Tools & Benchmarks',experience:'Experience (teaching, positions, service, Skills & Methods)',awards:'Awards & Honors',blog:'From the blog (latest posts on the homepage)',contact:'Contact'};
+const DEFAULT_ORDER = ['news','education','research','publications','software','experience','awards','blog','contact'];
 // Older keys still found in saved layouts; the website maps them onto the sections above.
 const LEGACY_SECTIONS = {about:1,portfolio:1,leadership:1,service:1,highlights:1,media:1,pictures:1,references:1,consultation:1};
 // Same rule as the website (App.tsx SOURCES): a section is hidden when its own key is hidden,
 // or when all of its older keys are.
-const SECTION_SOURCES = {research:['about'],publications:['portfolio'],software:['software'],experience:['about','leadership','service'],awards:['highlights'],news:['news'],blog:['blog'],contact:['consultation','contact']};
+const SECTION_SOURCES = {education:['about'],research:['about'],publications:['portfolio'],software:['software'],experience:['about','leadership','service'],awards:['highlights'],news:['news'],blog:['blog'],contact:['consultation','contact']};
 // Custom (user-added) sections
 // Ids are only ever "custom-[a-z0-9-]"; anything else (e.g. from a crafted backup) is ignored,
 // since ids end up in markup and handlers.
@@ -1155,13 +1354,21 @@ function normLayout(ids){
   customSections.forEach(c=>{ if(!out.includes(c.id)) out.push(c.id); });
   return [...out,'contact'];
 }
-let layoutOrder = (()=>{
+function layoutFromData(){
   const saved=Array.isArray(DATA.sectionOrder)?DATA.sectionOrder:[];
   if(saved[0]==='v2') return normLayout(saved.slice(1));
   return normLayout([...DEFAULT_ORDER, ...saved.filter(id=>customSections.some(c=>c.id===id))]);
-})();
+}
+let layoutOrder = layoutFromData();
 const layoutForSave=()=>['v2', ...normLayout(layoutOrder)];
 let hiddenSet = new Set(Array.isArray(DATA.sectionsHidden) ? DATA.sectionsHidden.filter(knownSection) : []);
+// The layout editors keep their own copies of DATA.customSections, sectionOrder and sectionsHidden: build
+// them again from DATA after anything replaced those sections (a restore, an update, discarded edits).
+function syncLayoutState(){
+  customSections=validCustom(DATA.customSections);
+  layoutOrder=layoutFromData();
+  hiddenSet=new Set(Array.isArray(DATA.sectionsHidden) ? DATA.sectionsHidden.filter(knownSection) : []);
+}
 
 // Sections whose headings/descriptions are editable (the saved key order follows this list).
 const HSECTIONS = [
@@ -1213,7 +1420,9 @@ const HEXTRA = {
   about:[['themesTitle','Heading above the theme cards','Research themes'],['alsoLabel','Label before the other papers under the cards','Also']],
   portfolio:[['selectedTitle','Heading above the featured papers','Featured publications'],['otherTitle','Heading above the other papers','Other publications'],['allTitle','Heading when no paper is featured','All publications'],['allLinkText','Text of the link to all publications','All publications with abstracts and BibTeX'],
     ['pageIntro','Intro paragraph of the Publications page. You can use {name}, {publishedAs} and {orcid}, and links like [text](/faq/).','The built-in sentence']],
-  experience:[['educationTitle','Education heading','Education'],['teachingTitle','Teaching heading','Teaching & Mentoring'],['positionsTitle','Positions heading','Research & Professional Positions'],['talksTitle','Talks heading','Invited Talks']],
+  experience:[['educationTitle','Education heading','Education'],['teachingTitle','Teaching heading','Teaching & Mentoring'],['positionsTitle','Positions heading','Research & Professional Positions'],['talksTitle','Talks heading','Invited Talks'],
+    ['moreTeaching','"Show more" link under Teaching & Mentoring','More teaching and mentoring'],['morePositions','"Show more" link under Positions','Earlier positions'],
+    ['moreLeadership','"Show more" link under Leadership & Service','Earlier leadership and service'],['moreTalks','"Show more" link under Invited Talks','More talks']],
   highlights:[['scholarshipsTitle','Scholarships heading','Scholarships']],
   news:[['olderTitle','Label of the older news list','Older news']],
   blog:[['teaserTitle','Heading on the homepage','From the blog'],['allPostsText','Link under the posts on the homepage','All posts'],['emptyTitle','Blog page heading while there are no posts','Posts coming soon'],['emptyText','Blog page text while there are no posts. Links like [text](/faq/) work.','The built-in sentence']],
@@ -1229,7 +1438,7 @@ const FMT_HINT = `<details class="tip"><summary>How to add links and bold text</
 // Kept so older references still work; its text now lives on Start here, under Tips.
 const GEN_NOTE = '';
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2200);}
-const escA = v => (v==null?'':String(v)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+const escA = v => (v==null?'':String(v)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 function v(id){ const el=document.getElementById(id); return el?el.value.trim():''; }
 const app = ()=>document.getElementById('app');
 
@@ -1265,6 +1474,7 @@ window.switchTo = (s) => {
 };
 window.navGo = (s, then) => {
   if (DIRTY && !confirm('You changed something on this page and did not save it.\n\nLeave this page anyway?')) return false;
+  if (DIRTY) discardEdits();
   switchTo(s); if (typeof then === 'function') { try { then(); } catch (e) { console.warn(e); } } return true;
 };
 let HASH_SELF=false;
@@ -1285,22 +1495,76 @@ window.addEventListener('beforeunload', e => { if (DIRTY) { e.preventDefault(); 
 // Typing in a page marks it as changed (the Save button gets a dot).
 function markDirty(){ if(OWN_SAVE[PAGE]) return; DIRTY=true; const b=mainSave(); if(b) b.classList.add('dirty'); }
 function mainSave(){ return app().querySelector('.bar button.primary'); }
-async function postSection(section,data,label,extra){
+// Throws away unsaved changes: DATA goes back to the last saved content, and so do the Latest-list ticks,
+// the layout and the custom sections held in memory.
+function discardEdits(){
+  Object.keys(DATA).forEach(k=>{ if(!(k in CLEAN)) delete DATA[k]; });
+  Object.keys(CLEAN).forEach(k=>{ DATA[k]=JSON.parse(JSON.stringify(CLEAN[k])); });
+  LP.changed.clear(); SOC_MOVED=false;
+  syncLayoutState();
+}
+// One save request. Returns the server's answer; {ok:true} only when the section was really saved.
+// A stale CSRF token (after signing in again in another tab) is renewed once; a lost session says so.
+async function apiSave(section,data,retried){
+  let r, j;
   try{
-    const r=await fetch('index.php?action=save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:CSRF,section,data})}); const j=await r.json();
-    if(!j.ok && Array.isArray(j.errors) && j.errors.length){
-      // Refused: the public pages would be built from invalid data (same check as the website build).
-      alert('Not saved. Please fix:\n\n- '+j.errors.join('\n- ')); toast('Not saved'); return false;
-    }
-    const w=Array.isArray(j.warnings)?j.warnings.length:0;
-    // Blog notes (e.g. a short summary) are about this save only, so they are shown here.
-    // Notes about other content are not shown here; papers show their tips on their own cards.
-    const tipsN=section==='publications'&&Array.isArray(data)?data.filter(p=>paperTips(p).length).length:0;
-    const notes=section==='blog'&&w?' Note: '+j.warnings.slice(0,2).join(' '):(tipsN?' '+(tipsN===1?'One paper has':tipsN+' papers have')+' a tip on its card.':'');
-    toast(j.ok?(label+' saved ✓'+(j.live===false?' The public pages did not update: open Public pages check and click Rebuild cache now.':'')+(notes?notes:'')+(extra||'')):('Error: '+(j.error||'failed')));
-    if(j.ok && j.live) homeSnapshot();
-    return j.ok;
-  }catch(e){ toast('Network error'); return false; }
+    r=await fetch('index.php?action=save',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({csrf:CSRF,section,data})});
+    try{ j=await r.json(); }catch(_){ j={error:'The server answered with an error (HTTP '+r.status+')'}; }
+  }catch(e){ return {ok:false,error:'Network error',network:true}; }
+  if(!j || typeof j!=='object') j={error:'failed'};
+  const csrfBad=r.status===403 && /csrf/i.test(String(j.error||''));
+  if(csrfBad && !retried && await refreshCsrf()) return apiSave(section,data,true);
+  if(r.status===401 || csrfBad){ signedOut(); return {ok:false,error:'You are signed out',signedOut:true}; }
+  if(j.ok===true){ CLEAN[section]=JSON.parse(JSON.stringify(data)); return j; }
+  return Object.assign({},j,{ok:false,error:j.error||('HTTP '+r.status)});
+}
+async function postSection(section,data,label,extra){
+  const j=await apiSave(section,data);
+  if(j.network){ toast('Network error'); return false; }
+  if(j.signedOut) return false;
+  if(!j.ok && Array.isArray(j.errors) && j.errors.length){
+    // Refused: the public pages would be built from invalid data (same check as the website build).
+    alert('Not saved. Please fix:\n\n- '+j.errors.join('\n- ')); toast('Not saved'); return false;
+  }
+  if(!j.ok){ toast('Error: '+(j.error||'failed')); return false; }
+  const w=Array.isArray(j.warnings)?j.warnings.length:0;
+  // Blog notes (e.g. a short summary) are about this save only, so they are shown here.
+  // Notes about other content are not shown here; papers show their tips on their own cards.
+  const tipsN=section==='publications'&&Array.isArray(data)?data.filter(p=>paperTips(p).length).length:0;
+  const notes=section==='blog'&&w?' Note: '+j.warnings.slice(0,2).join(' '):(tipsN?' '+(tipsN===1?'One paper has':tipsN+' papers have')+' a tip on its card.':'');
+  toast(label+' saved ✓'+(j.live===false?' The public pages did not update: open Public pages check and click Rebuild cache now.':'')+(notes?notes:'')+(extra||''));
+  if(j.live) homeSnapshot();
+  return true;
+}
+// ---- Staying signed in ----
+// Every 5 minutes the open editor tells the server it is still there (so the session does not run out
+// while the owner writes), and whether the owner typed or clicked since the last time (only that counts
+// as activity for the 4-hour idle limit). The answer carries the current CSRF token.
+let LAST_ACT=Date.now(), PING_AT=Date.now(), SIGNED_OUT_SHOWN=0;
+['input','keydown','pointerdown'].forEach(t=>document.addEventListener(t,()=>{ LAST_ACT=Date.now(); },true));
+async function ping(){
+  const active=LAST_ACT>PING_AT; PING_AT=Date.now();
+  try{
+    const r=await fetch('index.php?action=ping',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({active})});
+    if(r.status===401) return {out:true};
+    const j=await r.json(); if(j && j.ok && typeof j.csrf==='string' && j.csrf) CSRF=j.csrf; return j;
+  }catch(_){ return null; }
+}
+async function refreshCsrf(){ const j=await ping(); return !!(j && j.ok); }
+setInterval(async()=>{ const j=await ping(); if(j && j.out && DIRTY) signedOut(true); if(j && !j.out) SIGNED_OUT_SHOWN=0; },5*60*1000);
+// Shown when a save finds the session gone. The changes stay on this page; the owner signs in again in
+// another tab, comes back and saves (the next save picks up the new session and its token).
+function signedOut(fromPing){
+  // The background check only warns once per sign-out; a failed Save always explains itself.
+  if(fromPing && SIGNED_OUT_SHOWN) return;
+  if(Date.now()-SIGNED_OUT_SHOWN<15000) return; SIGNED_OUT_SHOWN=Date.now();
+  if(fromPing){
+    toast('You were signed out');
+    alert('You were signed out of the admin.\n\nYour unsaved changes are still on this page. Do not reload or close it.\n\n1. Open the admin in a new tab and sign in there.\n2. Come back to this tab and click Save.');
+    return;
+  }
+  toast('Not saved: you are signed out');
+  alert('You are signed out, so this was not saved.\n\nYour changes are still on this page. Do not reload or close it.\n\n1. Open the admin in a new tab and sign in there.\n2. Come back to this tab and click Save again.');
 }
 // ---- Homepage text for readers without JavaScript ----
 // The homepage is drawn by React; the server cannot draw it. After a save this page loads "/" in a
@@ -1474,8 +1738,8 @@ window.fetchTitle=async(btn)=>{
     const r=await fetch('fetchtitle.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:CSRF,url})});
     const j=await r.json();
     if(!j.ok){ toast('Error: '+(j.error||'could not fetch')); return; }
-    const t=item.querySelector('input[data-k="title"]'); if(t){ t.value=j.title; }
-    const o=item.querySelector('input[data-k="outlet"]'); if(o && !o.value.trim() && j.siteName){ o.value=j.siteName; }
+    const t=item.querySelector('input[data-k="title"]'); if(t){ t.value=j.title; t.dispatchEvent(new Event('input',{bubbles:true})); }
+    const o=item.querySelector('input[data-k="outlet"]'); if(o && !o.value.trim() && j.siteName){ o.value=j.siteName; o.dispatchEvent(new Event('input',{bubbles:true})); }
     toast('Title fetched ✓');
   }catch(e){ toast('Network error'); }
 };
@@ -1489,7 +1753,7 @@ function renderLayout(){
   const LNOTE={news:'Hiding News also takes its items out of the Latest list next to your photo.',
     awards:'Awards you ticked for the Latest list stay there when this is hidden.',
     experience:'Roles and talks you ticked for the Latest list stay there when this is hidden.'};
-  const row=(id,label,acts,off)=>`<div class="item" style="display:flex;justify-content:space-between;align-items:center;gap:10px;${off?'opacity:.5':''}">`+
+  const row=(id,label,acts,off)=>`<div class="item" data-lid="${escA(id)}" style="display:flex;justify-content:space-between;align-items:center;gap:10px;${off?'opacity:.5':''}">`+
     `<b style="color:${off?'#6b6f85':'#7ec8e3'}">${escA(label)}${off?' <span style="font-weight:400;font-size:12px">(hidden)</span>':''}${LNOTE[id]?`<span class="layoutnote">${escA(LNOTE[id])}</span>`:''}</b><span class="acts">${acts}</span></div>`;
   const showBtn=(id,off)=>`<button class="mv" title="${off?'Show on website':'Hide from website'}" data-id="${escA(id)}" onclick="toggleHidden(this.dataset.id)">${off?'Show':'Hide'}</button>`;
   app().innerHTML = `<h2>Page Layout</h2><p class="lead">Pick which homepage sections show and their order. Contact always stays last.</p>`+
@@ -1522,21 +1786,18 @@ window.toggleHidden=(id)=>{
   renderLayout(); markDirty();
 };
 window.saveLayout=async()=>{
-  try{
-    const body=(section,data)=>fetch('index.php?action=save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:CSRF,section,data})}).then(r=>r.json());
-    const ord=layoutForSave();
-    const [a,b]=await Promise.all([body('sectionOrder',ord), body('sectionsHidden',[...hiddenSet])]);
-    if(a.ok) DATA.sectionOrder=ord; if(b.ok) DATA.sectionsHidden=[...hiddenSet];
-    toast((a.ok&&b.ok)?'Layout & visibility saved ✓':('Error: '+((a.error||b.error)||'failed')));
-    if(a.live||b.live) homeSnapshot();
-    return !!(a.ok&&b.ok);
-  }catch(e){ toast('Network error'); return false; }
+  const ord=layoutForSave(), hid=[...hiddenSet];
+  const a=await apiSave('sectionOrder',ord), b=await apiSave('sectionsHidden',hid);
+  if(a.ok) DATA.sectionOrder=ord; if(b.ok) DATA.sectionsHidden=hid;
+  if(!(a.signedOut||b.signedOut)) toast((a.ok&&b.ok)?'Layout & visibility saved ✓':('Error: '+((a.ok?b.error:a.error)||'failed')));
+  if(a.live||b.live) homeSnapshot();
+  return !!(a.ok&&b.ok);
 };
 
 // ---- Site settings ----
 const SLIDER_SECTIONS=[['portfolio','Publications'],['leadership','Leadership'],['service','Service'],['highlights','Achievements'],['pictures','Pictures'],['references','References']];
 function chk(id,on,label,help){ return `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:10px"><input type="checkbox" id="${id}" style="width:auto" ${on?'checked':''}> ${label}</label>`+(help?`<small>${help}</small>`:''); }
-function heroLinksDefault(s){ s=s||DATA.settings||{}; return (Array.isArray(s.heroLinks)&&s.heroLinks.length?s.heroLinks:['scholar','linkedin','github','email']); }
+function heroLinksDefault(s){ s=s||DATA.settings||{}; return (Array.isArray(s.heroLinks)?s.heroLinks:['scholar','linkedin','github','email']); } // a saved empty list means no icons
 function newsAwardsOn(s){ s=s||DATA.settings||{}; return s.newsShowAwards==null || String(s.newsShowAwards).trim()==='' || isTrue(s.newsShowAwards); }
 function renderSettings(){
   const s = Object.assign({sliderSeconds:11,resumeUrl:'',sliderPerSection:{},themePrompt:true,blogInNav:true}, DATA.settings||{});
@@ -1552,7 +1813,7 @@ function renderSettings(){
     lpHtml()+
     `</div>`+
     `<div class="item" data-part="herolinks"><div class="item-head"><b>Icons under your name</b></div>`+
-    `<label for="st_herolinks">Icons under your name, in order. Use names from Profile links, separated by commas, and 'email' for your email.</label><input id="st_herolinks" value="${escA(heroLinksDefault(s).join(', '))}" placeholder="scholar, linkedin, github, email">`+
+    `<label for="st_herolinks">Icons under your name, in order. Use names from Profile links, separated by commas, and 'email' for your email. Leave it empty to show no icons.</label><input id="st_herolinks" value="${escA(heroLinksDefault(s).join(', '))}" placeholder="scholar, linkedin, github, email">`+
     `<small>Each icon uses the link and label from Profile links. Hidden links are skipped. Names you can use: ${PLATFORMS.join(', ')}.</small>`+
     `</div>`+
     `<div class="item" data-part="news"><div class="item-head"><b>News</b></div>`+
@@ -1625,7 +1886,7 @@ window.saveSettings=(opts)=>{
     // A comma inside a tag (e.g. "Task Arithmetic (TIES, DARE)") is not split: entries are matched against the lists.
     areaTags: el('st_areatags') ? splitKnown(v('st_areatags'), readVocabRows('#st_tags').map(t=>t.tag)) : base.areaTags,
     mlAreaTags: el('st_mlareatags') ? splitKnown(v('st_mlareatags'), readVocabRows('#st_mltags').map(t=>t.tag)) : base.mlAreaTags,
-    seo: el('st_seo') ? readSeoFields() : base.seo});
+    seo: el('st_seo') ? readSeoFields(base.seo) : base.seo});
   if(el('st_seo') && !Object.keys(data.seo).length) delete data.seo;
   Object.keys(data).forEach(k=>{ if(data[k]===undefined) delete data[k]; });
   DATA.settings=data; return postSection('settings',data,opts.label||pageToast('settings','Settings'));
@@ -1644,7 +1905,8 @@ function seoFieldsHtml(seo){
     `</div>`;
 }
 const SEO_PAGES=[['publications','Publications page (/publications/)','Publications | your name','Publications by your name on … with BibTeX.'],['faq','Research FAQ page (/faq/)','Research FAQ: Code Clones and LLMs | your name','Answers on clone benchmarks, …'],
-  ['about','About page (/about/)','About your name: Biography, Education, Awards','Biography of your name …'],['photos','Photos page (/photos/)','Photos | your name','Photos of your name …'],['blog','Blog (/blog/)','Blog | your name','Research notes … Posts by your name …']];
+  ['about','About page (/about/)','About your name: Biography, Education, Awards','Biography of your name …'],['photos','Photos page (/photos/)','Photos | your name','Photos of your name …'],['blog','Blog (/blog/)','Blog | your name','Research notes … Posts by your name …'],
+  ['leadership','Leadership page (/leadership/)','Leadership and service | your name','Leadership and service of your name: …'],['privacy','Privacy page (/privacy/)','Privacy | your name',"What your name's website collects about visitors, and how to ask about your data."]];
 function seoPagesHtml(seo){
   seo=(seo&&typeof seo==='object')?seo:{}; const P=(seo.pages&&typeof seo.pages==='object')?seo.pages:{};
   const ka=Array.isArray(seo.knowsAbout)?seo.knowsAbout.join('\n'):String(seo.knowsAbout||'');
@@ -1659,12 +1921,18 @@ function seoPagesHtml(seo){
     `</div>`;
 }
 window.onPickSeoImage=(fi)=>{ const f=fi.files[0]; if(!f) return; uploadFile(f,'image',url=>{ document.getElementById('seo_image').value=url; }); fi.value=''; };
-function readSeoFields(){
-  const o={}; document.querySelectorAll('#st_seo [data-seo], #st_seop [data-seo]').forEach(i=>{ const t=i.value.trim(); if(t) o[i.dataset.seo]=t; });
-  const pages={}; document.querySelectorAll('#st_seop [data-seop]').forEach(i=>{ const t=i.value.trim(); if(!t) return; const [pg,f]=i.dataset.seop.split('.'); (pages[pg]=pages[pg]||{})[f]=t; });
-  if(Object.keys(pages).length) o.pages=pages;
-  const ka=(document.getElementById('seo_knows')?document.getElementById('seo_knows').value:'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  if(ka.length) o.knowsAbout=ka;
+// Starts from what is stored and changes only the keys that have a box on this page, so a value
+// set another way (a backup, an update) is kept.
+function readSeoFields(stored){
+  const o=(stored && typeof stored==='object' && !Array.isArray(stored)) ? JSON.parse(JSON.stringify(stored)) : {};
+  document.querySelectorAll('#st_seo [data-seo], #st_seop [data-seo]').forEach(i=>{ const t=i.value.trim(); if(t) o[i.dataset.seo]=t; else delete o[i.dataset.seo]; });
+  const pages=(o.pages && typeof o.pages==='object' && !Array.isArray(o.pages)) ? o.pages : {};
+  document.querySelectorAll('#st_seop [data-seop]').forEach(i=>{ const t=i.value.trim(); const [pg,f]=i.dataset.seop.split('.');
+    if(t){ if(!pages[pg] || typeof pages[pg]!=='object') pages[pg]={}; pages[pg][f]=t; }
+    else if(pages[pg] && typeof pages[pg]==='object'){ delete pages[pg][f]; if(!Object.keys(pages[pg]).length) delete pages[pg]; } });
+  if(Object.keys(pages).length) o.pages=pages; else delete o.pages;
+  const kn=document.getElementById('seo_knows');
+  if(kn){ const ka=kn.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean); if(ka.length) o.knowsAbout=ka; else delete o.knowsAbout; }
   return o;
 }
 
@@ -1886,6 +2154,13 @@ const SW_KINDS=['tool','benchmark','dataset'];
 // Shipped with the website build; shown until the section exists in the database, so a first save keeps it.
 const DEFAULT_SOFTWARE = {"items": [{"name": "MergeSE", "description": "Open-source CLI and web tool for training-free merging of Hugging Face encoder checkpoints, with inspect, merge, evaluate and export steps for software engineering classification tasks.", "url": "https://mergese.usask.ca", "code_url": "https://github.com/srlabUsask/MergeSE", "artifact_url": "https://doi.org/10.5281/zenodo.21797312", "paper_slug": "mergese", "publication_kind": "tool", "kind": "tool"}, {"name": "GPTCloneBench", "description": "Benchmark of 37,149 true semantic clone pairs, 19,288 false semantic pairs and 20,770 cross-language clone pairs in Java, C, C# and Python, built from SemanticCloneBench and GPT-3.", "url": "", "code_url": "https://github.com/srlabUsask/GPTCloneBench", "dataset_url": "https://doi.org/10.5281/zenodo.8259987", "paper_slug": "gptclonebench", "publication_kind": "benchmark", "kind": "benchmark"}]};
 const DEFAULT_SKILLS = {"groups": [{"group": "Research methods", "items": ["Code clone detection and clone benchmark construction", "Model merging (Task Arithmetic, TIES, DARE-TIES, WUDI, PCB)", "Model compression (neural architecture search, structured pruning, quantization, knowledge distillation)", "Empirical software engineering studies", "Prompt engineering for code generation"]}, {"group": "Machine learning", "items": ["Python", "PyTorch", "Hugging Face Transformers and Datasets", "Pre-trained code models (CodeBERT, UniXcoder)", "ONNX export", "Optuna", "CodeCarbon"]}, {"group": "Tools and infrastructure", "items": ["Flask", "Docker", "JavaScript", "Clone detectors: NiCad, PMD/CPD, Simian, Deckard, CloneWorks, StoneDetector"]}]};
+const SW_KEYS=['name','description','url','code_url','dataset_url','artifact_url','paper_slug','publication_kind','kind','hidden'];
+// Paper types the site never lists as a tool or benchmark paper (same rule as the website).
+const SW_NOT_TOOL_PAPER=['doctoral_symposium','thesis','poster'];
+function swPaper(slug){ const s=slugOf(slug); if(!s) return null;
+  return (Array.isArray(DATA.publications)?DATA.publications:[]).find(p=>p && slugOf(p.slug||p.title)===s) || null; }
+function swPaperType(p){ if(p.type) return String(p.type).toLowerCase();
+  return (/^\s*a poster\b/i.test(p.description||'') || /\bposter\b/i.test(p.title||'')) ? 'poster' : ''; }
 function pubSlugs(){ return (Array.isArray(DATA.publications)?DATA.publications:[]).map(p=>({slug:p.slug||'',title:p.title||''})).filter(p=>p.slug); }
 function swRow(x){
   x=x||{publication_kind:'tool'};
@@ -1894,7 +2169,9 @@ function swRow(x){
   const slugs=pubSlugs(); const known=slugs.some(p=>p.slug===x.paper_slug);
   const popts=`<option value="">(no paper: a tool of its own)</option>`+slugs.map(p=>`<option value="${escA(p.slug)}" ${p.slug===x.paper_slug?'selected':''}>${escA(p.slug)}: ${escA(p.title.slice(0,70))}</option>`).join('')+
     ((x.paper_slug && !known)?`<option value="${escA(x.paper_slug)}" selected>${escA(x.paper_slug)} (not found in Publications)</option>`:'');
-  return `<div class="item" data-sw>`+
+  const hid=x.hidden===true||/^(true|yes|1)$/i.test(String(x.hidden||''));
+  const extra=Object.fromEntries(Object.entries(x).filter(([k])=>SW_KEYS.indexOf(k)<0));
+  return `<div class="item" data-sw data-extra="${escA(JSON.stringify(extra))}" style="${hid?'opacity:.6':''}">`+
     `<div class="item-head"><b>${escA(x.name||'New entry')}</b><span class="acts"><button class="mv" title="Move up" onclick="moveEl(this,'[data-sw]',-1)">↑</button><button class="mv" title="Move down" onclick="moveEl(this,'[data-sw]',1)">↓</button><button class="del" onclick="if(confirm('Remove this entry?')) this.closest('[data-sw]').remove()">Remove</button></span></div>`+
     `<label>Name</label><input data-wf="name" value="${escA(x.name)}">`+
     `<label>Its own paper<span class="hint">Pick the paper about it. A tool without a paper also shows, when it has a live tool address below.</span></label><select data-wf="paper_slug">${popts}</select>`+
@@ -1904,6 +2181,7 @@ function swRow(x){
     `<label>Code repository or package (optional)<span class="hint">Shows as "Code"; a PyPI link shows as "Python package".</span></label><input data-wf="code_url" value="${escA(x.code_url)}" placeholder="https://github.com/…">`+
     `<label>Dataset (optional, e.g. a Zenodo DOI link)<span class="hint">Shows as "Dataset".</span></label><input data-wf="dataset_url" value="${escA(x.dataset_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
     `<label>Archived release (optional, e.g. a Zenodo DOI link)<span class="hint">Shows as "Replication package".</span></label><input data-wf="artifact_url" value="${escA(x.artifact_url)}" placeholder="https://doi.org/10.5281/zenodo.…">`+
+    `<label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:14px;color:#e8e8ef;margin-top:8px"><input type="checkbox" data-wf="hidden" style="width:auto" ${hid?'checked':''} onchange="this.closest('[data-sw]').style.opacity=this.checked?'.6':''"> Hide from the site</label><small>It stays in this list for later.</small>`+
     `</div>`;
 }
 function renderSoftware(){
@@ -1918,13 +2196,21 @@ window.saveSoftware=()=>{
   const items=[...document.querySelectorAll('#swList [data-sw]')].map(el=>{
     const g=k=>{ const n=el.querySelector('[data-wf="'+k+'"]'); return n?n.value.trim():''; };
     const pk=g('publication_kind')||'tool';
-    const o={name:g('name'),description:g('description'),url:g('url'),code_url:g('code_url'),dataset_url:g('dataset_url'),artifact_url:g('artifact_url'),paper_slug:g('paper_slug'),publication_kind:pk,kind:pk};
+    let extra={}; try{ extra=JSON.parse(el.getAttribute('data-extra')||'{}')||{}; }catch(_){ extra={}; }
+    const o=Object.assign({}, extra, {name:g('name'),description:g('description'),url:g('url'),code_url:g('code_url'),dataset_url:g('dataset_url'),artifact_url:g('artifact_url'),paper_slug:g('paper_slug'),publication_kind:pk,kind:pk});
     Object.keys(o).forEach(k=>{ if(o[k]==='' && ['dataset_url','artifact_url'].indexOf(k)>=0) delete o[k]; });
+    const h=el.querySelector('[data-wf="hidden"]'); if(h && h.checked) o.hidden=true; else delete o.hidden;
     return o;
   }).filter(x=>x.name);
-  // Without a paper, only a tool with its own website shows (the site leaves the others out).
-  const noPaper=items.find(x=>!x.paper_slug && !(x.publication_kind==='tool' && /^https?:\/\//i.test(x.url||'')));
+  // The site leaves out a row it cannot list, so say so now. Hidden rows are not checked.
+  const shown=items.filter(x=>!x.hidden);
+  // Without a paper, only a tool with its own website shows.
+  const noPaper=shown.find(x=>!x.paper_slug && !(x.publication_kind==='tool' && /^https?:\/\//i.test(x.url||'')));
   if(noPaper){ toast('"'+noPaper.name+'": choose its paper, or give the live tool address'); return false; }
+  const lost=shown.find(x=>x.paper_slug && !swPaper(x.paper_slug));
+  if(lost){ toast('"'+lost.name+'": its paper "'+lost.paper_slug+'" is not in Publications. Choose another paper, or tick Hide from the site.'); return false; }
+  const notTool=shown.find(x=>x.paper_slug && SW_NOT_TOOL_PAPER.indexOf(swPaperType(swPaper(x.paper_slug)))>=0);
+  if(notTool){ toast('"'+notTool.name+'": its paper is a thesis, poster or doctoral symposium paper, which the site does not list here. Choose its own tool or benchmark paper.'); return false; }
   const badUrl=items.find(x=>['url','code_url','dataset_url','artifact_url'].some(k=>x[k] && !/^https?:\/\//i.test(x[k])));
   if(badUrl){ toast('Links must start with https:// ("'+badUrl.name+'")'); return false; }
   const data=Object.assign({}, (DATA.software && !Array.isArray(DATA.software))?DATA.software:{}, {items});
@@ -2034,14 +2320,13 @@ window.saveCustom=async()=>{
   layoutOrder=normLayout(layoutOrder);
   const valid=new Set([...Object.keys(SECTION_LABELS), ...Object.keys(LEGACY_SECTIONS), ...customSections.map(s=>s.id)]);
   hiddenSet=new Set([...hiddenSet].filter(id=>valid.has(id)));
-  try{
-    const body=(section,data)=>fetch('index.php?action=save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:CSRF,section,data})}).then(r=>r.json());
-    const [a,b,c]=await Promise.all([body('customSections',customSections), body('sectionOrder',layoutForSave()), body('sectionsHidden',[...hiddenSet])]);
-    DATA.customSections=customSections; DATA.sectionOrder=layoutForSave();
-    toast((a.ok&&b.ok&&c.ok)?'Custom sections saved ✓':('Error: '+((a.error||b.error||c.error)||'failed')));
-    if(a.live||b.live||c.live) homeSnapshot();
-    return !!(a.ok&&b.ok&&c.ok);
-  }catch(e){ toast('Network error'); return false; }
+  const cs=JSON.parse(JSON.stringify(customSections)), ord=layoutForSave(), hid=[...hiddenSet];
+  const a=await apiSave('customSections',cs), b=await apiSave('sectionOrder',ord), c=await apiSave('sectionsHidden',hid);
+  if(a.ok) DATA.customSections=cs; if(b.ok) DATA.sectionOrder=ord; if(c.ok) DATA.sectionsHidden=hid;
+  const bad=[a,b,c].find(x=>!x.ok);
+  if(!(a.signedOut||b.signedOut||c.signedOut)) toast(!bad?'Custom sections saved ✓':('Error: '+(bad.error||'failed')));
+  if(a.live||b.live||c.live) homeSnapshot();
+  return !bad;
 };
 
 // ---- Social links (editable, add/hide/reorder) ----
@@ -2075,14 +2360,17 @@ function renderSocials(){
     `<div class="bar"><button class="primary" onclick="saveSocials()">Save Social Links</button></div>`;
 }
 window.addSoc=()=>{ document.getElementById('socList').insertAdjacentHTML('beforeend', socialRow({platform:'linkedin',label:'',url:'',hidden:false})); markDirty(); };
-window.moveSoc=(btn,dir)=>{ const el=btn.closest('[data-soc]'); if(dir<0){const p=el.previousElementSibling; if(p&&p.matches('[data-soc]')) el.parentNode.insertBefore(el,p);} else {const n=el.nextElementSibling; if(n&&n.matches('[data-soc]')) el.parentNode.insertBefore(n,el);} };
+let SOC_MOVED=false;
+window.moveSoc=(btn,dir)=>{ SOC_MOVED=true; markDirty(); const el=btn.closest('[data-soc]'); if(dir<0){const p=el.previousElementSibling; if(p&&p.matches('[data-soc]')) el.parentNode.insertBefore(el,p);} else {const n=el.nextElementSibling; if(n&&n.matches('[data-soc]')) el.parentNode.insertBefore(n,el);} };
 window.toggleSoc=(btn)=>{ const el=btn.closest('[data-soc]'); const h=el.querySelector('[data-sf="hidden"]'); const now=h.value!=='1'; h.value=now?'1':''; el.style.opacity=now?'.55':''; btn.textContent=now?'Show':'Hide'; markDirty(); };
 window.saveSocials=()=>{
   const links=[...document.querySelectorAll('#socList [data-soc]')].map(el=>{
     const g=(k)=>{ const n=el.querySelector('[data-sf="'+k+'"]'); return n?n.value.trim():''; };
     return { platform:g('platform'), label:g('label'), url:g('url'), hidden: el.querySelector('[data-sf="hidden"]').value==='1' };
   }).filter(l=>l.url);
-  const data={links}; DATA.socials=data; return postSection('socials',data,pageToast('socials','Social links'));
+  // manualOrder: the site keeps this order (set once a link was moved; otherwise a fixed platform order).
+  const data={links}; if(SOC_MOVED || (DATA.socials && DATA.socials.manualOrder===true)) data.manualOrder=true;
+  DATA.socials=data; return postSection('socials',data,pageToast('socials','Social links'));
 };
 
 // ---- Identity: name, name variants, ORCID, email, organisations, scholarly IDs ----
@@ -2308,7 +2596,7 @@ window.lpToggle=(sec,i,on)=>{
 };
 async function lpSave(){
   let ok=true;
-  for(const sec of [...LP.changed]){ const r=await postSection(sec, DATA[sec], 'Latest list ('+sec+')'); if(r===false) ok=false; else LP.changed.delete(sec); }
+  for(const sec of [...LP.changed]){ const r=await postSection(sec, DATA[sec], 'Latest list ('+sec+')'); if(r===true) LP.changed.delete(sec); else ok=false; }
   return ok;
 }
 
@@ -2543,11 +2831,11 @@ function renderFiles(){
     `<p class="lead" style="margin:4px 0 8px">PDF or PowerPoint (up to 50 MB), image (JPG, PNG, WebP or GIF, up to 8 MB) or video (MP4 or WebM, up to 200 MB).</p>`+
     `<label for="fl_folder">Folder</label><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="fl_folder" class="nodirty" style="flex:1 1 200px;margin:0">`+
       `<option value="">Automatic (by file type: images, documents, slides, videos)</option>`+((d&&d.folders)||[]).map(f=>`<option value="${escA(f)}" ${FLS.folder===f?'selected':''}>uploads/${escA(f)}/</option>`).join('')+`</select>`+
-      `<button type="button" onclick="flsNewFolder()">New folder</button>`+(FLS.folder?`<button type="button" class="del" onclick="flsDelFolder('${escA(FLS.folder)}')">Delete this folder</button>`:'')+`</div>`+
+      `<button type="button" onclick="flsNewFolder()">New folder</button>`+(FLS.folder?`<button type="button" class="del" data-u="${escA(FLS.folder)}" onclick="flsDelFolder(this.dataset.u)">Delete this folder</button>`:'')+`</div>`+
     `<label for="fl_name">Readable name (optional)<span class="hint">Used in the file's address, for example "poster workshop slides". Images keep a short random name.</span></label><input id="fl_name" class="nodirty" maxlength="40" placeholder="poster workshop slides">`+
     `<div style="margin-top:10px"><button type="button" class="primary" data-direct="1" ${FLS.busy?'disabled':''} onclick="document.getElementById('fl_pick').click()">${FLS.busy?'Uploading…':'Choose a file and upload'}</button>`+
     `<input type="file" id="fl_pick" class="nodirty" hidden accept=".pdf,.pptx,.jpg,.jpeg,.png,.webp,.gif,.mp4,.webm" onchange="flsUpload(this)"></div>`+
-    `<div id="fl_last">${FLS.last?`<p class="lead" style="margin:10px 0 0;color:#5fd49a" role="status">Uploaded: <a href="${escA(FLS.last)}" target="_blank" rel="noopener">${escA(FLS.last)}</a> <button type="button" onclick="flsCopy('${escA(FLS.last)}')">Copy link</button></p>`:''}</div>`+
+    `<div id="fl_last">${FLS.last?`<p class="lead" style="margin:10px 0 0;color:#5fd49a" role="status">Uploaded: <a href="${escA(FLS.last)}" target="_blank" rel="noopener">${escA(FLS.last)}</a> <button type="button" data-u="${escA(FLS.last)}" onclick="flsCopy(this.dataset.u)">Copy link</button></p>`:''}</div>`+
     `<details class="more"><summary>How to use a file's link</summary><p class="lead" style="margin:8px 0 4px">Click <b>Copy link</b>, then paste it into a link box, for example a paper's Slides box. In a text line, such as a workshop under Teaching &amp; Mentoring, write it as <code>[Workshop title](/uploads/…pdf)</code>.</p></details></div>`;
   h+=`<div class="item" data-files><div class="item-head"><b>Your uploaded files</b></div>`;
   if(!d && !FLS.err) h+=`<p class="lead" role="status">Loading…</p>`;
@@ -2560,16 +2848,16 @@ function renderFiles(){
       const canReplace=/^(pdf|pptx)$/.test(f.ext);
       return `<li data-file="${escA(f.name)}" data-unused="${f.used&&f.used.length?'0':'1'}" style="border-top:1px solid #23263a;padding:10px 0;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">`+
         `<div style="flex:1 1 260px;min-width:0"><a href="${escA(f.url)}" target="_blank" rel="noopener" style="word-break:break-all">${escA(f.name)}</a><br><small style="margin:0">${escA(fileSize(f.size))} · ${escA(new Date(f.time*1000).toLocaleDateString('en',{dateStyle:'medium'}))} · ${fileUsed(f.used)}</small></div>`+
-        `<div class="acts" style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" onclick="flsCopy('${escA(f.url)}')">Copy link</button>`+
-        (canReplace?`<button type="button" onclick="flsPickReplace('${escA(f.name)}')">Replace</button>`:'')+
-        `<button type="button" class="del" onclick="flsDelete('${escA(f.name)}')">Delete</button></div></li>`;
+        `<div class="acts" style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" data-u="${escA(f.url)}" onclick="flsCopy(this.dataset.u)">Copy link</button>`+
+        (canReplace?`<button type="button" data-u="${escA(f.name)}" onclick="flsPickReplace(this.dataset.u)">Replace</button>`:'')+
+        `<button type="button" class="del" data-u="${escA(f.name)}" onclick="flsDelete(this.dataset.u)">Delete</button></div></li>`;
     }).join('')+`</ul><input type="file" id="fl_rep" class="nodirty" hidden accept=".pdf,.pptx" onchange="flsReplace(this)">`+
     `<small>Replace keeps the same link, so nothing else needs to change. It works for PDF and PowerPoint files; for an image or video, upload a new file and change the link.</small>`;
   h+=`</div>`;
   if(d && d.site && d.site.length){
     h+=`<details class="more" data-files-site><summary>Files that come with the website upload (${d.site.length})</summary>`+
       `<p class="lead" style="margin:8px 0">Your paper PDFs and slides in /papers and /slides. They are part of the website files, so the next website upload replaces them: change them by sending the new file to whoever builds the website, or upload a new file above and change the link.</p>`+
-      `<ul style="list-style:none;margin:0;padding:0">`+d.site.map(f=>`<li style="border-top:1px solid #23263a;padding:8px 0;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center"><div style="flex:1 1 260px;min-width:0"><a href="${escA(f.url)}" target="_blank" rel="noopener" style="word-break:break-all">${escA(f.url)}</a><br><small style="margin:0">${escA(fileSize(f.size))} · ${fileUsed(f.used)}</small></div><button type="button" onclick="flsCopy('${escA(f.url)}')">Copy link</button></li>`).join('')+`</ul></details>`;
+      `<ul style="list-style:none;margin:0;padding:0">`+d.site.map(f=>`<li style="border-top:1px solid #23263a;padding:8px 0;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center"><div style="flex:1 1 260px;min-width:0"><a href="${escA(f.url)}" target="_blank" rel="noopener" style="word-break:break-all">${escA(f.url)}</a><br><small style="margin:0">${escA(fileSize(f.size))} · ${fileUsed(f.used)}</small></div><button type="button" data-u="${escA(f.url)}" onclick="flsCopy(this.dataset.u)">Copy link</button></li>`).join('')+`</ul></details>`;
   }
   app().innerHTML=h; decorate();
   const fs=document.getElementById('fl_folder'); if(fs) fs.onchange=()=>{ FLS.folder=fs.value||null; renderFiles(); };
@@ -2609,11 +2897,13 @@ window.flsCopy=async(u)=>{
 };
 window.flsUpload=(fi)=>{
   const f=fi.files[0]; fi.value=''; if(!f) return;
-  const ext=(f.name.split('.').pop()||'').toLowerCase(), kind=fileKind(ext);
+  const ext=(f.name.split('.').pop()||'').toLowerCase(); let kind=fileKind(ext);
   if(!kind){ toast('Use a PDF, PowerPoint (.pptx), image or video file'); return; }
   const nm=(document.getElementById('fl_name')||{}).value||'';
-  FLS.busy=true; renderFiles();
   const fold=(document.getElementById('fl_folder')||{}).value||'';
+  // Automatic folder: a PDF up to 20 MB is a document (CV, statement), so it goes to documents/. A bigger one stays a slide deck.
+  if(ext==='pdf' && !fold && f.size<=20*1024*1024) kind='pdf';
+  FLS.busy=true; renderFiles();
   FLS.folder=fold||null;
   const extra=Object.assign({folder:fold||autoFolder(kind)}, nm && kind!=='image' ? {name:nm} : {});
   uploadFileFull(f, kind, extra, j=>{
@@ -2683,7 +2973,7 @@ function pickerRender(){
     `<div style="margin:14px 0"><button type="button" class="primary" id="pk_up" onclick="pickerUpload()">Upload a new ${escA(what)} to uploads/${escA(PICK.folder)}/</button></div>`+
     (PICK.canUse ? `<b style="font-size:14px">Or use a file already in this folder</b>`+
       (!d ? (PICK.err?`<p class="lead" role="alert">Could not load the files (${escA(PICK.err)}).</p>`:`<p class="lead" role="status">Loading…</p>`) :
-       files.length ? `<ul style="list-style:none;margin:6px 0 0;padding:0;max-height:45vh;overflow:auto">`+files.map(f=>`<li style="border-top:1px solid var(--line);padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><a href="${escA(f.url)}" target="_blank" rel="noopener" style="flex:1 1 240px;min-width:0;word-break:break-all">${escA(f.name.split('/').pop())}</a><small style="margin:0">${escA(fileSize(f.size))}</small><button type="button" onclick="pickerUse('${escA(f.url)}')">Use this file</button></li>`).join('')+`</ul>`
+       files.length ? `<ul style="list-style:none;margin:6px 0 0;padding:0;max-height:45vh;overflow:auto">`+files.map(f=>`<li style="border-top:1px solid var(--line);padding:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><a href="${escA(f.url)}" target="_blank" rel="noopener" style="flex:1 1 240px;min-width:0;word-break:break-all">${escA(f.name.split('/').pop())}</a><small style="margin:0">${escA(fileSize(f.size))}</small><button type="button" data-u="${escA(f.url)}" onclick="pickerUse(this.dataset.u)">Use this file</button></li>`).join('')+`</ul>`
        : `<p class="lead" style="margin:6px 0">No ${escA(what)} in this folder yet.</p>`) : '')+
     `</div>`;
   const sel=m.querySelector('#pk_folder'); if(sel) sel.onchange=()=>{ PICK.folder=sel.value; pickerRender(); };
@@ -2698,8 +2988,10 @@ window.pickerNewFolder=async()=>{ const f=await newFolderPrompt(PICK.folder); if
 function renderMetrics(){
   const m = DATA.metrics || {citations:0,hIndex:0,works:0};
   const auto = m.auto===true;
-  const scholar=(listOf('socials','items',{items:[]})||[]).find(x=>x && /scholar\.google/i.test(String(x.url||'')));
-  const scholarUrl=(scholar && scholar.url) || m.profileUrl || 'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en';
+  // In automatic mode the numbers you typed are kept under "manual", so switching back shows them again.
+  const man = auto ? ((m.manual && typeof m.manual==='object') ? m.manual : {}) : m;
+  const scholar=socLinks().find(x=>x && /scholar\.google/i.test(String(x.url||'')));
+  const scholarUrl=(scholar && scholar.url) || man.profileUrl || 'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en';
   const opt=(val,on,title,line)=>`<label style="display:flex;align-items:flex-start;gap:10px;text-transform:none;font-size:15px;color:var(--text);margin:8px 0;padding:10px 12px;border:1px solid ${on?'var(--accent2)':'var(--line)'};border-radius:10px;cursor:pointer"><input type="radio" name="m_mode" value="${val}" style="width:auto;margin-top:4px" ${on?'checked':''} onchange="document.getElementById('m_auto').checked=(this.value==='openalex'); renderMetricsMode();"> <span><b>${title}</b><br><small style="margin:0">${line}</small></span></label>`;
   app().innerHTML = `<h2>Research Metrics</h2><p class="lead intro">Your citations and h-index, shown as one small line under the Publications heading.</p>`+
     `<div class="item">`+
@@ -2711,14 +3003,14 @@ function renderMetrics(){
     `<div id="m_live" style="${auto?'':'display:none'};margin-top:12px"><div id="m_live_box" aria-live="polite"><small>Loading the current OpenAlex numbers…</small></div></div>`+
     `<div id="m_manual" style="${auto?'display:none':''};margin-top:12px">`+
     `<p class="lead" style="margin:0 0 6px"><a href="${escA(scholarUrl)}" target="_blank" rel="noopener">Open your Google Scholar profile ↗</a> and copy the "Cited by" total (All) and the h-index (All).</p>`+
-    `<label for="m_citations">Citations</label><input id="m_citations" type="number" min="0" value="${escA(auto?'':(m.citations??''))}" placeholder="for example 250">`+
-    `<label for="m_hIndex">h-index</label><input id="m_hIndex" type="number" min="0" value="${escA(auto?'':(m.hIndex??''))}" placeholder="for example 6">`+
-    `<label>Number of works (not shown on the homepage)</label><input id="m_works" type="number" value="${escA(m.works??'')}">`+
+    `<label for="m_citations">Citations</label><input id="m_citations" type="number" min="0" value="${escA(man.citations??'')}" placeholder="for example 250">`+
+    `<label for="m_hIndex">h-index</label><input id="m_hIndex" type="number" min="0" value="${escA(man.hIndex??'')}" placeholder="for example 6">`+
+    `<label for="m_works">Number of works (optional, not shown on the homepage)</label><input id="m_works" type="number" min="0" value="${escA(man.works??'')}">`+
     `<details class="more"><summary>Source name and link</summary>`+
-    `<label for="m_source">Source (named in the line on your site)</label><input id="m_source" value="${escA(!auto && m.source ? m.source : 'Google Scholar')}">`+
-    `<label for="m_profile">Link (where the numbers come from)</label><input id="m_profile" value="${escA(!auto && m.profileUrl ? m.profileUrl : scholarUrl)}">`+
+    `<label for="m_source">Source (named in the line on your site)</label><input id="m_source" value="${escA(man.source && !/openalex/i.test(man.source) ? man.source : 'Google Scholar')}">`+
+    `<label for="m_profile">Link (where the numbers come from)</label><input id="m_profile" value="${escA(man.profileUrl || scholarUrl)}">`+
     `</details>`+
-    `<label>Numbers as of (like 2026-11-21; shown as "updated Mon YYYY"). Last saved: ${escA(m.updated||'never')}</label><input id="m_updated" value="${escA(new Date().toISOString().slice(0,10))}" placeholder="YYYY-MM-DD">`+
+    `<label for="m_updated">Numbers as of (like 2026-11-21; shown as "updated Mon YYYY"). If you change a number and leave this date as it is, today's date is used.</label><input id="m_updated" value="${escA(man.updated||'')}" placeholder="YYYY-MM-DD">`+
     `</div></div>`+
     `<div class="bar"><button class="primary" onclick="saveMetrics()">Save Metrics</button></div>`+
     ``;
@@ -2738,6 +3030,8 @@ async function loadMetricsLive(refresh){
   if(!j||!j.ok){ b.innerHTML='<small>Could not read the live numbers'+(j&&j.error?': '+escA(j.error):'')+'.</small>'; return; }
   if(j.auto && !j.data && !j.tried && !refresh){ loadMetricsLive(true); return; } // first use: fetch once now
   const d=j.data;
+  // New numbers from 'Check OpenAlex now': refresh the homepage text that search engines read too.
+  if(refresh && j.auto && d && typeof homeSnapshot==='function'){ try{ homeSnapshot(true); }catch(e){} }
   let h = d ? `<p style="margin:0 0 6px">Shown on the website now: <b>${escA(String(d.citations))}</b> citations · h-index <b>${escA(String(d.hIndex))}</b> · ${escA(String(d.works))} works <small>(numbers changed ${escA(d.updated||'?')})</small></p>`
             : `<p style="margin:0 0 6px">No OpenAlex numbers fetched yet; the website shows the numbers from the last build until the first fetch.</p>`;
   h += `<small>Last fetched from OpenAlex: ${escA(when(j.fetched))}.`+(j.error?` Last attempt (${escA(when(j.tried))}) failed: ${escA(j.error)}; the last good numbers stay on the website.`:'')+(j.auto?'':' Save with automatic on to start the daily updates.')+`</small>`;
@@ -2749,17 +3043,19 @@ window.saveMetrics=()=>{
   const prev = DATA.metrics||{};
   const auto = document.getElementById('m_auto').checked;
   if(!auto && !(parseInt(document.getElementById('m_citations').value)>=0 && document.getElementById('m_citations').value!=='')){ toast('Type your citations from Google Scholar first'); document.getElementById('m_citations').focus(); return false; }
+  const prevMan = prev.auto===true ? ((prev.manual && typeof prev.manual==='object') ? prev.manual : {}) : prev;
+  const num = id=>{ const t=String(document.getElementById(id).value||'').trim(); const n=parseInt(t,10); return (t!=='' && n>=0) ? n : null; };
+  const man = { citations:num('m_citations'), hIndex:num('m_hIndex'), works:num('m_works'),
+    source: v('m_source') || 'Google Scholar', profileUrl: v('m_profile') || 'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en' };
+  // The "as of" date: the box as typed. A number that changed while the date was left as it was gets today's date.
+  const changed = ['citations','hIndex','works'].some(k=>(man[k]===null?'':String(man[k]))!==(prevMan[k]==null?'':String(prevMan[k])));
+  const dt = v('m_updated'); const today = new Date().toISOString().slice(0,10);
+  man.updated = (/^\d{4}-\d{2}(-\d{2})?$/.test(dt) && !(changed && dt===String(prevMan.updated||''))) ? dt : (changed || !prevMan.updated ? today : String(prevMan.updated));
+  ['citations','hIndex','works'].forEach(k=>{ if(man[k]===null) delete man[k]; }); // an empty box is left out (the site would show 0)
+  const rest = Object.assign({}, prev); ['citations','hIndex','works','profileUrl','updated','manual'].forEach(k=>delete rest[k]);
   const data = auto
-    ? { auto:true, source:'OpenAlex' }
-    : Object.assign({}, prev, {
-        auto:false,
-        citations: parseInt(document.getElementById('m_citations').value)||0,
-        hIndex: parseInt(document.getElementById('m_hIndex').value)||0,
-        works: parseInt(document.getElementById('m_works').value)||0,
-        source: v('m_source') || 'Google Scholar',
-        profileUrl: v('m_profile') || 'https://scholar.google.com/citations?user=Vy_sw5UAAAAJ&hl=en',
-        updated: /^\d{4}-\d{2}(-\d{2})?$/.test(v('m_updated')) ? v('m_updated') : new Date().toISOString().slice(0,10)
-      });
+    ? Object.assign(rest, { auto:true, source:'OpenAlex', manual:man })
+    : Object.assign(rest, man, { auto:false });
   DATA.metrics = data; const r=postSection('metrics',data,pageToast('metrics','Metrics')); r.then(()=>loadMetricsLive(false)); return r;
 };
 
@@ -2831,7 +3127,7 @@ window.saveHero=()=>{
 };
 
 // ---- Biography ----
-const DEFAULT_ABOUT = {"paragraphs": ["Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028.", "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.", "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.", "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."], "glance": [{"icon": "", "text": "PhD Researcher in Computer Science, University of Saskatchewan"}, {"icon": "", "text": "Member of the Software Research Lab (SRLab) and the iSE Lab, supervised by Dr. Kevin Schneider"}, {"icon": "", "text": "Works on code clones, model merging and efficient large language models for software engineering"}, {"icon": "", "text": "ACM SIGSOFT Distinguished Paper Award, FSE 2026 (Carbon-Taxed Transformers)"}, {"icon": "", "text": "Two papers at ASE 2026, including the MergeSE tool"}, {"icon": "", "text": "President, Graduate Students' Association (2025-26)"}, {"icon": "", "text": "Saskatoon, Canada; originally from Bangladesh"}], "education": [{"degree": "Ph.D. in Computer Science", "place": "University of Saskatchewan | 2024 - Present", "note": "In Progress", "expected": "Aug 2028", "supervisor": "Dr. Kevin Schneider"}, {"degree": "M.Sc. in Computer Science", "place": "University of Saskatchewan | 2022 - 2024", "note": "Degree awarded June 2025", "thesis_slug": "msc-thesis-llms-code-similarity", "supervisor": "Dr. Kevin Schneider and Dr. Banani Roy"}, {"degree": "B.Sc. in Computer Science and Engineering (CSE)", "place": "BRAC University | 2018 - 2022", "note": "Completed", "thesis_title": "A Study on Paper and Author Ranking", "supervisor": "Dr. Mohammad Kaykobad"}], "expNote": "", "experience": [{"role": "Course redesign and guest lecturing, Advanced Software Engineering", "place": "University of Saskatchewan | Winter 2025", "description": "Redesigned the course with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI, and gave some of the lectures.", "category": "teaching", "order": 1}, {"role": "Research Mentor, M.Sc. and junior Ph.D. students", "place": "Software Research Lab (SRLab) and iSE Lab, University of Saskatchewan | Present", "description": "Mentoring four M.Sc. students and junior Ph.D. students on their research.", "category": "teaching", "order": 2}, {"role": "Lead Graduate Teaching Assistant", "place": "Department of Computer Science, University of Saskatchewan | 2022 - Present", "description": "Tutorials, labs, grading and coordination.", "category": "teaching", "order": 4}, {"role": "Research Technician (Software Engineer & Systems Analyst)", "place": "Department of Computer Science, University of Saskatchewan | 2024 - Present", "description": "Research systems, lab support and grant-writing support.", "highlights": ["Assistant Lab Manager, [Software Research Lab (SRLab)](https://srlab.usask.ca/) and [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/): maintains the CFI-funded SOAR research computing facility and hosts lab research prototypes as web services (e.g. mergese.usask.ca).", "Assistant Program Coordinator, [NSERC CREATE SOAR training program](https://soar.usask.ca)."], "category": "research", "order": 1}, {"role": "Graduate Peer Mentor (PAL)", "place": "University Library, University of Saskatchewan | 2026 - Present", "description": "Peer Assisted Learning: small-group workshops and one-to-one meetings for new graduate students.", "category": "teaching", "order": 5, "highlights": ["Workshop: [Managing Procrastination in Grad School](/slides/workshops/managing-procrastination-in-grad-school.pdf), with Emily Zepick (August 2026)", "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)", "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)", "Workshop: [Making a Research Poster](/slides/workshops/making-a-research-poster.pdf) (September 2026)"]}, {"role": "Visiting Research Student", "place": "University of Saskatchewan | May 2022 - Aug 2022", "description": "Built software engineering research tools and published research on code clones and large language models.", "category": "research"}], "inTheNews": [{"title": "Celebrating Excellence: Computer Science Professor and Graduate Students Receive GSA Awards", "url": "https://www.cs.usask.ca/news/2025/celebrating-excellence-computer-science-professor-and-graduate-students-receive-gsa-awards.php", "publisher": "Department of Computer Science, University of Saskatchewan", "date": "2025-04-08", "kind": "article"}, {"title": "Graduate Student Award Recipients", "url": "https://www.cs.usask.ca/news/2024/graduate-student-award-recipients.php", "publisher": "Department of Computer Science, University of Saskatchewan", "date": "2024-07-29", "kind": "article"}, {"title": "USask ‘clones’ researcher wins international award", "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php", "publisher": "University of Saskatchewan (USask News)", "date": "2023-10-16", "kind": "article"}, {"title": "SRLab members", "url": "https://srlab.usask.ca/members/", "publisher": "Software Research Lab (SRLab), University of Saskatchewan", "date": "", "kind": "profile"}, {"title": "iSE Lab team", "url": "https://ise.usask.ca/team/", "publisher": "Interactive Software Engineering and Analytics (iSE) Lab, University of Saskatchewan", "date": "", "kind": "profile"}]};
+const DEFAULT_ABOUT = {"paragraphs": ["Palash Ranjan Roy (published as Palash Roy and Palash R. Roy) is a PhD researcher in Computer Science at the University of Saskatchewan, Canada. His research is on code clones (how they are detected, refactored and generated), model merging, and efficient large language models for software engineering. He works in the [Software Research Lab (SRLab)](https://srlab.usask.ca/) and the [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/) under the supervision of Dr. Kevin Schneider, and expects to complete his PhD in August 2028.", "His papers have appeared at FSE, ASE, ICSME, ESEM and IWSC. Carbon-Taxed Transformers, a compression pipeline for language models used in software engineering (FSE 2026), received an ACM SIGSOFT Distinguished Paper Award. He has also received the GSA Research Excellence Award (STEM) and the Department of Computer Science Best Thesis Award (M.Sc.) at the University of Saskatchewan.", "From 2025 to 2026, Palash was President of the University of Saskatchewan Graduate Students' Association, which represents more than 4,000 graduate students. As its spokesperson, he represented graduate students on the University Senate, University Council and the Faculty Council of the College of Graduate and Postdoctoral Studies, and served on several university and award committees. He is also a graduate student member of the search committee for the university's next Provost.", "Originally from Bangladesh, Palash completed his undergraduate studies at BRAC University before moving to Canada for his graduate studies."], "glance": [{"icon": "", "text": "PhD Researcher in Computer Science, University of Saskatchewan"}, {"icon": "", "text": "Member of the Software Research Lab (SRLab) and the iSE Lab, supervised by Dr. Kevin Schneider"}, {"icon": "", "text": "Works on code clones, model merging and efficient large language models for software engineering"}, {"icon": "", "text": "ACM SIGSOFT Distinguished Paper Award, FSE 2026 (Carbon-Taxed Transformers)"}, {"icon": "", "text": "Two papers at ASE 2026, including the MergeSE tool"}, {"icon": "", "text": "President, Graduate Students' Association (2025-26)"}, {"icon": "", "text": "Saskatoon, Canada; originally from Bangladesh"}], "education": [{"degree": "Ph.D. in Computer Science", "place": "University of Saskatchewan | 2024 - Present", "note": "In Progress", "expected": "Aug 2028", "supervisor": "Dr. Kevin Schneider"}, {"degree": "M.Sc. in Computer Science", "place": "University of Saskatchewan | 2022 - 2024", "note": "Degree awarded June 2025", "thesis_slug": "msc-thesis-llms-code-similarity", "supervisor": "Dr. Kevin Schneider and Dr. Banani Roy"}, {"degree": "B.Sc. in Computer Science and Engineering (CSE)", "place": "BRAC University | 2018 - 2022", "note": "Completed", "thesis_title": "A Study on Paper and Author Ranking", "supervisor": "Dr. Mohammad Kaykobad"}], "expNote": "", "experience": [{"role": "Course redesign and guest lecturing, Advanced Software Engineering", "place": "University of Saskatchewan | Winter 2025", "description": "Redesigned the course with Prof. Chanchal K. Roy and two students to cover AI for software engineering and software engineering for AI, and gave some of the lectures.", "category": "teaching", "order": 1}, {"role": "Research Mentor, M.Sc. and junior Ph.D. students", "place": "Software Research Lab (SRLab) and iSE Lab, University of Saskatchewan | Present", "description": "Mentoring four M.Sc. students and junior Ph.D. students on their research.", "category": "teaching", "order": 2}, {"role": "Lead Graduate Teaching Assistant", "place": "Department of Computer Science, University of Saskatchewan | 2022 - Present", "description": "Tutorials, labs, grading and coordination.", "category": "teaching", "order": 4}, {"role": "Research Technician (Software Engineer & Systems Analyst)", "place": "Department of Computer Science, University of Saskatchewan | 2024 - Present", "description": "Research systems, lab support and grant-writing support.", "highlights": ["Assistant Lab Manager, [Software Research Lab (SRLab)](https://srlab.usask.ca/) and [Interactive Software Engineering and Analytics (iSE) Lab](https://ise.usask.ca/): maintains the CFI-funded SOAR research computing facility and hosts lab research prototypes as web services (e.g. mergese.usask.ca).", "Assistant Program Coordinator, [NSERC CREATE SOAR training program](https://soar.usask.ca)."], "category": "research", "order": 1}, {"role": "Graduate Peer Mentor (PAL)", "place": "University Library, University of Saskatchewan | 2026 - Present", "description": "Peer Assisted Learning: small-group workshops and one-to-one meetings for new graduate students.", "category": "teaching", "order": 5, "highlights": ["Workshop: Managing Procrastination in Grad School (August 2026)", "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)", "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)", "Workshop: [Designing a Research Poster](/slides/workshops/designing-a-research-poster.pdf) (September 2026)"]}, {"role": "Visiting Research Student", "place": "University of Saskatchewan | May 2022 - Aug 2022", "description": "Built software engineering research tools and published research on code clones and large language models.", "category": "research"}], "inTheNews": [{"title": "Celebrating Excellence: Computer Science Professor and Graduate Students Receive GSA Awards", "url": "https://www.cs.usask.ca/news/2025/celebrating-excellence-computer-science-professor-and-graduate-students-receive-gsa-awards.php", "publisher": "Department of Computer Science, University of Saskatchewan", "date": "2025-04-08", "kind": "article"}, {"title": "Graduate Student Award Recipients", "url": "https://www.cs.usask.ca/news/2024/graduate-student-award-recipients.php", "publisher": "Department of Computer Science, University of Saskatchewan", "date": "2024-07-29", "kind": "article"}, {"title": "USask ‘clones’ researcher wins international award", "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php", "publisher": "University of Saskatchewan (USask News)", "date": "2023-10-16", "kind": "article"}, {"title": "SRLab members", "url": "https://srlab.usask.ca/members/", "publisher": "Software Research Lab (SRLab), University of Saskatchewan", "date": "", "kind": "profile"}, {"title": "iSE Lab team", "url": "https://ise.usask.ca/team/", "publisher": "Interactive Software Engineering and Analytics (iSE) Lab, University of Saskatchewan", "date": "", "kind": "profile"}]};
 function renderAbout(){
   const a = DATA.about || DEFAULT_ABOUT;
   const para=p=>`<div class="row" data-r style="align-items:flex-start"><textarea style="flex:1" aria-label="Paragraph">${escA(p)}</textarea><button class="del" onclick="this.parentNode.remove();markDirty()">✕</button></div>`;
@@ -2853,7 +3149,12 @@ const rowHead=(a,b)=>`<div class="item-head"><b>${escA([a,b].map(x=>String(x||''
 function eduRow(e){ e=e||{}; const known=['degree','place','note','expected','thesis_slug','supervisor','thesis_title']; const extra={}; Object.keys(e).forEach(k=>{ if(known.indexOf(k)<0) extra[k]=e[k]; });
   return `<div class="item" data-r data-extra="${escA(JSON.stringify(extra))}">${rowHead(e.degree,e.place)}<label>Degree</label><input placeholder="Degree" value="${escA(e.degree)}"><label>Where and when (Place | Years)</label><input placeholder="Place | Years" value="${escA(e.place)}"><label>Note (optional)</label><input placeholder="Note (optional)" value="${escA(e.note)}"><label>Expected end date (optional, like Aug 2028)</label><input placeholder="Expected end date (optional)" value="${escA(e.expected)}"><label>Thesis paper (optional, pick from the list)<span class="hint">Shown as "Thesis: title" on this row.</span></label><input placeholder="Page address of the thesis in Publications (optional)" list="dl_papers" value="${escA(e.thesis_slug)}"><label>Thesis title (when the thesis is not in Publications)</label><input placeholder="Thesis title (optional)" value="${escA(e.thesis_title)}"><label>Supervisor or supervisors (optional)</label><input placeholder="e.g. Dr. Kevin Schneider and Dr. Banani Roy" value="${escA(e.supervisor)}"><button class="del" onclick="this.parentNode.remove();markDirty()">Remove</button></div>`; }
 const EXP_CATS=[['research','Research & Professional Positions'],['teaching','Teaching & Mentoring']];
-function expRow(x){ x=x||{}; const opts=EXP_CATS.map(([k,l])=>`<option value="${k}" ${(x.category||'research')===k?'selected':''}>${l}</option>`).join('');
+// Which homepage part a job shows under (same rule as the website): a set kind decides, otherwise the job title.
+const RE_TEACH = /\b(teach\w*|mentor\w*|supervis\w*|tutor\w*|instructor|lecturer|marker|grader)\b/i;
+function expSide(cat,role){ cat=String(cat==null?'':cat).trim().toLowerCase(); return (cat ? /^(teaching|mentoring|supervision)$/.test(cat) : RE_TEACH.test(String(role||''))) ? 'teaching' : 'research'; }
+function expRow(x){ x=x||{}; const cur=String(x.category==null?'':x.category).trim();
+  const opts=`<option value="" ${cur===''?'selected':''}>Automatic (from the job title)</option>`+EXP_CATS.map(([k,l])=>`<option value="${k}" ${cur===k?'selected':''}>${l}</option>`).join('')+
+    (cur && !EXP_CATS.some(([k])=>k===cur) ? `<option value="${escA(cur)}" selected>${escA(cur)} (current value, shows under ${expSide(cur,'')==='teaching'?'Teaching &amp; Mentoring':'Positions'})</option>` : '');
   const known=['role','place','description','category','order','highlights']; const extra={}; Object.keys(x).forEach(k=>{ if(known.indexOf(k)<0) extra[k]=x[k]; });
   const hl=Array.isArray(x.highlights)?x.highlights.map(h=>String(h==null?'':h)).join('\n'):(typeof x.highlights==='string'?x.highlights:'');
   return `<div class="item" data-r data-extra="${escA(JSON.stringify(extra))}">${rowHead(x.role,x.place)}<label>Job title</label><input placeholder="Role" value="${escA(x.role)}"><label>Where and when (Place | Years)</label><input placeholder="Place | Years" value="${escA(x.place)}"><label>One-line description</label><textarea placeholder="Description (one line)">${escA(x.description)}</textarea><label>Smaller roles inside this job (optional, one per line)<span class="hint">Shown as bullet points under this job, so they are not listed as separate rows. Links as [text](https://address).</span></label><textarea data-hl placeholder="One bullet per line (optional)">${escA(hl)}</textarea><label>Shows under</label><select data-cat>${opts}</select><label>Order (1 comes first; empty sorts by date)</label><input data-ord placeholder="e.g. 1" value="${escA(x.order==null?'':x.order)}" style="width:120px"><button class="del" onclick="this.parentNode.remove();markDirty()">Remove</button></div>`; }
@@ -2870,7 +3171,7 @@ window.saveAbout=()=>{
   const paragraphs=[...document.querySelectorAll('#a_paras [data-r]')].map(r=>r.querySelector('textarea').value.trim()).filter(Boolean);
   const glance=[...document.querySelectorAll('#a_glance [data-r]')].map(r=>{const ins=r.querySelectorAll('input');return {icon:ins[0].value.trim(),text:ins[1].value.trim()};}).filter(g=>g.text);
   const education=[...document.querySelectorAll('#a_edu [data-r]')].map(r=>{const ins=r.querySelectorAll('input');let extra={};try{extra=JSON.parse(r.getAttribute('data-extra')||'{}')||{};}catch(_){extra={};}const e=Object.assign({},extra,{degree:ins[0].value.trim(),place:ins[1].value.trim(),note:ins[2].value.trim()});const ex=ins[3]?ins[3].value.trim():'';if(ex)e.expected=ex;else if(/^ph\.?d/i.test(e.degree))e.expected='';const th=ins[4]?ins[4].value.trim():'';if(th)e.thesis_slug=th;else delete e.thesis_slug;const tt=ins[5]?ins[5].value.trim():'';if(tt)e.thesis_title=tt;else delete e.thesis_title;const sv=ins[6]?ins[6].value.trim():'';if(sv)e.supervisor=sv;else delete e.supervisor;return e;}).filter(e=>e.degree);
-  const experience=[...document.querySelectorAll('#a_exp [data-r]')].map(r=>{const ins=r.querySelectorAll('input');const ta=r.querySelector('textarea:not([data-hl])');const hlEl=r.querySelector('textarea[data-hl]');const c=r.querySelector('[data-cat]');let extra={};try{extra=JSON.parse(r.getAttribute('data-extra')||'{}')||{};}catch(_){extra={};}const o=Object.assign(extra,{role:ins[0].value.trim(),place:ins[1].value.trim(),description:ta?ta.value.trim():'',category:c?c.value:'research'});const od=r.querySelector('[data-ord]');const n=od?od.value.trim():'';if(n!==''&&isFinite(Number(n)))o.order=Number(n);else delete o.order;const hls=hlEl?hlEl.value.split('\n').map(t=>t.trim()).filter(Boolean):[];if(hls.length)o.highlights=hls;else delete o.highlights;return o;}).filter(x=>x.role);
+  const experience=[...document.querySelectorAll('#a_exp [data-r]')].map(r=>{const ins=r.querySelectorAll('input');const ta=r.querySelector('textarea:not([data-hl])');const hlEl=r.querySelector('textarea[data-hl]');const c=r.querySelector('[data-cat]');let extra={};try{extra=JSON.parse(r.getAttribute('data-extra')||'{}')||{};}catch(_){extra={};}const o=Object.assign(extra,{role:ins[0].value.trim(),place:ins[1].value.trim(),description:ta?ta.value.trim():'',category:c?c.value:''});if(!o.category)delete o.category;const od=r.querySelector('[data-ord]');const n=od?od.value.trim():'';if(n!==''&&isFinite(Number(n)))o.order=Number(n);else delete o.order;const hls=hlEl?hlEl.value.split('\n').map(t=>t.trim()).filter(Boolean):[];if(hls.length)o.highlights=hls;else delete o.highlights;return o;}).filter(x=>x.role);
   // Keep keys this page doesn't show (e.g. statement), so a save never drops them.
   const base=(DATA.about && typeof DATA.about==='object' && !Array.isArray(DATA.about)) ? DATA.about : {};
   const inTheNews=[...document.querySelectorAll('#a_news [data-r]')].map(r=>{let extra={};try{extra=JSON.parse(r.getAttribute('data-extra')||'{}')||{};}catch(_){extra={};}const g=k=>{const el=r.querySelector('[data-nk="'+k+'"]');return el?el.value.trim():'';};return Object.assign(extra,{title:g('title'),url:g('url'),publisher:g('publisher'),date:g('date'),kind:g('kind')||'article'});}).filter(n=>n.title&&n.url);
@@ -2905,6 +3206,8 @@ const FIELD_LABELS = {
     seo_title:['Short title for search results (optional)','At most 60 characters, for example "LLMs for Generating Semantic and Cross-Language Clones". Search engines show it; your pages and shared links keep the full title.'], tool_name:['Name of the tool from this paper','For example CLEAR. Kept for your records; papers no longer show tool links.'], bibtex:['BibTeX','Made for you when empty.'],
     pages:['Pages'], first_page:['First page'], last_page:['Last page'], venue_full:['Full venue name','For example: Proceedings of the ACM on Software Engineering.'],
     publisher:['Publisher','For example: IEEE or ACM.'], volume:['Volume'], issue:['Issue'], published_date:['Date published','Like 2026-07-15.'], issn:['ISSN'],
+    status:['Status','"Accepted, to appear" shows that wording before the venue. Switch it to Published when the proceedings are out and you add the DOI.'],
+    updated:['Date this entry last changed','Optional, like 2026-12-18. Tells search engines to visit the paper page again. Change it when you add a PDF, DOI or other details.'],
     handle:['Library link','For a thesis, like https://hdl.handle.net/10388/16429. A thesis needs this instead of a DOI.'], institution:['University','The university that gave the degree.'],
     dissertation_name:['Thesis title as filed','For example: M.Sc. thesis.'], in_support_of:['In support of','For example: M.Sc. in Computer Science.'], degree:['Degree','Optional. Short degree name shown before "thesis", like M.Sc.'],
     preprint:['Old PDF link','Use PDF of the paper instead.'] },
@@ -2927,7 +3230,7 @@ const FIELD_LABELS = {
     date:['Exact date','Optional, like the day of a talk (2026-11-21). Used to sort the Latest list.'], link:['Link','Optional, like a talk page or a recording.'] },
   blog:{ summary:['Short summary','Shown in lists and in search results.'], cover:['Cover image'], coverAlt:['Cover image description','Optional. A few words on what the picture shows, read out by screen readers and used by search engines. If you leave it empty, the site uses "Cover image for" and the post title.'], coverWidth:['Cover width','Filled in for you when you upload a cover.'],
     coverHeight:['Cover height','Filled in for you when you upload a cover.'], coverSrcset:['Cover sizes','Filled in for you when you upload a cover. Leave it as it is.'],
-    body:['Text of the post'], draft:['Draft: keep this post hidden from visitors','The direct link still works, so you can preview it.'], tags:['Tags','Separated by commas.'],
+    body:['Text of the post'], draft:['Draft: keep this post hidden from visitors','Its own page opens only while you are signed in to this admin, so you can preview it here.'], tags:['Tags','Separated by commas.'],
     slug:['Page address','Filled in from the title. Do not change it after publishing.'] },
   faq:{ q:['Question'], a:['Answer','Plain and factual. Links as [text](https://address).'] },
   references:{ name:['Name'], title:['Job title'], image:['Photo'], text:['Text'] },
@@ -2940,9 +3243,9 @@ const VIEW_LABELS = {
 };
 // Field groups in each list row: open groups first, then folds. Any field not listed goes into More details.
 const FIELD_GROUPS = {
-  publications:{ open:[['The basics',['title','authors','venue','venue_short','year','type','selected','award','venue_rank']],['Links and files',['pdf','arxiv','slides_url','video','doi','artifact_url','code_url','tool_url','dataset_url']],['Summary and topics',['abstract','description','tags','ml_topics','my_role']]],
+  publications:{ open:[['The basics',['title','authors','venue','venue_short','year','type','status','selected','award','venue_rank']],['Links and files',['pdf','arxiv','slides_url','video','doi','artifact_url','code_url','tool_url','dataset_url']],['Summary and topics',['abstract','description','tags','ml_topics','my_role']]],
     more:['seo_title','slug','authors_full','equal_contribution','companion_of','track','keywords','display_keywords','relevant_to','problem','tool_name','bibtex'],
-    closed:[['Citation details',['pages','venue_full','publisher','volume','issue','first_page','last_page','published_date','issn']],['Only for a thesis',['handle','institution','dissertation_name','in_support_of','degree']]], notused:['preprint'] },
+    closed:[['Citation details',['pages','venue_full','publisher','volume','issue','first_page','last_page','published_date','updated','issn']],['Only for a thesis',['handle','institution','dissertation_name','in_support_of','degree']]], notused:['preprint'] },
   highlights:{ open:[['',['title','year','date','kind','organization','link','paper_slug','pinned']]], more:['description'], notused:['image'] },
   news:{ open:[['',['date','title','url','paper_slug','tag','pinned']]], more:['links'], notused:['icon','description'] },
   media:{ open:[['',['outlet','date','title','url']]] },
@@ -2961,7 +3264,7 @@ const VIEW_GROUPS = {
 };
 // Choices for 'select' fields. A value not in the list (typed by hand earlier) is kept as an extra option.
 const SELECT_OPTS = {
-  publications:{ type:[['conference','Conference paper'],['journal','Journal article'],['workshop','Workshop paper'],['poster','Poster'],['doctoral_symposium','Doctoral Symposium paper'],['thesis','Thesis']] },
+  publications:{ status:[['','Published'],['accepted','Accepted, to appear']], type:[['conference','Conference paper'],['journal','Journal article'],['workshop','Workshop paper'],['poster','Poster'],['doctoral_symposium','Doctoral Symposium paper'],['thesis','Thesis']] },
   highlights:{ kind:[['award','Award'],['scholarship','Scholarship'],['nomination','Nomination (shows only on the About page)']] },
   news:{ tag:[['','Pick for me'],['Paper','Paper'],['Award','Award'],['Role','Role'],['Service','Service'],['Talk','Talk'],['Release','Release'],['Press','Press'],['News','News']] },
   service:{ category:[['governance','Committee seat (can show under a role)'],['organizing','Organizing role'],['reviewing','Reviewing'],['talk','Invited talk'],['supervision','Student you supervise']] },
@@ -3174,6 +3477,7 @@ let KEEP=null;               // the page id of the last render (to keep heading 
 let OPEN_ROWS=new Set();     // rows the person opened on this page
 function pageToast(section,def){ const P=PAGES[PAGE]; if(P && current===section && P.toast) return P.toast; return def; }
 function renderSection(){
+  if(!DIRTY) siteSortLists();
   const keep = (KEEP===PAGE) ? snapCopies() : null;
   renderSectionInner();
   decorate();
@@ -3194,7 +3498,28 @@ function decorate(){
   pageHeader(P);
   wireSave(P);
   addDatalist();
+  addGrips();
+  addOrderNote();
 }
+// One line above a list saying how the site orders it, with a way back to automatic order.
+function addOrderNote(){
+  const root=app(); if(!root || root.querySelector('.ordnote')) return;
+  const box=root.querySelector('#items') || root.querySelector('#socList'); if(!box) return;
+  let html='';
+  if(box.id==='socList') html = (DATA.socials && DATA.socials.manualOrder===true) ? 'The site shows your links in this order. <button type="button" class="linkbtn" onclick="autoSocOrder()">Use the standard order</button>' : 'The site shows your links in a standard order (Google Scholar, ORCID, DBLP, GitHub, LinkedIn ...). Drag a link (⠿) to set your own order.';
+  else if(MANUAL_SECS.indexOf(current)>=0) html = isManual(current) ? 'The site shows these in this order (you moved items). New items you add at the top show first. <button type="button" class="linkbtn" onclick="autoOrder()">Go back to newest first</button>' : 'The site shows these newest first, as listed here. Drag an item (⠿) to set your own order.';
+  else if(current==='blog') html='Posts show newest first by their date. To move a post, change its date.';
+  else if(current==='media') html='Press articles show in News by their date. To move one, change its date.';
+  if(!html) return;
+  const bar=box.previousElementSibling && box.previousElementSibling.classList.contains('listbar') ? box.previousElementSibling : box;
+  bar.insertAdjacentHTML('beforebegin', `<p class="ro ordnote nodirty">${html}</p>`);
+}
+window.autoOrder=()=>{ if(!confirm('Show these newest first again? Your own order is removed. Click Save to keep it.')) return;
+  DATA[current]=collectRaw(); DATA[current].forEach(x=>{ if(x && typeof x==='object') delete x.order; });
+  OPEN_ROWS.clear(); siteSortLists(); NOSORT=true; try{ renderSection(); } finally { NOSORT=false; } markDirty(); };
+window.autoSocOrder=()=>{ if(!confirm('Show your links in the standard order again? Click Save to keep it.')) return;
+  const links=[...document.querySelectorAll('#socList [data-soc]')].map(el=>{ const g=(k)=>{ const n=el.querySelector('[data-sf="'+k+'"]'); return n?n.value.trim():''; }; return { platform:g('platform'), label:g('label'), url:g('url'), hidden: (el.querySelector('[data-sf="hidden"]')||{}).value==='1' }; });
+  DATA.socials={links}; SOC_MOVED=false; siteSortLists(); NOSORT=true; try{ renderSection(); } finally { NOSORT=false; } markDirty(); };
 function pageHeader(P){
   const root=app(); const h2=root.querySelector('h2'); if(!h2) return;
   if(P.title) h2.textContent=P.title;
@@ -3234,7 +3559,7 @@ function applyView(P){
     if(P.parts.length===1) root.querySelectorAll('.parthead').forEach(h=>h.classList.add('offview'));
   }
   if(P.rows){
-    root.querySelectorAll(P.rows.box+' > [data-r]').forEach(r=>{ const c=r.querySelector('[data-cat]'); if(P.rows.keep.indexOf(c?c.value:'research')<0) r.classList.add('offview'); });
+    root.querySelectorAll(P.rows.box+' > [data-r]').forEach(r=>{ const c=r.querySelector('[data-cat]'); const ro=r.querySelector('input'); if(P.rows.keep.indexOf(expSide(c?c.value:'', ro?ro.value:''))<0) r.classList.add('offview'); });
   }
   if(P.items){
     root.querySelectorAll('#items > .item').forEach(it=>{
@@ -3260,7 +3585,7 @@ document.addEventListener('change',e=>{
   const t=e.target, P=PAGES[PAGE]; if(!t || !t.matches || !P || !(P.items||P.rows)) return;
   let dest=null;
   if(P.items && t.matches('#items select[data-k="category"]')) dest=SERVICE_PAGE[t.value]||'service:committees';
-  else if(P.rows && t.matches('[data-cat]')) dest=EXP_PAGE[t.value]||'about:jobs';
+  else if(P.rows && t.matches('[data-cat]')){ const it=t.closest('[data-r]'); const ro=it&&it.querySelector('input'); dest=EXP_PAGE[expSide(t.value, ro?ro.value:'')]||'about:jobs'; }
   else return;
   const old=t.parentNode.querySelector('.movenote'); if(old) old.remove();
   if(dest && dest!==PAGE) t.insertAdjacentHTML('afterend',`<div class="movenote">After you save, this item moves to the ${escA((PAGES[dest]&&PAGES[dest].title)||dest)} page.</div>`);
@@ -3268,6 +3593,150 @@ document.addEventListener('change',e=>{
 // ==== Lists (collapsible rows) ====
 const ROW_BOXES=[['#items','.item'],['#a_edu','[data-r]'],['#a_exp','[data-r]'],['#a_news','[data-r]']];
 function rowKey(box,r){ return box+':'+(r.dataset.i!=null?r.dataset.i:[...r.parentNode.children].indexOf(r)); }
+// Order of the Experience parts on the homepage (settings.experienceOrder; App.tsx EXP_PARTS).
+const EXP_PARTS=['positions','teaching','leadership','talks','reviewing','skills'];
+function expOrder(){ const s=(DATA.settings&&Array.isArray(DATA.settings.experienceOrder))?DATA.settings.experienceOrder:[]; const out=s.filter((k,i)=>EXP_PARTS.indexOf(k)>=0 && s.indexOf(k)===i); EXP_PARTS.forEach(k=>{ if(out.indexOf(k)<0) out.push(k); }); return out; }
+const XP_LIMIT_DEFAULTS={teaching:3,positions:0,leadership:3,talks:3};
+const XP_LIMIT_KEYS=[['positions','Positions'],['teaching','Teaching & Mentoring'],['leadership','Leadership & Service'],['talks','Invited Talks']];
+function xpLimit(k){ const L=(DATA.settings&&DATA.settings.experienceLimits)||{}; const v=L[k]; return (v!==undefined && v!=='' && isFinite(Number(v)) && Number(v)>=0) ? Math.floor(Number(v)) : XP_LIMIT_DEFAULTS[k]; }
+window.moveXp=(b,d)=>{ const r=b.closest('[data-xp]'); const o=d<0?r.previousElementSibling:r.nextElementSibling; if(!o||!o.matches('[data-xp]')) return; if(d<0) o.before(r); else o.after(r); xpButtons(); markDirty(); b.focus(); };
+function xpButtons(){ const rows=[...document.querySelectorAll('#expParts > [data-xp]')]; rows.forEach((r,i)=>{ const [u,dn]=r.querySelectorAll('.acts .mv'); if(u) u.disabled=i===0; if(dn) dn.disabled=i===rows.length-1; }); }
+window.saveXpOrder=async()=>{ const list=[...document.querySelectorAll('#expParts > [data-xp]')].map(r=>r.dataset.xp);
+  const lim={}; document.querySelectorAll('[data-xl]').forEach(i=>{ const v=String(i.value).trim(); if(v!=='' && isFinite(Number(v)) && Number(v)>=0) lim[i.dataset.xl]=Math.floor(Number(v)); });
+  const st=Object.assign({}, DATA.settings||{}, {experienceOrder:list, experienceLimits:lim});
+  if(await postSection('settings',st,'Experience order')){ DATA.settings=st; DIRTY=false; toast('Saved ✓'); } };
+window.resetXpOrder=()=>{ DATA.settings=Object.assign({}, DATA.settings||{}); const keep=DATA.settings.experienceOrder; DATA.settings.experienceOrder=EXP_PARTS.slice(); renderSection(); DATA.settings.experienceOrder=keep; markDirty(); toast('Click Save order to keep it'); };
+// The site orders rows inside Experience by their "order" number, then newest first. The admin lists
+// show them in that same order, and dragging a row numbers the rows of that list (1, 2, 3 ...).
+function yrsOf(t){ t=String(t||''); const y=(t.match(/\b(?:19|20)\d{2}\b/g)||[]).map(Number); const now=/present|now|ongoing|current/i.test(t); return {latest:now?9999:(y.length?Math.max(...y):0), start:y.length?Math.min(...y):0, nowOnly:now&&!y.length?1:0}; }
+function ordOf(v){ const t=String(v==null?'':v).trim(); return t!=='' && isFinite(Number(t)) ? Number(t) : Infinity; }
+function siteCmp(per){ return (a,b)=>{ const oa=ordOf(a&&a.order), ob=ordOf(b&&b.order); const d=(oa===ob)?0:(oa<ob?-1:1); if(d) return d; const A=yrsOf(per(a)), B=yrsOf(per(b)); return (B.nowOnly-A.nowOnly)||(B.latest-A.latest)||(B.start-A.start); }; }
+let NOSORT=false;
+const ADM_PLATFORMS=['scholar','orcid','dblp','github','linkedin','researchgate','semanticscholar','openalex','x','twitter','facebook','instagram','youtube','website'];
+function dateKey(t){ t=String(t||'').trim(); const m=t.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/); if(m) return (+m[1])*10000+(+m[2])*100+(+(m[3]||0)); const y=yrsOf(t); return (y.latest>=9999?new Date().getFullYear():y.latest)*10000; }
+const byKeyDesc=(f)=>(a,b)=>f(b)-f(a);
+function siteSortLists(){
+  if(NOSORT) return;
+  // Lists the site shows newest first: the admin shows them the same way (until the owner sets their own order).
+  if(Array.isArray(DATA.news) && !isManual('news')) DATA.news.sort(byKeyDesc(x=>dateKey(x&&x.date)));
+  if(Array.isArray(DATA.highlights) && !isManual('highlights')) DATA.highlights.sort(byKeyDesc(x=>{ const y=yrsOf([x&&x.title,x&&x.year,x&&x.date].join(' ')); return y.latest>=9999?0:y.latest; }));
+  if(Array.isArray(DATA.media)) DATA.media.sort(byKeyDesc(x=>dateKey(x&&x.date)));
+  if(Array.isArray(DATA.blog)) DATA.blog.sort((a,b)=>String((b&&b.date)||'').localeCompare(String((a&&a.date)||'')));
+  if(DATA.socials && Array.isArray(DATA.socials.links) && DATA.socials.manualOrder!==true){ const r=x=>{ const i=ADM_PLATFORMS.indexOf(String((x&&x.platform)||'website').toLowerCase()); return i<0?99:i; }; DATA.socials.links.sort((a,b)=>r(a)-r(b)); }
+  if(Array.isArray(DATA.leadership)) DATA.leadership.sort(siteCmp(x=>x&&x.period));
+  if(Array.isArray(DATA.service)) DATA.service.sort(siteCmp(x=>x&&x.period));
+  if(DATA.about && Array.isArray(DATA.about.experience)) DATA.about.experience.sort(siteCmp(x=>x&&(String(x.place||'').split('|')[1]||x.period)));
+}
+// Committee seats come after leadership roles, and students after teaching roles (they share a part).
+const svcBase=c=>(c==='lead'||c==='talk'||c==='reviewing')?0:1000;
+// Rows the site shows in one list share one count: talks, reviewing, teaching-type rows, and the rest
+// (committee seats, organizing and other service, shown together under Leadership & Service).
+function svcGroup(c){ c=String(c||'').toLowerCase(); if(c==='lead') return 'lead'; if(c==='talk') return 'talk'; if(/^(review|reviewing)$/.test(c)) return 'review'; if(/^(teaching|mentoring|mentorship|supervision)$/.test(c)) return 'teach'; return 'gov'; }
+function numberService(a){ const n={}; a.forEach(x=>{ if(!x||typeof x!=='object') return; const c=String(x.category||''), g=svcGroup(c); n[g]=(n[g]||0)+1; x.order=svcBase(c)+n[g]; }); return a; }
+function renumberRows(r){
+  if(r.matches('#a_exp > [data-r]')){ [...r.parentNode.children].filter(x=>x.matches('[data-r]') && !x.classList.contains('offview')).forEach((x,i)=>{ const o=x.querySelector('[data-ord]'); if(o) o.value=String(i+1); }); return; }
+  if(r.matches('#items > .item') && (current==='leadership' || current==='service')){
+    // Each list the site shows is numbered on its own: committee seats, organizing and students from
+    // 1001 (after leadership and teaching roles), talks and reviewing from 1.
+    const n={};
+    [...r.parentNode.children].filter(x=>x.matches('.item') && !x.classList.contains('offview')).forEach(x=>{ const o=x.querySelector('[data-k="order"]'); if(!o) return;
+      const c=current==='leadership' ? 'lead' : (((x.querySelector('select[data-k="category"]')||{}).value)||''), g=svcGroup(c); n[g]=(n[g]||0)+1; o.value=String(svcBase(c)+n[g]); });
+  }
+}
+
+// ---- Drag to reorder (every list that has ↑/↓ buttons) ----
+// A ⠿ handle is added to each row that has a "Move up" button. Dragging it moves the row live;
+// on release the list is saved the same way the arrows save it. Arrow keys on the handle also move.
+const DND_ROWS='#items > .item, #a_exp > [data-r], #a_edu > [data-r], #expParts > [data-xp], [data-lid], [data-doc], [data-sw], [data-sk], [data-tg], [data-idr], [data-block], [data-soc], [data-hl], .vrow';
+const DND_UP='button[title="Move up"], button[aria-label="Move up"], button[aria-label^="Move "][aria-label$=" up"]';
+function dndKind(r){ return DND_ROWS.split(',').map(x=>x.trim()).find(x=>r.matches(x)); }
+function dndUp(r){ return [...r.querySelectorAll(DND_UP)].find(b=>b.closest(DND_ROWS)===r); }
+function hasGrip(r){ return [...r.querySelectorAll('.grip')].some(g=>g.closest(DND_ROWS)===r); }
+function addGrips(){
+  const root=app(); if(!root) return;
+  root.querySelectorAll('#a_exp > [data-r], #a_edu > [data-r]').forEach(r=>{ if(hasGrip(r)) return; const h=r.querySelector(':scope > .item-head'); if(!h) return;
+    const g=document.createElement('button'); g.type='button'; g.className='grip nodirty'; g.dataset.for='1'; g.textContent='⠿'; g.title='Drag to move (or use the arrow keys)'; g.setAttribute('aria-label','Drag to move. Arrow keys move it up or down.'); h.insertBefore(g,h.firstChild); });
+  root.querySelectorAll(DND_UP).forEach(up=>{
+    const r=up.closest(DND_ROWS); if(!r || hasGrip(r)) return;
+    const g=document.createElement('button'); g.type='button'; g.className='grip nodirty'; g.dataset.for='1'; g.textContent='⠿';
+    g.title='Drag to move (or use the arrow keys)'; g.setAttribute('aria-label','Drag to move. Arrow keys move it up or down.');
+    const head=r.querySelector(':scope > .item-head');
+    const lab=r.matches('[data-lid]') ? r.querySelector(':scope > b') : r.matches('[data-xp]') ? r : null;
+    if(head) head.insertBefore(g, head.firstChild); else if(lab) lab.insertBefore(g, lab.firstChild); else up.parentNode.insertBefore(g, up);
+  });
+}
+// After a drop: save the new order the way the arrows do for that list.
+function dndCommit(r){
+  renumberRows(r);
+  if(r.matches('[data-xp]')){ xpButtons(); markDirty(); return; }
+  if(r.matches('#items > .item')){
+    const els=[...document.querySelectorAll('#items > .item')], olds=els.map(e=>parseInt(e.dataset.i,10));
+    const open=new Set(olds.map((o,n)=>OPEN_ROWS.has('#items:'+o)?n:-1).filter(n=>n>=0));
+    DATA[current]=collect();
+    if(MANUAL_SECS.indexOf(current)>=0) numberAll(DATA[current]);
+    olds.forEach(o=>OPEN_ROWS.delete('#items:'+o)); open.forEach(n=>OPEN_ROWS.add('#items:'+n));
+    NOSORT=true; try{ renderSection(); } finally { NOSORT=false; } markDirty(); return;
+  }
+  if(r.matches('[data-lid]')){
+    const list=[...r.parentNode.querySelectorAll(':scope > [data-lid]')].map(e=>e.dataset.lid).filter(x=>x!=='contact');
+    layoutOrder=normLayout(list); renderLayout(); markDirty(); return;
+  }
+  if(r.matches('[data-soc]')) SOC_MOVED=true;
+  if(r.matches('[data-hl]') && typeof hlSync==='function') hlSync();
+  if(r.matches('.vrow') && typeof syncVenues==='function') syncVenues(r.closest('[data-venues]'));
+  if(typeof markDirty==='function') markDirty();
+}
+let DND=null;
+document.addEventListener('pointerdown',e=>{
+  const g=e.target.closest && e.target.closest('.grip'); if(!g || e.button>0) return;
+  const r=g.closest(DND_ROWS); if(!r) return;
+  e.preventDefault();
+  const kind=dndKind(r), before=[...r.parentNode.children].indexOf(r);
+  DND={r,kind,before,id:e.pointerId,y:e.clientY,moved:false};
+  r.classList.add('dragging'); document.body.classList.add('is-dragging');
+  try{ g.setPointerCapture(e.pointerId); }catch(_){}
+});
+document.addEventListener('pointermove',e=>{
+  if(!DND || e.pointerId!==DND.id) return;
+  DND.y=e.clientY; dndPlace(e.clientY);
+});
+function dndPlace(y){
+  const {r,kind}=DND, sibs=[...r.parentNode.children].filter(c=>c!==r && c.matches(kind) && hasGrip(c) && c.offsetParent!==null);
+  for(const c of sibs){
+    const b=c.getBoundingClientRect(), mid=b.top+b.height/2;
+    const isBefore=r.compareDocumentPosition(c)&Node.DOCUMENT_POSITION_PRECEDING;
+    if(isBefore && y<mid){ c.before(r); DND.moved=true; return; }
+    if(!isBefore && y>mid){ c.after(r); DND.moved=true; }
+  }
+}
+// Scroll the page while a row is held near the top or bottom edge (long lists).
+setInterval(()=>{ if(!DND) return; const m=60, h=window.innerHeight; const d=DND.y<m ? -14 : DND.y>h-m ? 14 : 0; if(d){ window.scrollBy(0,d); dndPlace(DND.y); } },30);
+function dndEnd(e){
+  if(!DND || (e && e.pointerId!==DND.id)) return;
+  const {r,before}=DND; DND=null;
+  r.classList.remove('dragging'); document.body.classList.remove('is-dragging');
+  if([...r.parentNode.children].indexOf(r)!==before) dndCommit(r);
+}
+document.addEventListener('pointerup',dndEnd); document.addEventListener('pointercancel',dndEnd);
+document.addEventListener('keydown',e=>{
+  const g=e.target; if(!g || !g.classList || !g.classList.contains('grip')) return;
+  if(e.key!=='ArrowUp' && e.key!=='ArrowDown') return;
+  e.preventDefault();
+  const r=g.closest(DND_ROWS); if(!r) return;
+  const kind=dndKind(r); let o=e.key==='ArrowUp'?r.previousElementSibling:r.nextElementSibling;
+  while(o && (o.classList.contains('offview') || o.offsetParent===null)) o=e.key==='ArrowUp'?o.previousElementSibling:o.nextElementSibling;
+  if(!o || !o.matches(kind) || !hasGrip(o)) return;
+  if(e.key==='ArrowUp') o.before(r); else o.after(r);
+  const key=r.matches('#items > .item') ? null : r.matches('[data-lid]') ? r.dataset.lid : '';
+  const at=key===null ? [...document.querySelectorAll('#items > .item')].indexOf(r) : -1;
+  dndCommit(r);
+  if(key===null){ const g2=document.querySelector('#items > .item[data-i="'+at+'"] .grip'); if(g2){ g2.focus(); return; } }
+  // Keep the keyboard on the handle of the moved row.
+  const again=key===null ? null : key ? document.querySelector('[data-lid="'+CSS.escape(key)+'"] .grip') : r.querySelector('.grip');
+  if(again) again.focus(); else toast('Moved');
+});
+new MutationObserver(()=>{ if(!DND) addGrips(); }).observe(document.body,{childList:true,subtree:true});
+
 function collapseRows(){
   const root=app();
   ROW_BOXES.forEach(([sel,rs])=>{
@@ -3364,13 +3833,15 @@ window.savePage = async () => {
   let ok = true;
   if (P.editor !== null) {
     const fn = SAVERS[current] || ((Array.isArray(DATA[current]) || SCHEMAS[current]) ? save : null);
-    if (fn) { const r = await fn(); if (r === false) return false; ok = r !== false; }
+    // Only a real success counts: anything else (a refusal, a lost session, a network error) keeps the
+    // page marked as changed, so the leave-page warning still protects the edits.
+    if (fn) { const r = await fn(); if (r !== true) return false; }
   }
   const setsChanged = !!(P.sets && changedAny(P.sets));
-  if (setsChanged) { const r = await saveSettings({partial:true, label:label+' settings'}); if (r) commitDefaults(P.sets); ok = !!r && ok; }
-  if (P.heads && changedAny(headIds(P))) { const r = await saveHeadings({partial:true, label:label+' heading'}); if (r) { commitDefaults(headIds(P)); refreshHeadSummary(P); } ok = !!r && ok; }
+  if (setsChanged) { const r = await saveSettings({partial:true, label:label+' settings'}); if (r === true) commitDefaults(P.sets); ok = r === true && ok; }
+  if (P.heads && changedAny(headIds(P))) { const r = await saveHeadings({partial:true, label:label+' heading'}); if (r === true) { commitDefaults(headIds(P)); refreshHeadSummary(P); } ok = r === true && ok; }
   else if (P.editor === null && !setsChanged) toast('Nothing to save');
-  if (LP.changed.size) { const r = await lpSave(); ok = r && ok; }
+  if (LP.changed.size) { const r = await lpSave(); ok = r === true && ok; }
   if (ok) { DIRTY = false; const b = mainSave(); if (b) b.classList.remove('dirty'); }
   return ok;
 };
@@ -3479,11 +3950,18 @@ function itemHtml(section,i,it){
   const view = saved && slug ? `<a href="/${section==='blog'?'blog':'publications'}/${encodeURIComponent(slug)}/" target="_blank" rel="noopener" style="font-size:12.5px;margin-right:6px">View page ↗</a>` : '';
   return `<div class="item" data-i="${i}"><div class="item-head"><b>${thumb}${escA(title)}${chips}</b>`+
     `<span class="acts">`+view+
-    `<button class="mv" title="Move up" aria-label="Move up" onclick="moveItem(${i},-1)">↑</button>`+
-    `<button class="mv" title="Move down" aria-label="Move down" onclick="moveItem(${i},1)">↓</button>`+
+    // Blog posts and press articles are placed by their date on the site: no move buttons there.
+    ((section==='blog'||section==='media') ? '' : `<button class="mv" title="Move up" aria-label="Move up" onclick="moveItem(${i},-1)">↑</button>`+
+    `<button class="mv" title="Move down" aria-label="Move down" onclick="moveItem(${i},1)">↓</button>`)+
     `<button class="del" onclick="delItem(${i})">Remove</button></span></div>${tips}${fields}</div>`;
 }
-function collect(){
+// News and awards: once the owner moved one (any `order` number), the site follows the list order;
+// every save then numbers the whole list 1, 2, 3 ... (a new item added at the top gets 1).
+const MANUAL_SECS=['news','highlights'];
+function isManual(sec){ const a=DATA[sec]; return Array.isArray(a) && a.some(x=>x && typeof x==='object' && ordOf(x.order)!==Infinity); }
+function numberAll(a){ a.forEach((x,k)=>{ if(x && typeof x==='object') x.order=k+1; }); return a; }
+function collect(){ const a=collectRaw(); if(MANUAL_SECS.indexOf(current)>=0 && a.some(x=>x && ordOf(x.order)!==Infinity)) numberAll(a); return a; }
+function collectRaw(){
   const schema = SCHEMAS[current] || {};
   const src = Array.isArray(DATA[current]) ? DATA[current] : [];
   return [...document.querySelectorAll('#items > .item')].map(el=>{
@@ -3538,9 +4016,11 @@ window.addItem = (preset, where)=>{
 };
 window.delItem = i=>{ if(!confirm('Remove this item? It leaves the site only after you click Save.')) return; DATA[current]=collect(); DATA[current].splice(i,1); renderSection(); markDirty(); };
 window.moveItem = (i,dir)=>{ DATA[current]=collect(); const j=i+dir; if(j<0||j>=DATA[current].length) return; const a=DATA[current]; [a[i],a[j]]=[a[j],a[i]];
+  if(current==='leadership' || MANUAL_SECS.indexOf(current)>=0) numberAll(a);
+  if(current==='service') numberService(a);
   const wasOpen=OPEN_ROWS.has('#items:'+i), otherOpen=OPEN_ROWS.has('#items:'+j); OPEN_ROWS.delete('#items:'+i); OPEN_ROWS.delete('#items:'+j); if(wasOpen) OPEN_ROWS.add('#items:'+j); if(otherOpen) OPEN_ROWS.add('#items:'+i);
-  renderSection(); markDirty(); };
-window.mark = ()=>{};
+  NOSORT=true; try{ renderSection(); } finally { NOSORT=false; } markDirty(); };
+window.mark = ()=>markDirty();
 // The text that makes a row worth keeping, per list. A new row left empty (only its kind, date or
 // role filled in for you) is left out when saving, so it never comes back as an empty card.
 const MAIN_FIELDS = {publications:['title'], highlights:['title'], news:['title'], media:['url','title'], gallery:['image'], leadership:['role'],
@@ -3582,6 +4062,27 @@ window.save = ()=>{
   if(current==='publications'||current==='blog') items.forEach(p=>{
     if(p && !String(p.slug||'').trim() && String(p.title||'').trim()){ p.slug=autoSlug(p.title); filled=true; }
   });
+  // A post's page address must be usable and its own (the website skips a post whose address is not).
+  if(current==='blog'){
+    const rows=[...document.querySelectorAll('#items > .item')];
+    const rowOf=p=>rows[before.indexOf(p)];
+    const seen={}; let msg='', bad=null;
+    for(const p of items){
+      if(!p) continue;
+      const sl=String(p.slug||'').trim(); p.slug=sl;
+      const nm=String(p.title||'').trim().slice(0,40)||'a post';
+      if(!sl){ msg='"'+nm+'" needs a page address (More details > Page address), like my-first-post.'; bad=p; break; }
+      if(!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(sl)){ msg='The page address "'+sl+'" may use only small letters, digits and single hyphens, like my-first-post.'; bad=p; break; }
+      if(seen[sl]){ msg='Two posts use the page address "'+sl+'". Each post needs its own.'; bad=p; break; }
+      seen[sl]=1;
+    }
+    if(bad){
+      const r=rowOf(bad); if(filled) items.forEach(p=>{ const el=rows[before.indexOf(p)]; const i=el&&el.querySelector('input[data-k="slug"]'); if(i&&!i.value.trim()) i.value=p.slug||''; });
+      if(r){ openRow(r); const d=r.querySelector('details.more'); const i=r.querySelector('input[data-k="slug"]');
+        if(i){ if(d && d.contains(i)) d.open=true; try{ i.focus(); }catch(_){} } }
+      toast('Not saved: '+msg); return false;
+    }
+  }
   DATA[current]=items; const r=postSection(current,DATA[current],pageToast(current,LABELS[current]||current),
     dropped ? ' '+(dropped===1?'One empty new item was left out.':dropped+' empty new items were left out.') : '');
   if(filled || dropped) renderSection();
@@ -3599,24 +4100,26 @@ function renderExp(){
   const a=DATA.about||DEFAULT_ABOUT, sv=Array.isArray(DATA.service)?DATA.service:[], ld=Array.isArray(DATA.leadership)?DATA.leadership:[];
   const ex=Array.isArray(a.experience)?a.experience:[], ed=Array.isArray(a.education)?a.education:[];
   const cnt=c=>sv.filter(x=>x && (x.category||'')===c).length;
-  const teach=ex.filter(x=>x && x.category==='teaching').length, jobs=ex.length-teach;
+  const teach=ex.filter(x=>x && expSide(x.category,x.role)==='teaching').length, jobs=ex.length-teach;
   const seats=sv.filter(x=>x && !['reviewing','talk','supervision'].includes(x.category||'')).length;
   const sk=listOf('skills','groups',DEFAULT_SKILLS).length;
   const open=(page,txt)=>`<button type="button" class="linkbtn" onclick="navGo('${page}')">${escA(txt||'Open')}</button>`;
   const reviewCount=()=>{ const n=sv.filter(x=>x && x.category==='reviewing').reduce((t,x)=>t+parseVenues(x.venues).length,0); return plural(n,'venue'); };
   // The whole row opens its first page; the small buttons open a given page.
   const li=(name,count,links,page)=>`<li class="rowlink" tabindex="0" role="link" data-go="${escA(page)}" onclick="if(!event.target.closest('button'))navGo(this.dataset.go)" onkeydown="if((event.key==='Enter'||event.key===' ')&&event.target===this){event.preventDefault();navGo(this.dataset.go)}"><span><b>${escA(name)}</b> <small style="display:inline;margin-left:6px">${escA(count)}</small></span><span class="acts" style="gap:14px">${links}</span></li>`;
+  const P={teaching:()=>li(hShown('experience','teachingTitle'), plural(teach,'teaching role')+' + '+plural(cnt('supervision'),'student'), open('about:teaching','Teaching roles')+open('service:supervision','Students'), 'about:teaching'),positions:()=>li(hShown('experience','positionsTitle'), plural(jobs,'position'), open('about:jobs'), 'about:jobs'),leadership:()=>li(hShown('leadership','title'), plural(ld.length,'role')+', '+plural(seats,'committee seat'), open('leadership','Roles')+open('service:committees','Committee seats'), 'leadership'),reviewing:()=>li(hShown('service','title'), reviewCount(), open('service:reviewing'), 'service:reviewing'),talks:()=>li(hShown('experience','talksTitle'), plural(cnt('talk'),'talk'), open('service:talk'), 'service:talk'),skills:()=>li(hShown('skills','title'), plural(sk,'group'), open('skills'), 'skills')};
+  const ord=expOrder();
   app().innerHTML=`<h2>Experience</h2>`+
     `<h3 class="sec-title">The parts of Experience, in the order the site shows them</h3>`+
-    `<ul class="plist overview">`+
-    li(hShown('experience','educationTitle'), plural(ed.length,'row'), open('about:edu'), 'about:edu')+
-    li(hShown('experience','teachingTitle'), plural(teach,'teaching role')+' + '+plural(cnt('supervision'),'student'), open('about:teaching','Teaching roles')+open('service:supervision','Students'), 'about:teaching')+
-    li(hShown('experience','positionsTitle'), plural(jobs,'position'), open('about:jobs'), 'about:jobs')+
-    li(hShown('leadership','title'), plural(ld.length,'role')+', '+plural(seats,'committee seat'), open('leadership','Roles')+open('service:committees','Committee seats'), 'leadership')+
-    li(hShown('service','title'), reviewCount(), open('service:reviewing'), 'service:reviewing')+
-    li(hShown('experience','talksTitle'), plural(cnt('talk'),'talk'), open('service:talk'), 'service:talk')+
-    li(hShown('skills','title'), plural(sk,'group'), open('skills'), 'skills')+
+    `<p class="ro">Drag a part by its ⠿ handle (or use the arrows) to change the order on the homepage, then click <b>Save order</b>. Inside each part, open it and drag the rows the same way.</p>`+
+    `<ul class="plist overview" id="expParts">`+
+    ord.map((k,i)=>P[k]().replace('<li class="rowlink"','<li data-xp="'+k+'" class="rowlink"').replace(/<\/li>$/,'<span class="acts"><button type="button" class="mv" title="Move up" onclick="moveXp(this,-1)" '+(i===0?'disabled':'')+'>↑</button><button type="button" class="mv" title="Move down" onclick="moveXp(this,1)" '+(i===ord.length-1?'disabled':'')+'>↓</button></span></li>')).join('')+
     `</ul>`+
+    `<h3 class="sec-title">Rows shown before "Show more"</h3><p class="ro">Long parts show their first rows; visitors click a link to see the rest. 0 shows every row.</p>`+
+    `<div class="xplimits">`+XP_LIMIT_KEYS.map(([k,l])=>`<label>${escA(l)} <input type="number" min="0" max="50" data-xl="${k}" value="${escA(String(xpLimit(k)))}" oninput="markDirty()" style="width:80px"></label>`).join('')+`</div>`+
+    `<div class="xpbar"><button class="primary" onclick="saveXpOrder()">Save order and rows shown</button> <button type="button" onclick="resetXpOrder()">Reset to recommended order</button></div>`+
+    `<h3 class="sec-title">Education</h3><ul class="plist overview">`+li(hShown('experience','educationTitle'), plural(ed.length,'row'), open('about:edu'), 'about:edu')+`</ul>`+
+    `<p class="ro">Education is its own section near the top of the homepage. Move it on <button type="button" class="linkbtn" onclick="navGo('layout')">Show or hide sections</button>.</p>`+
     `<p class="ro">Add each role once. Jobs and teaching roles go in their own parts. GSA and other leadership roles go in Leadership roles. Committee seats go in Committee seats and can show under a role.</p>`+
     `<div class="bar"><button class="primary" onclick="savePage()">Save heading</button></div>`;
 }
@@ -3644,7 +4147,7 @@ function renderStart(){
   pin('service','service',x=>x.role||x.description,x=>x.date||x.period);
   const s=DATA.settings||{};
   let h=`<h2>Start here</h2>`;
-  if(note) h+=`<div class="note-old" id="newnav-note"><div>The menu on the left follows your homepage from top to bottom. Education, jobs, teaching, leadership and reviewing are all under Experience. Each page has its heading in a small box at the top. Pages you rarely need are under Advanced.</div><button type="button" onclick="closeNewNav()">Close</button></div>`;
+  if(note) h+=`<div class="note-old" id="newnav-note"><div>The menu on the left follows your homepage from top to bottom. News and Education come right after the top of the page. Jobs, teaching, leadership and reviewing are all under Experience. Each page has its heading in a small box at the top. Pages you rarely need are under Advanced.</div><button type="button" onclick="closeNewNav()">Close</button></div>`;
   h+=`<div class="chips">`+
     (on?`<span class="st bad">Maintenance mode is on: visitors see the "back soon" page. <button type="button" class="linkbtn" onclick="navGo('maintenance')">Turn it off</button></span>`:`<span class="st on">Your site is online</span>`)+
     `<span class="st">${plural(pubs.length,'paper')} · ${plural(news.length,'news item')} · ${plural(drafts,'blog draft')}</span>`+
@@ -3668,7 +4171,7 @@ function renderStart(){
     ob(hShown('about','title'),plural(themes,'theme'),'research','research')+
     ob(hShown('portfolio','title'),plural(pubs.length,'paper')+', '+feat+' featured','publications','publications')+
     ob(hShown('software','title'),plural(tools,'tool'),'software','software')+
-    ob(hShown('experience','title'),(()=>{ const ex=Array.isArray(a.experience)?a.experience:[]; const te=ex.filter(x=>x && x.category==='teaching').length; return plural((a.education||[]).length,'education row')+', '+plural(ex.length-te,'position')+', '+plural(te,'teaching role')+', '+plural(ld.length,'leadership role')+', '+plural(sv.length,'service item'); })(),'exp','experience')+
+    ob(hShown('experience','title'),(()=>{ const ex=Array.isArray(a.experience)?a.experience:[]; const te=ex.filter(x=>x && expSide(x.category,x.role)==='teaching').length; return plural((a.education||[]).length,'education row')+', '+plural(ex.length-te,'position')+', '+plural(te,'teaching role')+', '+plural(ld.length,'leadership role')+', '+plural(sv.length,'service item'); })(),'exp','experience')+
     ob(hShown('highlights','title'),plural(awards,'award'),'highlights','awards')+
     ob(hShown('news','title'),newest?'Newest: '+newest:'No items yet','news','news')+
     ob(hShown('blog','teaserTitle'),plural(blog.length-drafts,'post')+', '+plural(drafts,'draft'),'blog','blog')+
@@ -3717,7 +4220,7 @@ function findIndex(){
   arr('gallery').forEach((p,i)=>add(p&&(p.title||p.caption),'gallery','Photos page',{box:'#items',i}));
   const a=DATA.about||DEFAULT_ABOUT;
   (Array.isArray(a.education)?a.education:[]).forEach((e,i)=>add(e&&[e.degree,e.place].filter(Boolean).join(', '),'about:edu','Experience, Education',{box:'#a_edu',i}));
-  (Array.isArray(a.experience)?a.experience:[]).forEach((e,i)=>{ if(!e) return; const pg=EXP_PAGE[e.category]||'about:jobs'; add([e.role,e.place].filter(Boolean).join(', '),pg,'Experience, '+TITLES[pg],{box:'#a_exp',i}); });
+  (Array.isArray(a.experience)?a.experience:[]).forEach((e,i)=>{ if(!e) return; const pg=EXP_PAGE[expSide(e.category,e.role)]||'about:jobs'; add([e.role,e.place].filter(Boolean).join(', '),pg,'Experience, '+TITLES[pg],{box:'#a_exp',i}); });
   (Array.isArray(a.inTheNews)?a.inTheNews:[]).forEach((e,i)=>add(e&&e.title,'about:page','About page, Pages about you',{box:'#a_news',i}));
   (((DATA.research||{}).themes)||[]).forEach((t,i)=>add(t&&(t.title||t.label),'research','Research themes',{box:'#rtRows',i}));
   listOf('software','items',DEFAULT_SOFTWARE).forEach((t,i)=>add(t&&t.name,'software','Tools & Benchmarks',{box:'#swList',i}));
@@ -3823,10 +4326,9 @@ async function mFetchSnapshot(){
   return j;
 }
 async function mSave(section,data){
-  try{
-    const r=await fetch('index.php?action=save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf:CSRF,section,data})});
-    const j=await r.json(); if(j.ok&&j.live) homeSnapshot(); return j.ok ? {ok:true} : {ok:false,error:j.error||('HTTP '+r.status)};
-  }catch(e){ return {ok:false,error:'Network error'}; }
+  const j=await apiSave(section,data);
+  if(j.ok && j.live) homeSnapshot();
+  return j.ok ? {ok:true} : {ok:false,error:(Array.isArray(j.errors)&&j.errors.length?j.errors.join('; '):j.error)||'failed'};
 }
 
 // ---- build a plan: one group per operation, each with selectable changes and an apply function
@@ -4062,9 +4564,27 @@ function mPlanOp(op,snap){
 
   if(op.op==='set_hidden'){
     g.section='sectionsHidden';
-    const now=Array.isArray(snap.sectionsHidden) ? snap.sectionsHidden : [];
+    // Nothing saved yet: the site hides Pictures and References by default (App.tsx DEFAULT_HIDDEN).
+    const now=Array.isArray(snap.sectionsHidden) ? snap.sectionsHidden : ['pictures','references'];
     (op.add||[]).forEach(id=>{ if(now.indexOf(id)<0) changes.push({kind:'change',label:'Hide the "'+id+'" section (its content is kept; show it again on Show or hide sections)',from:undefined,to:id,checked:true}); });
-    g.apply=(st)=>{ const out=now.slice(); changes.forEach(c=>{ if(c.checked && out.indexOf(c.to)<0) out.push(c.to); }); st.sectionsHidden=out; };
+    // Nothing ticked: leave the section exactly as it is (also when it is not saved yet).
+    g.apply=(st)=>{ if(!changes.some(c=>c.checked)) return; const out=now.slice(); changes.forEach(c=>{ if(c.checked && out.indexOf(c.to)<0) out.push(c.to); }); st.sectionsHidden=out; };
+    return g;
+  }
+
+  // set_order: move the given sections to the top of a saved homepage order ("v2" layouts);
+  // the owner's order of everything else is kept. An unsaved order already uses the new default.
+  if(op.op==='set_order'){
+    g.section='sectionOrder';
+    const now=Array.isArray(snap.sectionOrder) ? snap.sectionOrder : [];
+    const front=(op.front||[]).filter(x=>typeof x==='string');
+    g.apply=()=>{};
+    if(now[0]!=='v2'){ g.info.push('Your homepage uses the recommended order, which already has this change.'); return g; }
+    const rest=now.slice(1).filter(x=>front.indexOf(x)<0);
+    const want=['v2',...front,...rest];
+    if(mEq(now,want)) return g;
+    changes.push({kind:'change',label:op.label||('Homepage order: '+front.join(', ')+' move to the top'),from:now,to:want,checked:true});
+    g.apply=(st)=>{ if(changes[0].checked) st.sectionOrder=want.slice(); };
     return g;
   }
 
@@ -4081,7 +4601,26 @@ function mPlanOp(op,snap){
 // M_REAPPLY: this update was applied before, so its forced values (which skip the usual check
 // against the expected old value) are offered unticked: a later edit is never overwritten by default.
 let M_REAPPLY=false;
-function mBuildPlan(mig,snap){ M_REAPPLY=mApplied().some(x=>x.id===mig.id); return (mig.operations||[]).map(op=>mPlanOp(op,snap)); }
+// Two list operations (patch_items / replace_items) on the same list in one update would each start
+// from the saved list, so the later one would undo the earlier one. Such a second operation is shown
+// as skipped instead of silently losing changes (update files keep one operation per list).
+function mBuildPlan(mig,snap){
+  M_REAPPLY=mApplied().some(x=>x.id===mig.id);
+  const seen={};
+  return (mig.operations||[]).map(op=>{
+    const g=mPlanOp(op,snap);
+    if(op && (op.op==='patch_items' || op.op==='replace_items')){
+      const k=String(op.section||'')+'|'+String(op.list_key||'');
+      if(seen[k]){
+        (g.changes||[]).forEach(c=>{ c.checked=false; });
+        g.info=(g.info||[]); g.info.push('This update changes the same list twice ('+String(op.section)+(op.list_key?'.'+op.list_key:'')+'): this second part is skipped so it cannot undo the first. Please report it.');
+        g.apply=()=>{};
+      }
+      seen[k]=true;
+    }
+    return g;
+  });
+}
 function mResult(plan,snap){
   const st=mClone(snap);
   plan.forEach(g=>{ if(g.apply) g.apply(st); });
@@ -4160,7 +4699,9 @@ window.mmSend=async(on,update)=>{
     if(typeof j.flag==='boolean') MAINT.flag=j.flag;
     if(!j.ok){ toast('Error: '+(j.error||'failed')); renderMaintenance(); return; }
     DATA.settings=Object.assign({}, (DATA.settings && typeof DATA.settings==='object' && !Array.isArray(DATA.settings))?DATA.settings:{}, {maintenance:j.state});
+    CLEAN.settings=Object.assign({}, mObj(CLEAN.settings)?CLEAN.settings:{}, {maintenance:mClone(j.state)});
     MAINT.page=true;
+    homeSnapshot(); // the switch changed the settings row, so the homepage text for crawlers is renewed
     toast(update?'Message updated ✓':(j.flag?'Maintenance mode is ON':'Maintenance mode is OFF: the site is live'));
     renderMaintenance();
   }catch(e){ toast('Network error'); }
@@ -4234,17 +4775,24 @@ async function mRefreshPages(){
   try{ homeSnapshot(true); }catch(_){}
   return {ok, text: ok ? 'Public pages rebuilt. The homepage text is updating in the background.' : 'The public pages did not rebuild. Open Public pages check (under Advanced) and click Rebuild cache now.'};
 }
-async function mWriteSections(state,sections,label){
+// Saves the sections one by one; one line per section ({ok, sec, text}).
+async function mWriteSections(state,sections){
   const log=[];
   for(let i=0;i<sections.length;i++){
     const s=sections[i];
     const r=await mSave(s,state[s]);
-    log.push({ok:r.ok,text:(r.ok?'Saved ':'FAILED ')+s+(r.ok?'':(': '+r.error))});
+    log.push({ok:r.ok,sec:s,text:(r.ok?'Saved ':'FAILED ')+s+(r.ok?'':(': '+r.error))});
     if(r.ok) DATA[s]=mClone(state[s]);
   }
-  const bad=log.filter(l=>!l.ok).length;
-  log.unshift({ok:!bad,text:label+': '+(sections.length-bad)+' of '+sections.length+' section(s) saved'+(bad?'. Some sections failed; nothing else was changed. You can restore the downloaded backup below.':'. Changes are live now.')});
   return log;
+}
+// The first line of the result: how many sections were saved, and which were not.
+function mSummary(log,label,extra){
+  const bad=log.filter(l=>!l.ok).map(l=>l.sec);
+  const n=log.length;
+  return {ok:!bad.length, text:label+': '+(n-bad.length)+' of '+n+' section(s) saved'+
+    (bad.length ? '. Not saved: '+bad.join(', ')+'. The sections marked "Saved" below did change. To undo everything, restore the backup that was just downloaded (part 4).'
+                : '. Changes are live now.')+(extra||'')};
 }
 // An update with nothing to change: record it as applied (no content changes, so no backup needed).
 window.mMarkDone=async()=>{
@@ -4270,18 +4818,24 @@ window.mApply=async()=>{
   if(!window.confirm('Apply the selected changes to: '+res.changed.join(', ')+'?\n\nA full backup will download first. The website shows the new content right away.')) return;
   maint.busy=true;
   mDownload(fresh,'content-backup-'+mStamp()+'-before-'+(mig.data.id||'update')+'.json');
-  // Record the update as applied (in settings, saved with the other sections).
-  if(mig.data.id){
-    const s0=mObj(res.state.settings) ? res.state.settings : {};
+  // The content sections first. Settings go last, and record the update as applied (appliedMigrations)
+  // only when every other section was saved; otherwise the update stays open, so it can be applied again.
+  const label='Update "'+(mig.data.title||mig.file)+'"';
+  const log=await mWriteSections(res.state,res.changed.filter(s=>s!=='settings'));
+  const allOk=log.every(l=>l.ok);
+  let st=res.changed.indexOf('settings')>=0 ? res.state.settings : null;
+  if(mig.data.id && allOk){
+    const s0=mObj(st) ? st : (mObj(fresh.sections.settings) ? fresh.sections.settings : {});
     const list=(Array.isArray(s0.appliedMigrations)?s0.appliedMigrations:[]).filter(x=>x && x.id!==mig.data.id);
     list.push({id:mig.data.id, created:mig.data.created||'', at:new Date().toISOString().slice(0,10)});
-    res.state.settings=Object.assign({}, s0, {appliedMigrations:list});
-    if(res.changed.indexOf('settings')<0) res.changed.push('settings');
+    st=Object.assign({}, s0, {appliedMigrations:list});
   }
-  maint.log=await mWriteSections(res.state,res.changed,'Update "'+(mig.data.title||mig.file)+'"');
+  if(st) log.push(...await mWriteSections({settings:st},['settings']));
+  const marked=allOk && !!mig.data.id && log.every(l=>l.ok);
+  maint.log=[mSummary(log,label,(!marked && mig.data.id)?' This update is not marked as applied, so you can apply it again.':''), ...log];
   maint.log.push(await mRefreshPages());
   maint.busy=false; maint.plan=null; maint.snapshot=null;
-  if(res.changed.indexOf('sectionsHidden')>=0 && Array.isArray(DATA.sectionsHidden)) hiddenSet=new Set(DATA.sectionsHidden.filter(knownSection));
+  syncLayoutState();
   renderMaintenance();
 };
 
@@ -4317,15 +4871,25 @@ window.mRestore=async()=>{
   try{ fresh=await mFetchSnapshot(); }catch(e){ toast('Could not read the current content: '+e.message); return; }
   maint.busy=true;
   mDownload(fresh,'content-backup-'+mStamp()+'-before-restore.json');
-  maint.log=await mWriteSections(r.sections,pick,'Restore');
+  const log=await mWriteSections(r.sections,pick);
+  maint.log=[mSummary(log,'Restore'), ...log];
   maint.log.push(await mRefreshPages());
   maint.busy=false; maint.restore=null;
+  syncLayoutState(); // so the next Layout or Custom-sections save does not undo the restore
   renderMaintenance();
 };
 
 // Typing on a page marks it as changed (the leave-page warning and the dot on Save use it).
 app().addEventListener('input',e=>{ if(e.target && e.target.closest && e.target.closest('.nodirty')) return; markDirty(); },true);
 app().addEventListener('change',e=>{ if(e.target && e.target.closest && e.target.closest('.nodirty,.pick')) return; markDirty(); },true);
+// Removing or moving a row is a change too. Runs after the button's own handler: a move always counts,
+// a remove counts only when the row really went away (so a cancelled "Are you sure?" does not).
+app().addEventListener('click',e=>{
+  const b=e.target && e.target.closest && e.target.closest('button.del,button.mv');
+  if(!b || b.closest('.nodirty')) return;
+  if(/^(fls|mm|vis)/.test(b.getAttribute('onclick')||'')) return;
+  setTimeout(()=>{ if(b.classList.contains('mv') || !b.isConnected) markDirty(); },0);
+},true);
 renderNav(); switchTo(hashPage() || 'start'); hashScroll();
 // A change saved elsewhere (or a snapshot that did not finish) left the homepage text behind: renew it.
 setTimeout(()=>{ seoCall('seo_status').then(j=>{ const h=j&&j.ok&&j.status&&j.status.home; if(h&&h.state==='stale') homeSnapshot(); }).catch(()=>{}); },1500);

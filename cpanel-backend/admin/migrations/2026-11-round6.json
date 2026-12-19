@@ -4,7 +4,7 @@
  "created": "2026-11-22",
  "notes": [
   "Apply \"2026-11 round 5\" first.",
-  "Teaching & Mentoring: in the Graduate Peer Mentor (PAL) row, the workshop \"Making a Research Poster\" becomes \"Designing a Research Poster\", and its link goes to the updated slides (/slides/workshops/designing-a-research-poster.pdf). The other three workshops stay as they are.",
+  "Teaching & Mentoring: in the Graduate Peer Mentor (PAL) row, the workshop \"Making a Research Poster\" becomes \"Designing a Research Poster\", and its link goes to the updated slides (/slides/workshops/designing-a-research-poster.pdf). The procrastination workshop is listed without a link and without a co-presenter name.",
   "Upload the website files (2-site.zip) first, so the new slides are on the server. The old slides address forwards to the new one.",
   "If you already changed this list yourself, it is shown as a conflict and left unticked."
  ],
@@ -31,7 +31,7 @@
         "Workshop: [Making a Research Poster](/slides/workshops/making-a-research-poster.pdf) (September 2026)"
        ],
        "to": [
-        "Workshop: [Managing Procrastination in Grad School](/slides/workshops/managing-procrastination-in-grad-school.pdf), with Emily Zepick (August 2026)",
+        "Workshop: Managing Procrastination in Grad School (August 2026)",
         "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)",
         "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)",
         "Workshop: [Designing a Research Poster](/slides/workshops/designing-a-research-poster.pdf) (September 2026)"
@@ -143,7 +143,7 @@
       "category": "teaching",
       "order": 5,
       "highlights": [
-       "Workshop: [Managing Procrastination in Grad School](/slides/workshops/managing-procrastination-in-grad-school.pdf), with Emily Zepick (August 2026)",
+       "Workshop: Managing Procrastination in Grad School (August 2026)",
        "Workshop: [Working with a Supervisor](/slides/workshops/working-with-a-supervisor.pdf) (September 2026)",
        "Workshop: [Presentations in Grad School: The Basics](/slides/workshops/presentations-in-grad-school-the-basics.pdf) (September 2026)",
        "Workshop: [Designing a Research Poster](/slides/workshops/designing-a-research-poster.pdf) (September 2026)"

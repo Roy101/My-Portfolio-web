@@ -6,7 +6,10 @@
  * api/cache/.htaccess) holds the last good numbers and when they were fetched:
  *   {"data": {citations,hIndex,works,source,profileUrl,openAlexId,updated} | null,
  *    "fetched": unix time of the last successful fetch | null,
- *    "tried": unix time of the last attempt, "error": message of the last failed attempt | null}
+ *    "tried": unix time of the last attempt, "error": message of the last failed attempt | null,
+ *    "src": the OpenAlex address the numbers came from (it holds the ORCID) | null}
+ * When the owner changes the ORCID, the stored numbers belong to the old profile: they are refreshed
+ * at once and, if that fails, dropped (the website then keeps the numbers it was built with).
  * OpenAlex is asked at most once per 24 hours (METRICS_TTL). A failed attempt keeps the last good
  * numbers and is retried after METRICS_RETRY. A lock file makes sure only one request fetches.
  * "updated" changes only when citations, h-index or works change (same rule as
@@ -61,6 +64,7 @@ function metrics_read_cache(): array
         'fetched' => isset($c['fetched']) && is_int($c['fetched']) ? $c['fetched'] : null,
         'tried'   => isset($c['tried']) && is_int($c['tried']) ? $c['tried'] : null,
         'error'   => isset($c['error']) && is_string($c['error']) ? $c['error'] : null,
+        'src'     => isset($c['src']) && is_string($c['src']) ? $c['src'] : null,
     ];
 }
 
@@ -149,8 +153,12 @@ function metrics_get(bool $force = false): array
 {
     $c = metrics_read_cache();
     $now = time();
-    $due = $c['fetched'] === null || $now - $c['fetched'] >= METRICS_TTL;
-    $mayTry = $c['tried'] === null || $now - $c['tried'] >= METRICS_RETRY || $c['tried'] > $now;
+    $src = metrics_source_url();
+    // Numbers fetched for another ORCID (the owner changed it in Identity) are not this profile's.
+    // A cache written before "src" was kept counts as this profile's until its next refresh.
+    $other = fn(array $c): bool => $c['src'] !== null && $c['src'] !== $src && $c['data'] !== null;
+    $due = $c['fetched'] === null || $now - $c['fetched'] >= METRICS_TTL || $other($c);
+    $mayTry = $c['tried'] === null || $now - $c['tried'] >= METRICS_RETRY || $c['tried'] > $now || $other($c);
     if (!$force && !($due && $mayTry)) return $c;
 
     $lock = @fopen(metrics_cache_dir() . '/metrics.lock', 'c');
@@ -158,21 +166,24 @@ function metrics_get(bool $force = false): array
     if (!flock($lock, LOCK_EX | LOCK_NB)) { fclose($lock); return $c; } // someone else is fetching
     try {
         $c = metrics_read_cache(); // another request may have refreshed it meanwhile
-        $due = $c['fetched'] === null || $now - $c['fetched'] >= METRICS_TTL;
+        $due = $c['fetched'] === null || $now - $c['fetched'] >= METRICS_TTL || $other($c);
         if (!$force && !$due) return $c;
-        [$body, $err] = metrics_http_get(metrics_source_url());
+        [$body, $err] = metrics_http_get($src);
         $m = $body !== null ? metrics_parse($body) : null;
         if ($m === null) {
+            // The old profile's numbers must not stay on the site; the retry wait applies from now.
+            if ($other($c)) { $c['data'] = null; $c['fetched'] = null; }
+            $c['src'] = $c['data'] !== null ? $c['src'] : $src;
             $c['tried'] = $now;
             $c['error'] = $err ?? 'unexpected reply from OpenAlex';
         } else {
-            $prev = $c['data'];
+            $prev = $c['src'] === null || $c['src'] === $src ? $c['data'] : null;
             $same = is_array($prev) && isset($prev['updated'])
                 && (string)($prev['citations'] ?? '') === (string)$m['citations']
                 && (string)($prev['hIndex'] ?? '') === (string)$m['hIndex']
                 && (string)($prev['works'] ?? '') === (string)$m['works'];
             $m['updated'] = $same ? (string)$prev['updated'] : gmdate('Y-m-d', $now);
-            $c = ['data' => $m, 'fetched' => $now, 'tried' => $now, 'error' => null];
+            $c = ['data' => $m, 'fetched' => $now, 'tried' => $now, 'error' => null, 'src' => $src];
         }
         metrics_write_cache($c);
         return $c;

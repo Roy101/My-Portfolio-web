@@ -60,13 +60,19 @@ RewriteRule ^ https://palashroy.me%{REQUEST_URI} [R=301,L]
 RewriteCond %{HTTPS} off
 RewriteCond %{HTTP:X-Forwarded-Proto} !https
 RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+# 1a) "/index.html" and "<folder>/index.html" are the same page as the clean folder URL: send a
+#     301 to the clean URL (any query string is kept). This matches the address the browser
+#     actually asked for (THE_REQUEST), so the internal rewrites below (rule 4, rule 7 and
+#     DirectoryIndex), which serve index.html behind the scenes, never trigger it: no loop.
+RewriteCond %{THE_REQUEST} \s/+((?:[^?\s]*/)?)index\.html[\s?] [NC]
+RewriteRule ^ /%1 [R=301,NE,L]
 
 # 1b) Maintenance mode. The admin (Site -> Maintenance) creates /.maintenance in the web root
 #     to turn it on and deletes it to turn it off. While the file exists every page answers
 #     503 Service Unavailable with /maintenance.html (ErrorDocument above) and Retry-After
 #     (headers below): 503 tells search engines the outage is temporary, so rankings are kept.
 #     Not affected: the admin and API, the maintenance page itself, fonts, images, icons,
-#     robots.txt, and the signed-in owner. The owner's browser carries a preview cookie
+#     robots.txt, /.well-known/ (SSL certificate checks), and the signed-in owner. The owner's browser carries a preview cookie
 #     (pr_maint_bypass=<48 hex token>, set by the admin on login and when maintenance is
 #     switched on); while maintenance is on, the admin also writes an empty marker file
 #     /.maint-ok-<token>. Apache lets a request through only when the cookie's token has a
@@ -79,7 +85,7 @@ RewriteCond %{HTTP_COOKIE} (?:^|;)\s*pr_maint_bypass=([a-f0-9]{48})(?:;|$)
 RewriteCond %{DOCUMENT_ROOT}/.maint-ok-%1 -f
 RewriteRule ^ - [S=1]
 RewriteCond %{DOCUMENT_ROOT}/.maintenance -f
-RewriteCond %{REQUEST_URI} !^/(admin|api|fonts|images)(/|$)
+RewriteCond %{REQUEST_URI} !^/(admin|api|fonts|images|\.well-known)(/|$)
 RewriteCond %{REQUEST_URI} !^/(maintenance\.html|robots\.txt|d03e9147a7df4cb3aa961cf58431e069\.txt|favicon\.(ico|svg)|apple-touch-icon\.png|create-admin\.php)$
 RewriteRule ^ - [R=503,L,E=MAINT:1]
 
@@ -93,6 +99,8 @@ RewriteRule ^about\.html$ /about/ [R=301,L]
 RewriteRule ^sitemap-index\.xml$ /sitemap.xml [R=301,L]
 # Workshop slides renamed (November 2026): the old address keeps working.
 RewriteRule ^slides/workshops/making-a-research-poster\.pdf$ /slides/workshops/designing-a-research-poster.pdf [R=301,L]
+# Withdrawn slides (shared workshop; not to be published): "410 Gone" even if the file is still on the server.
+RewriteRule ^slides/workshops/managing-procrastination-in-grad-school\.pdf$ - [G,L]
 # Publisher PDFs that were taken down: send visitors to the paper page instead. If an
 # accepted manuscript is uploaded under the same name later, the file is served again.
 RewriteCond %{REQUEST_FILENAME} !-f
@@ -102,6 +110,26 @@ RewriteRule ^papers/A_Study_on_Paper_and_Author_Ranking\.pdf$ /publications/pape
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^papers/Are_large_language\.pdf$ /publications/llms-threat-programming-platforms/ [R=301,L]
 RewriteRule ^papers/07710-AAAI24\.DuY\.pdf$ - [G,L]
+# Paper PDFs under the paper's own address (Google Scholar wants the PDF next to the paper
+# page): the pages announce /publications/<slug>/<file name> for a paper whose PDF is in /papers/
+# or /uploads/. With the live pages (api/seo/serve.php uploaded), serve.php streams the file only
+# when <file name> is that paper's own PDF, and answers 404 for any other slug or name.
+RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php -f
+RewriteRule ^publications/[a-z0-9-]+/[^/]+\.[pP][dD][fF]$ api/seo/serve.php [L]
+# Without serve.php: an internal rewrite to /papers/<name>.pdf (else an admin upload,
+# /uploads/documents/<name>.pdf) when that file exists and the slug is a real paper (its static
+# page exists). Apache cannot check that the file is that paper's own PDF, so here
+# /publications/<other paper>/<name>.pdf also answers; nothing links to such addresses.
+# The new address ends in .pdf, so it never matches rule 3b or rule 4, and /papers/ and /uploads/
+# never match this rule again (no loop). Anything else falls through to the normal 404.
+RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php !-f
+RewriteCond %{DOCUMENT_ROOT}/publications/$1/index.html -f
+RewriteCond %{DOCUMENT_ROOT}/papers/$2 -f
+RewriteRule ^publications/([a-z0-9-]+)/([A-Za-z0-9._-]+\.[pP][dD][fF])$ papers/$2 [L]
+RewriteCond %{DOCUMENT_ROOT}/api/seo/serve.php !-f
+RewriteCond %{DOCUMENT_ROOT}/publications/$1/index.html -f
+RewriteCond %{DOCUMENT_ROOT}/uploads/documents/$2 -f
+RewriteRule ^publications/([a-z0-9-]+)/([A-Za-z0-9._-]+\.[pP][dD][fF])$ uploads/documents/$2 [L]
 
 # 3b) Live pages from the database. The admin's saves show at once: cpanel-backend/api/seo/serve.php
 #     renders these URLs from the content table (same output as scripts/generate-seo.mjs, cached in
@@ -127,6 +155,9 @@ RewriteRule ^(publications(?:/[a-z0-9-]+)?|faq|about|photos|privacy|leadership|b
 RewriteRule ^publications/([a-z0-9-]+)\.md$ - [E=MD_CANONICAL:/publications/$1/]
 RewriteRule ^publications\.md$ - [E=MD_CANONICAL:/publications/]
 RewriteRule ^faq\.md$ - [E=MD_CANONICAL:/faq/]
+# Each paper's cite.bib (BibTeX text) points at its paper page too; it is also kept out of the
+# index (X-Robots-Tag below) but stays crawlable, so search engines can see that rule.
+RewriteRule ^publications/([a-z0-9-]+)/cite\.bib$ - [E=MD_CANONICAL:/publications/$1/]
 
 # 6) Real files and directories are served as they are.
 RewriteCond %{REQUEST_FILENAME} -f [OR]
@@ -164,6 +195,10 @@ RewriteRule ^blog(/.*)?$ /index.html [L]
     Header set Access-Control-Allow-Origin "*"
   </FilesMatch>
   Header set Link "<https://palashroy.me%{MD_CANONICAL}e>; rel=\"canonical\"" env=MD_CANONICAL
+  # BibTeX files (static copies; in live mode api/seo serves cite.bib and sets its own headers).
+  <FilesMatch "\.bib$">
+    Header set X-Robots-Tag "noindex"
+  </FilesMatch>
   # Maintenance (1b): the 503 carries Retry-After and is never cached. On the error page the
   # variable arrives as REDIRECT_MAINT (Apache renames it on the internal redirect).
   Header always set Retry-After "3600" env=MAINT
@@ -207,6 +242,16 @@ RewriteRule ^blog(/.*)?$ /index.html [L]
   ExpiresByType image/webp "access plus 1 year"
   ExpiresByType image/svg+xml "access plus 1 month"
   ExpiresByType image/x-icon "access plus 1 month"
+  # Site photos in /images/ have no hash in their names (a new headshot may keep the same name),
+  # so they are cached for a week, not a year. Admin uploads (/uploads/) get hashed names and
+  # keep the year above; fonts and /assets/ are unchanged.
+  <If "%{REQUEST_URI} =~ m#^/images/#">
+    ExpiresByType image/jpg "access plus 1 week"
+    ExpiresByType image/jpeg "access plus 1 week"
+    ExpiresByType image/png "access plus 1 week"
+    ExpiresByType image/gif "access plus 1 week"
+    ExpiresByType image/webp "access plus 1 week"
+  </If>
   ExpiresByType font/woff2 "access plus 1 year"
   ExpiresByType video/mp4 "access plus 1 month"
   ExpiresByType video/webm "access plus 1 month"

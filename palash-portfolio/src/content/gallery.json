@@ -127,6 +127,14 @@
       "description": "Couldn't resist visiting the iconic 'Friends' building during my trip to West Village, New York!",
       "altText": "Palash Ranjan Roy at the building from the TV show Friends in West Village, New York City",
       "featuresOwner": true
+    },
+    {
+      "image": "/images/palash_roy_headshot.jpg",
+      "title": "Portrait",
+      "description": "Portrait by David Stobbe (Stobbe Photo).",
+      "altText": "Palash Ranjan Roy",
+      "featuresOwner": true,
+      "creditText": "David Stobbe / Stobbe Photo"
     }
   ]
 }

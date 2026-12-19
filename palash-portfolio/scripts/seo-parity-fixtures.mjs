@@ -193,6 +193,73 @@ export const FIXTURES = [
   } },
   { name: "photo-set-stale", note: "hero.photo replaced by hand: the old set is ignored", apply: (c) => { c.hero.photo = "/images/palash_roy.jpg"; c.hero.photoSet = { jpg: "/uploads/old.jpg", srcset: [{ w: 200, url: "/uploads/old-200w.webp" }] }; } },
   { name: "name-change-home", note: "homepage shell carries the build name", apply: (c) => { c.identity = { name: "Another Name", email: "another@example.org", givenName: "Another", familyName: "Name" }; } },
+  // Review fixes (2026-12-19): hidden sections leave the menus, {email} never prints the address,
+  // broken news addresses and non-ISO published dates are left out with a warning, a hidden CV row
+  // keeps settings.resumeUrl off, and two posts with one address: the first one wins.
+  { name: "review-fixes", apply: (c) => {
+    c.sectionsHidden = ["experience", "tools", "awards", "contact", "pictures", "references"];
+    c.headings = { ...(c.headings || {}), research: { ...((c.headings || {}).research || {}), nav: "Bio" } };
+    c.settings = { ...(c.settings || {}), resumeUrl: "/uploads/resume.pdf", privacyText: "Write to {email} or [mail me](mailto:{email}).\n\n## Ask {email}\n\n- [{email}](mailto:{email}) and **{email}**" };
+    c.documents = { items: [{ label: "CV", url: "/uploads/cv.pdf", kind: "cv", hidden: true }, { label: "Statement", url: "/uploads/s.pdf", kind: "research_statement" }] };
+    c.footer = { ...(c.footer || {}), copyright: "© {year} {name} · {email}" };
+    c.headings.notFound = { title: "Lost", text: "Write to {email}." };
+    c.about.inTheNews = [...(c.about.inTheNews || []),
+      { title: "Broken link", url: "https://", publisher: "X", date: "2026-01-02" }, { title: "Spaced", url: "https:// news.example.org/x", publisher: "Y", date: "2026-01-03" },
+      { title: "Port and space", url: "https://News.Example.org:8443/a b", publisher: "Z", date: "2026-01-04" }, { title: "Default port", url: "https://news.example.org:0443/p", publisher: "D", date: "2026-01-05" },
+      { title: "Numeric end", url: "https://a.123/x", publisher: "N", date: "2026-01-06" }, { title: "Big port", url: "http://a.example:99999/", publisher: "B", date: "2026-01-07" }];
+    const p = items(c, "publications");
+    p[0].published_date = "Oct 7, 2026";
+    if (p[1]) p[1].published_date = "2026-07";
+    if (p[2]) p[2].pdf = "/uploads/report-50%.pdf";
+    const b = items(c, "blog");
+    b.push({ title: "Same address (draft)", slug: "same-slug", draft: true, date: "2026-01-01", body: "draft" }, { title: "Same address (published)", slug: "same-slug", date: "2026-02-01", summary: "s", body: "pub" },
+      { title: "Fifty", slug: "50%-off", date: "2026-03", body: "x" }, { title: "Twice", slug: "twice", date: "2026-04-01", body: "1" }, { title: "Twice again", slug: "twice", date: "2026-05-01", body: "2" });
+  } },
+  // SEO round 13 (2026-12-19): accepted papers, the owner's meta descriptions, related papers (companion
+  // either way, shared themes), /publications/<slug>/<file>.pdf, "At a glance" on /about/ and in
+  // llms.txt, FAQ headings with readable anchors, knowsAbout duplicates, the /about/ photo.
+  { name: "round13-papers", apply: (c) => {
+    const p = items(c, "publications");
+    for (const x of p) delete x.selected;
+    p.unshift(paper({ title: "Accepted Thing: A Tool for Things", slug: "accepted-thing", status: "Accepted", venue: "International Conference on Software Engineering (ICSE)", venue_short: "ICSE 2027 (Tool)", pdf: "/papers/Accepted Thing.pdf",
+      problem: "Developers copy code across projects, and nobody knows which copies drift apart over time; this matters because drifted copies carry old bugs into new places without anyone noticing at all.",
+      companion_of: "accepted-paper-main" }));
+    p.unshift(paper({ title: "Accepted Paper Main", slug: "accepted-paper-main", status: "accepted", seo_description: "Owner text 🙂 & <b>with</b> \"quotes\" that is the meta description.", doi: "", pdf: "/papers/AP.PDF",
+      authors_full: ["Alex Other", "Sam Third"], problem: "Short. Two more sentences here. And a third one to fill the space up to the limit of the description length for sure." }));
+    p.push(paper({ title: "Accepted Thesis", slug: "accepted-thesis", type: "thesis", status: "accepted", doi: "", venue: "University of Saskatchewan", degree: "Master of Science", year: "2025", authors_full: ["Palash Ranjan Roy"], problem: "x".repeat(200) }));
+    p.push(paper({ title: "Solo Paper Without Co-authors And With A Very Long Title That Goes On And On Past Sixty", slug: "solo-long", authors_full: ["Palash Ranjan Roy"], authors: "P. R. Roy", pdf: "/papers/sub/dir.pdf", problem: LONG, abstract: "" }));
+    p.push(paper({ title: "Semicolon Case", slug: "semicolon-case", problem: "Clone detectors were built for code people wrote by hand; they now face code that language models write in large amounts every day across many projects.", description: "", abstract: "" }));
+    if (p[3]) p[3].selected = "yes";
+    const r = c.research || (c.research = {});
+    r.themes = [...(Array.isArray(r.themes) ? r.themes : []), { id: "things", name: "Things", papers: ["accepted-thing", "semicolon-case", "solo-long", "accepted-paper-main", "no-such-paper"] }, { id: "other-work", name: "Other", papers: ["semicolon-case", "accepted-thesis"] }];
+    for (const x of p) if (x.slug === "accepted-thing" || x.slug === "semicolon-case") x.themes = ["things"];
+  } },
+  { name: "round13-about", apply: (c) => {
+    c.about = { ...(c.about || {}), glance: ["Lives in Saskatoon 🙂", { icon: "x", text: "Works on [clones](/publications/) & <b>LLMs</b>" }, { icon: "y" }, "", 5, HOSTILE] };
+    c.settings = { ...(c.settings || {}), seo: { knowsAbout: ["Code Clones", "code clones", "Software Engineering & AI", "software engineering and AI", "AI4SE"] } };
+    items(c, "faq").push({ q: "Q1", a: "Numbered." }, { q: "Main", a: "Taken id." }, { q: "🙂", a: "No letters." }, { q: items(c, "faq")[0] ? items(c, "faq")[0].q : "Dup", a: "Same question twice." }, { q: "A question that is long enough to be cut at sixty characters by the anchor rule here", a: "Long." });
+    c.leadership = { items: [] };
+  } },
+  { name: "round13-about-nocity", apply: (c) => { c.about = { ...(c.about || {}), glance: ["Plain fact"], paragraphs: [] }; c.hero = { ...(c.hero || {}), photo: "https://example.org/me.png" }; } },
+  { name: "round13-no-glance", apply: (c) => { c.about = { ...(c.about || {}), glance: "not a list" }; c.hero = { ...(c.hero || {}), photo: "/images/missing.jpg" }; } },
+  // SEO round 14 (2026-12-19): paper PDFs announced at /publications/<slug>/<file name> for /papers/ and
+  // /uploads/ files (any depth, .pdf or .PDF), real addresses kept for bad file names and dot segments;
+  // meta descriptions that fall back to the problem sentence alone or skip an award-only sentence.
+  { name: "round14-pdfs", apply: (c, { addFile }) => {
+    addFile("uploads/documents/doc-ab12cd.pdf", "papers/CTT.pdf");
+    addFile("uploads/documents/My Paper (1).pdf", "papers/CTT.pdf");
+    addFile("uploads/Report+v2.PDF", "papers/CTT.pdf");
+    addFile("papers/Upper.PDF", "papers/CTT.pdf");
+    const p = items(c, "publications");
+    p.unshift(paper({ title: "Uploaded PDF Paper", slug: "uploaded-pdf", pdf: "/uploads/documents/doc-ab12cd.pdf",
+      seo_title: "A Rather Long Short Title For The Uploaded Paper Case Here",
+      problem: "Uploaded paper files had no address next to the paper page, so scholarly search engines could not pair them. More text." }));
+    p.unshift(paper({ title: "Bad Name PDF", slug: "bad-name-pdf", pdf: "/uploads/documents/My Paper (1).pdf" }));
+    p.unshift(paper({ title: "Plus Name PDF", slug: "plus-name-pdf", pdf: "/uploads/Report+v2.PDF" }));
+    p.unshift(paper({ title: "Upper Case PDF", slug: "upper-pdf", pdf: "/papers/Upper.PDF", award: "Best Thing Award",
+      problem: "", description: "Winner of the Best Thing Award. Studies how things are made.", abstract: "" }));
+    p.unshift(paper({ title: "Dot Segments", slug: "dot-segments", pdf: "/papers/../papers/CTT.pdf" }));
+  } },
   { name: "empty-content", note: "almost nothing in the database", apply: (c) => {
     for (const s of ["highlights", "news", "service", "leadership", "gallery", "faq", "blog", "software"]) c[s] = { items: [] };
     c.about = {}; c.hero = {}; c.headings = {}; c.footer = {}; c.settings = {}; c.research = {}; c.socials = {}; c.documents = { items: [] };

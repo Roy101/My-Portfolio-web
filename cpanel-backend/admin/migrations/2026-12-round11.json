@@ -1,0 +1,17 @@
+{
+ "id": "2026-12-round11",
+ "title": "2026-12 round 11: News and Education at the top of the homepage",
+ "created": "2026-12-19",
+ "notes": [
+  "The homepage now starts with News, then Education (its own section, moved out of Experience), then Research, Publications, Tools & Benchmarks, Experience, Awards & Honors, Blog and Contact.",
+  "If you saved your own section order on Show or hide sections, this moves News and Education to the top and keeps the rest of your order.",
+  "If you never saved an order, your homepage already uses the new order and this update finds nothing to change. Then click Mark this update as done."
+ ],
+ "operations": [
+  {
+   "op": "set_order",
+   "front": ["news", "education"],
+   "label": "Homepage order: News, then Education, move to the top"
+  }
+ ]
+}

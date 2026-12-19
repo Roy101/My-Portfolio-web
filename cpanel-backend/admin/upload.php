@@ -25,8 +25,24 @@ header('X-Content-Type-Options: nosniff');
 
 function out($d): void { echo json_encode($d); exit; }
 function fail(int $code, string $msg): void { http_response_code($code); out(['error' => $msg]); }
+// The same session limits as admin/index.php ("session limits"): at most 12 hours since sign-in, 4 hours
+// without activity, and the password must not have changed since. An upload counts as activity.
+function upload_session_ok(): bool
+{
+    $now = time();
+    $at = (int)($_SESSION['login_at'] ?? 0);
+    if ($at <= 0 || $now - $at > 12 * 3600 || $now - (int)($_SESSION['seen_at'] ?? 0) > 4 * 3600) return false;
+    try {
+        $st = db()->prepare("SELECT password_hash FROM admin_users WHERE username = ? LIMIT 1");
+        $st->execute([(string)$_SESSION['admin']]);
+        $h = $st->fetchColumn();
+        if ($h === false || !hash_equals((string)($_SESSION['pw_mark'] ?? ''), substr(hash('sha256', 'pw|' . $h), 0, 32))) return false;
+    } catch (Throwable $e) { /* database unreachable: same as the admin page, keep the session */ }
+    $_SESSION['seen_at'] = $now;
+    return true;
+}
 
-if (empty($_SESSION['admin'])) fail(401, 'Not logged in');
+if (empty($_SESSION['admin']) || !upload_session_ok()) fail(401, 'Not logged in');
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') fail(405, 'POST only');
 // A request larger than post_max_size arrives with empty $_POST and $_FILES (so the CSRF
 // check below would fail with a misleading message): say what really happened.
@@ -43,6 +59,7 @@ if (empty($_FILES['file']) || $upErr !== UPLOAD_ERR_OK || !is_uploaded_file((str
 
 // ---- allowlists: extension => accepted sniffed MIME types, plus a size limit per kind ----
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+const NOT_CLEANED = 'This photo could not be checked for location data, so it was not uploaded. Open it in a photo editor, save it again as JPG or PNG, and upload that copy.';
 $KINDS = [
     'image'  => ['max' => 8,   'prefix' => 'img-',    'label' => 'an image (JPG, PNG, WebP or GIF)',
                  'types' => ['jpg' => ['image/jpeg'], 'jpeg' => ['image/jpeg'], 'png' => ['image/png'], 'webp' => ['image/webp'], 'gif' => ['image/gif']]],
@@ -131,12 +148,28 @@ function owner_file_slug(): string
     return 'palash-ranjan-roy';
 }
 
+/**
+ * A file inside /uploads named by its path there (Files > Replace), also when the name was not made by this
+ * admin: no hidden parts, no "..", no symbolic link, and the real path must stay inside /uploads.
+ * Same rule as files_rel_ok in admin/index.php.
+ */
+function upload_rel_ok(string $root, string $rel): bool
+{
+    if ($rel === '' || strlen($rel) > 500 || preg_match('/[\x00-\x1f\x7f\\\\]/', $rel)) return false;
+    foreach (explode('/', $rel) as $part) { if ($part === '' || $part[0] === '.') return false; }
+    $base = realpath($root);
+    $path = $root . '/' . $rel;
+    if ($base === false || is_link($path)) return false;
+    $real = realpath($path);
+    return $real !== false && strpos($real, $base . '/') === 0 && is_file($real);
+}
+
 $root = __DIR__ . '/../uploads';
 if (!is_dir($root)) { @mkdir($root, 0755, true); }
 $dir = $root;
 
 // Defense in depth: never execute anything served from /uploads. Rewritten when an older version is found.
-const UPLOADS_HTACCESS_VERSION = '# pr-uploads-htaccess v3';
+const UPLOADS_HTACCESS_VERSION = '# pr-uploads-htaccess v4';
 $ht = $root . '/.htaccess'; // also covers every folder inside /uploads
 if (!is_file($ht) || strpos((string)@file_get_contents($ht), UPLOADS_HTACCESS_VERSION) === false) {
     $rules = UPLOADS_HTACCESS_VERSION . "\n"
@@ -156,7 +189,10 @@ if (!is_file($ht) || strpos((string)@file_get_contents($ht), UPLOADS_HTACCESS_VE
         . "AddType video/mp4 .mp4\n"
         . "AddType video/webm .webm\n"
         . "<IfModule mod_headers.c>\n  Header set X-Content-Type-Options \"nosniff\"\n"
-        . "  <FilesMatch \"(?i)\\.pptx$\">\n    Header set Content-Disposition \"attachment\"\n  </FilesMatch>\n</IfModule>\n";
+        . "  <FilesMatch \"(?i)\\.pptx$\">\n    Header set Content-Disposition \"attachment\"\n  </FilesMatch>\n"
+        // Files > Replace keeps the link: browsers must ask again (a quick 304 when nothing changed),
+        // or a returning visitor could get the old PDF from the browser cache for days.
+        . "  <FilesMatch \"(?i)\\.(pdf|pptx)$\">\n    Header set Cache-Control \"no-cache\"\n  </FilesMatch>\n</IfModule>\n";
     @file_put_contents($ht, $rules);
 }
 
@@ -175,11 +211,12 @@ $urlBase = '/uploads/' . ($folder !== '' && !isset($_POST['replace']) ? $folder 
 if ($kind === 'headshot') out(headshot_store($f['tmp_name'], $ext, $dir, ($_POST['crop'] ?? 'square') !== 'none', $urlBase));
 
 // Replace an existing file in /uploads with a new version at the same link (admin: Files > Replace).
-// Only PDF and PPTX: they are not cached for long, so visitors get the new version at once (images and
-// videos are cached for up to a year, so a new upload with a new name is used for those instead).
+// Only PDF and PPTX: /uploads/.htaccess sends them with "Cache-Control: no-cache", so browsers check for a
+// new version every time and visitors get it at once (images and videos are cached for up to a year, so a
+// new upload with a new name is used for those instead).
 if (isset($_POST['replace'])) {
     $old = is_string($_POST['replace']) ? $_POST['replace'] : '';
-    if (!preg_match('#^([a-z0-9][a-z0-9-]{0,39}/){0,3}[A-Za-z0-9][A-Za-z0-9._-]{0,180}$#D', $old) || strpos($old, '..') !== false || !is_file($root . '/' . $old)) fail(400, 'That file is not in /uploads');
+    if (!upload_rel_ok($root, $old)) fail(400, 'That file is not in /uploads');
     $dir = $root;
     $oldExt = strtolower((string)pathinfo($old, PATHINFO_EXTENSION));
     if (!in_array($oldExt, ['pdf', 'pptx'], true)) fail(400, 'Only PDF and PowerPoint files can be replaced. Upload a new file instead.');
@@ -189,13 +226,16 @@ if (isset($_POST['replace'])) {
     @chmod($tmp, 0644);
     if (!@rename($tmp, $dir . '/' . $old)) { @unlink($tmp); fail(500, 'Could not replace the file'); }
     clearstatcache();
-    out(['ok' => true, 'url' => '/uploads/' . $old, 'replaced' => true]);
+    out(['ok' => true, 'url' => implode('/', array_map('rawurlencode', explode('/', '/uploads/' . $old))), 'replaced' => true]);
 }
 
 $name = $prefix . bin2hex(random_bytes(8)) . '.' . $ext;
 $dest = $dir . '/' . $name;
-if ($kind === 'image' && ($clean = strip_image_metadata((string)file_get_contents($f['tmp_name']), $ext)) !== null) {
-    // Photos are public: location (GPS), camera serial and time stamps are removed first.
+if ($kind === 'image' && $ext !== 'gif') {
+    // Photos are public: location (GPS), camera serial and time stamps are removed first. A photo whose
+    // metadata cannot be removed is not stored at all.
+    $clean = strip_image_metadata((string)file_get_contents($f['tmp_name']), $ext);
+    if ($clean === null) fail(400, NOT_CLEANED);
     if (@file_put_contents($dest, $clean) === false) fail(500, 'Could not save the uploaded file');
 } elseif (!move_uploaded_file($f['tmp_name'], $dest)) fail(500, 'Could not save the uploaded file');
 @chmod($dest, 0644);
@@ -226,8 +266,9 @@ function headshot_store(string $tmp, string $ext, string $dir, bool $square, str
     $maxPx = min(50000000, upload_pixel_budget());
     if (!$gd || $w0 < 1 || $h0 < 1 || $w0 * $h0 > $maxPx) {
         // Fallback: the original file (one size), without its location / camera metadata.
-        $raw = (string)file_get_contents($tmp);
-        $url = $save(strip_image_metadata($raw, $ext) ?? $raw, '.' . $ext);
+        $clean = strip_image_metadata((string)file_get_contents($tmp), $ext);
+        if ($clean === null) fail(400, NOT_CLEANED);
+        $url = $save($clean, '.' . $ext);
         $why = !$gd ? 'This server cannot resize images (the PHP GD extension' . (extension_loaded('gd') ? ' has no ' . strtoupper($ext) . ' support' : ' is not installed') . '), so the photo was stored as it is, in one size. It works, but a large file loads slowly; upload a photo of about 640 × 640 px, or ask your host to enable GD (cPanel > Select PHP Version > Extensions > gd).'
             : 'The photo is too large to resize on this server (' . $w0 . ' × ' . $h0 . ' px, PHP memory_limit ' . ini_get('memory_limit') . '), so it was stored as it is. Upload a smaller photo (about 1200 × 1200 px) for faster pages.';
         return ['ok' => true, 'url' => $url, 'photoSet' => null, 'resized' => false, 'warning' => $why, 'width' => $w0, 'height' => $h0];
@@ -323,7 +364,9 @@ function jpeg_orientation(string $b): int
  * The image without metadata that can identify a person or place: JPEG APP1 (EXIF incl. GPS, XMP),
  * APP13 (IPTC) and comments; PNG eXIf/tEXt/zTXt/iTXt/tIME; WebP EXIF/XMP. A JPEG keeps its colour
  * profile and, as a minimal EXIF block, only its orientation (so phone photos stay upright).
- * Pure PHP (works without GD). Returns null when the file cannot be parsed (then it is kept as is).
+ * Anything after the end of the image (JPEG EOI, PNG IEND, the WebP RIFF size) is left out: phones put
+ * extra images or a video there, with metadata of their own.
+ * Pure PHP (works without GD). Returns null when the file cannot be parsed (then it is not stored).
  */
 function strip_image_metadata(string $b, string $ext): ?string
 {
@@ -340,21 +383,41 @@ function strip_image_metadata(string $b, string $ext): ?string
         // The orientation block goes first (after a JFIF APP0 when there is one), where readers look for it.
         $placed = !($n > 3 && $b[2] === "\xFF" && ord($b[3]) === 0xE0);
         if ($placed) $out .= $app1;
-        for ($i = 2; $i + 4 <= $n;) {
+        $scans = 0;
+        for ($i = 2; $i + 2 <= $n;) {
             if ($b[$i] !== "\xFF") return null;
             $m = ord($b[$i + 1]);
-            if ($m === 0xFF) { $i++; continue; }
-            if ($m === 0xDA) { if (!$placed) $out .= $app1; return $out . substr($b, $i); } // image data to the end
-            if ($m === 0xD9) return null;
+            if ($m === 0xFF) { $i++; continue; } // fill byte
+            // End of image: everything after it (a phone's motion-photo video, extra preview images and
+            // their own metadata) is left out.
+            if ($m === 0xD9) return $scans > 0 ? $out . "\xFF\xD9" : null;
+            if (($m >= 0xD0 && $m <= 0xD7) || $m === 0x01) { $out .= substr($b, $i, 2); $i += 2; continue; } // markers without a length
+            if ($i + 4 > $n) return null;
             $len = unpack('n', $b, $i + 2)[1];
             if ($len < 2 || $i + 2 + $len > $n) return null;
             $seg = substr($b, $i, 2 + $len);
-            $drop = $m === 0xE1 || $m === 0xED || $m === 0xFE || ($m >= 0xE3 && $m <= 0xEC) || $m === 0xEF; // EXIF/XMP, IPTC, comments, other APPn
+            $drop = $m === 0xE1 || $m === 0xED || $m === 0xFE || ($m >= 0xE3 && $m <= 0xEC) || $m === 0xEF // EXIF/XMP, IPTC, comments, other APPn
+                || ($m === 0xE2 && substr($seg, 4, 4) === "MPF\0"); // APP2 "MPF": the index of extra images (APP2 ICC colour profiles stay)
+            if ($m === 0xDA && !$placed) { $out .= $app1; $placed = true; }
             if (!$drop) {
                 $out .= $seg;
                 if ($m === 0xE0 && !$placed) { $out .= $app1; $placed = true; } // after JFIF
             }
             $i += 2 + $len;
+            if ($m !== 0xDA) continue;
+            // Image data of this scan: up to the next marker that is not a stuffed 0x00, a restart marker or a fill byte.
+            $scans++;
+            $j = $i;
+            while (true) {
+                $p = strpos($b, "\xFF", $j);
+                if ($p === false || $p + 1 >= $n) return $out . substr($b, $i) . "\xFF\xD9"; // cut-off file: keep the data, close it
+                $c = ord($b[$p + 1]);
+                if ($c === 0x00 || ($c >= 0xD0 && $c <= 0xD7)) { $j = $p + 2; continue; }
+                if ($c === 0xFF) { $j = $p + 1; continue; }
+                break;
+            }
+            $out .= substr($b, $i, $p - $i);
+            $i = $p;
         }
         return null;
     }
@@ -374,12 +437,13 @@ function strip_image_metadata(string $b, string $ext): ?string
     if ($ext === 'webp') {
         if ($n < 12 || substr($b, 0, 4) !== 'RIFF' || substr($b, 8, 4) !== 'WEBP') return null;
         $body = 'WEBP';
-        for ($i = 12; $i + 8 <= $n;) {
+        $end = min($n, 8 + unpack('V', $b, 4)[1]); // anything after the RIFF container is left out
+        for ($i = 12; $i + 8 <= $end;) {
             $type = substr($b, $i, 4);
             $len = unpack('V', $b, $i + 4)[1];
             $full = 8 + $len + ($len & 1);
-            if ($i + 8 + $len > $n) return null;
-            $chunk = substr($b, $i, min($full, $n - $i));
+            if ($i + 8 + $len > $end) return null;
+            $chunk = substr($b, $i, min($full, $end - $i));
             if ($type === 'VP8X' && $len >= 10) $chunk[8] = chr(ord($chunk[8]) & ~0x0C); // EXIF and XMP flags off
             if ($type !== 'EXIF' && $type !== 'XMP ') $body .= $chunk;
             $i += $full;

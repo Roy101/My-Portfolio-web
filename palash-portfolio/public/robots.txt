@@ -3,9 +3,14 @@ User-agent: *
 Allow: /
 Disallow: /admin/
 Disallow: /api/
+# The page content API is allowed so search engines can draw the page with the latest
+# content (its answers carry X-Robots-Tag: noindex, so they are never listed themselves).
+Allow: /api/content.php
+Allow: /api/metrics.php
 Disallow: /create-admin.php
 
-# Named explicitly so the intent is clear; the rules are the same as above.
+# Named explicitly so the intent is clear; the rules are the same as above (a named group
+# replaces the "*" group for that crawler, so every rule is listed again).
 User-agent: Googlebot
 User-agent: Bingbot
 User-agent: Google-Extended
@@ -22,6 +27,10 @@ User-agent: CCBot
 Allow: /
 Disallow: /admin/
 Disallow: /api/
+# The page content API is allowed so search engines can draw the page with the latest
+# content (its answers carry X-Robots-Tag: noindex, so they are never listed themselves).
+Allow: /api/content.php
+Allow: /api/metrics.php
 Disallow: /create-admin.php
 
 Sitemap: https://palashroy.me/sitemap.xml

@@ -167,6 +167,8 @@ p a:not(.btn):hover, .row-meta a:hover, .theme-papers a:hover, .blog-body a:hove
   outline-offset: 2px;
   border-radius: 3px;
 }
+/* A section the mobile menu moved focus to (not a control, so no ring). */
+[data-nav-target]:focus-visible { outline: none; }
 
 /* Skip link */
 .skip-link {
@@ -204,13 +206,14 @@ p a:not(.btn):hover, .row-meta a:hover, .theme-papers a:hover, .blog-body a:hove
   border-bottom: 1px solid var(--c-border);
 }
 .section-sub { color: var(--c-muted); margin: 12px 0 0; max-width: 68ch; }
+/* Block labels: sentence case, normal spacing; the serif face and a step up in size keep them
+   above the row and paper titles under them (16-17px sans). */
 .sub-title {
-  font-family: var(--font-sans);
+  font-family: var(--font-serif);
   font-weight: 600;
-  font-size: 13px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--c-muted);
+  font-size: 19px;
+  line-height: 1.4;
+  color: var(--c-text);
   margin: 40px 0 12px;
 }
 .muted { color: var(--c-muted); }
@@ -226,6 +229,9 @@ p a:not(.btn):hover, .row-meta a:hover, .theme-papers a:hover, .blog-body a:hove
   text-underline-offset: 3px;
 }
 .link-row a:hover, .link-row button:hover { color: var(--c-accent-hover); text-decoration: underline; }
+/* 44px tap height on touch screens; on desktop a shorter row so wrapped link rows stay one group. */
+@media (min-width: 640px) { .link-row a, .link-row button { min-height: 32px; } }
+details.abstract { margin-top: -6px; }
 
 /* Buttons */
 .btn {
@@ -278,6 +284,8 @@ p a:not(.btn):hover, .row-meta a:hover, .theme-papers a:hover, .blog-body a:hove
 }
 .nav-link:hover { color: var(--c-text); text-decoration: none; }
 .nav-link[aria-current] { color: var(--c-text); border-bottom-color: var(--c-accent); }
+/* Tablets: six menu links next to the name need tighter spacing to fit in one line. */
+@media (min-width: 768px) and (max-width: 1023px) { .site-nav nav[aria-label="Primary"] { gap: 14px; } }
 
 /* Mobile drawer */
 .drawer-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.35); animation: fade 150ms ease; }
@@ -327,7 +335,7 @@ p a:not(.btn):hover, .row-meta a:hover, .theme-papers a:hover, .blog-body a:hove
 .pub-award { margin: 4px 0 0; font-size: 15px; color: var(--c-award); font-weight: 500; }
 .pub-tag {
   display: inline-block; margin-right: 2px; padding: 0 6px; vertical-align: 1px;
-  font-size: 13px; font-weight: 500; line-height: 18px; letter-spacing: 0.03em; text-transform: uppercase;
+  font-size: 13px; font-weight: 500; line-height: 18px;
   color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 3px;
 }
 details.abstract > summary {
@@ -356,12 +364,15 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 .news-older > summary::-webkit-details-marker { display: none; }
 .news-older > summary::before { content: "+"; display: inline-block; width: 1em; font-weight: 600; }
 .news-older[open] > summary::before { content: "\2212"; }
+/* Homepage: papers that are not featured, folded under the featured ones. */
+.pub-more { margin-top: 16px; }
+.pub-more > div > section:first-child > .pub-year { margin-top: 12px; }
 .row-main { min-width: 0; }
 .row-title { font-weight: 500; color: var(--c-text); }
 .row-meta { font-size: 15px; color: var(--c-muted); }
 .tag {
   display: inline-block; margin-left: 8px; padding: 0 6px; vertical-align: 1px;
-  font-size: 13px; font-weight: 500; line-height: 18px; letter-spacing: 0.03em; text-transform: uppercase;
+  font-size: 13px; font-weight: 500; line-height: 18px;
   color: var(--c-muted); border: 1px solid var(--c-border); border-radius: 3px;
 }
 .tag-award { color: var(--c-award); border-color: currentColor; }
@@ -454,6 +465,7 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 .profile-links .profile-icon { flex: none; color: var(--c-muted); transition: color 150ms ease; }
 .profile-links a:hover .profile-icon { color: var(--c-accent); }
 .profile-links-compact { gap: 0 16px; }
+/* Contact profiles: two even columns, so no single item sits alone on the last line. */
 .profile-links-compact a { color: var(--c-muted); font-size: 15px; }
 
 /* Bigger hit areas for links that sit on their own line (WCAG 2.5.8), no layout change. */
@@ -478,7 +490,6 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 .post-thumb { width: 120px; height: 75px; object-fit: cover; flex: none; border-radius: 4px; border: 1px solid var(--c-border); }
 @media (max-width: 479px) { .post-item { gap: 14px; } .post-thumb { width: 88px; height: 55px; margin-top: 4px; } }
 .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 13px; color: var(--c-muted); }
-.post-tags { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
 .post-title { font-size: 20px; font-weight: 600; line-height: 1.35; margin: 4px 0; }
 .post-title a { color: var(--c-text); }
 .post-title a:hover { color: var(--c-accent); }
@@ -531,8 +542,8 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 
 /* Latest: static list of dated one-liners. */
 .latest-title {
-  font-family: var(--font-sans); font-weight: 600; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase;
-  color: var(--c-muted); margin: 0 0 4px;
+  font-family: var(--font-sans); font-weight: 600; font-size: 17px; line-height: 1.4;
+  color: var(--c-text); margin: 0 0 4px;
 }
 .latest-list { list-style: none; margin: 0; padding: 0; }
 .latest-list li { padding: 7px 0; font-size: 15px; line-height: 1.45; border-top: 1px solid var(--c-border); overflow-wrap: anywhere; }
@@ -546,45 +557,34 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 }
 .latest-list a:hover { text-decoration-color: currentColor; }
 .latest-more { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 500; }
-.latest-arrow { margin-left: 6px; }
 
-/* Keyword chips (SPEC-round3 §22): plain, non-interactive text on a subtle background, with no
-   border, so they never look like the bordered filter buttons on /publications/. Abbreviations
-   expand via <abbr title> without a link-like underline. */
-.pub-tags { display: flex; flex-wrap: wrap; gap: 4px 6px; list-style: none; margin: 6px 0 0; padding: 0; }
-.pub-tags li {
-  font-size: 13px; line-height: 20px; padding: 0 7px; color: var(--c-muted);
-  background: var(--c-chip); border-radius: 3px; cursor: default;
-}
-.pub-tags abbr { text-decoration: none; cursor: help; }
+/* Topics in list views: one quiet line ("Topics: a, b, c"), no chips. Abbreviations expand
+   via <abbr title> without a link-like underline. */
+.topics-line { margin: 4px 0 0; font-size: 14px; line-height: 1.5; color: var(--c-muted); max-width: 68ch; }
+.topics-line abbr { text-decoration: none; cursor: help; }
 .pub-note { margin: 2px 0 0; font-size: 13px; color: var(--c-muted); }
 .pub-role { margin: 4px 0 0; font-size: 14px; color: var(--c-muted); }
 .pub-rank { color: var(--c-muted); font-size: 14px; white-space: nowrap; }
 .pub-authors sup, .pub-note sup { font-size: .75em; line-height: 0; }
 
-/* Research theme cards: 2 columns from 720px, 1 below. Surface background, 1px border, no
-   shadow; hovering a card only changes its border colour. Links inside stay separately
-   focusable (the card itself is not interactive). */
-.theme-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; list-style: none; margin: 16px 0 0; padding: 0; }
-@media (min-width: 720px) { .theme-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.theme-card {
-  background: var(--c-surface); border: 1px solid var(--c-border); border-radius: 6px; padding: 20px 22px;
-  transition: border-color 150ms ease; min-width: 0;
-}
-.theme-card:hover, .theme-card:focus-within { border-color: var(--c-field-border); }
-.theme-card-title { margin: 0; font-family: var(--font-sans); font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--c-text); }
-.theme-card-sum { margin: 6px 0 0; font-size: 15px; line-height: 1.5; color: var(--c-text); }
-.theme-card-result { margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: var(--c-muted); }
-.theme-card .pub-tags { margin-top: 10px; }
-.theme-card-papers { margin: 10px 0 0; font-size: 14px; line-height: 1.5; color: var(--c-muted); }
+/* Research themes: plain rows with hairline rules, like Education and Awards. */
+.theme-rows { margin: 4px 0 0; }
+.theme-row { padding: 14px 0; border-top: 1px solid var(--c-border); min-width: 0; }
+.theme-row:first-child { border-top: 0; padding-top: 4px; }
+.theme-row-title { margin: 0; font-family: var(--font-sans); font-size: 17px; font-weight: 600; line-height: 1.4; color: var(--c-text); }
+.theme-row-sum { margin: 2px 0 0; font-size: 15px; line-height: 1.5; color: var(--c-text); max-width: 68ch; }
+.theme-row-result { margin: 2px 0 0; font-size: 15px; line-height: 1.5; color: var(--c-muted); max-width: 68ch; }
+.theme-row-papers { margin: 4px 0 0; font-size: 15px; line-height: 1.5; color: var(--c-muted); overflow-wrap: anywhere; }
 
 /* Hero highlights: one quiet line of verified facts. */
 .hero-highlights { margin-top: 13px; margin-bottom: 0; font-size: 15px; line-height: 1.55; color: var(--c-muted); --sep: 1.1em; }
-.hero-highlights a { color: var(--c-text); }
+.hero-highlights a { color: inherit; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+@media (max-width: 639px) { .hero-highlights li { padding-block: 4px; } }
 
 /* Linked titles in Awards and News: underlined, so a link never relies on colour alone (WCAG 1.4.1). */
 .row-title a.title-link { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
-.row-title a.title-link:hover { text-decoration-color: currentColor; }
+.row-title a.title-link { color: inherit; }
+.row-title a.title-link:hover { color: var(--c-accent); text-decoration-color: currentColor; }
 
 /* GSA impact bullets and similar sub-points under a role. */
 .row-bullets { list-style: disc; margin: 4px 0 0; padding-left: 1.1em; font-size: 14px; line-height: 1.5; color: var(--c-muted); max-width: 68ch; }
@@ -654,4 +654,11 @@ details.abstract > div { margin: 4px 0 4px; max-width: 68ch; font-size: 15px; co
 @media (min-width: 768px) {
   .footer-cols { display: grid; grid-template-columns: minmax(0, 1fr) 240px; column-gap: 48px; align-items: start; }
   .footer-cols .visit-figure { margin-top: 0; }
+}
+
+/* Name line under the H1: "expected ..." on its own line; on phones every part on its own line, no dots. */
+.name-line .nl-exp { display: block; }
+@media (max-width: 639px) {
+  .name-line .nl-sep { display: none; }
+  .name-line .nl-part { display: block; white-space: normal; }
 }

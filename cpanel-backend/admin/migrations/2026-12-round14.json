@@ -1,0 +1,391 @@
+{
+ "id": "2026-12-round14",
+ "title": "2026-12 round 14: section names, current roles first, no Latest under the photo, News dates and conference links",
+ "created": "2026-12-19",
+ "notes": [
+  "Section names now use sentence case and 'and' in place of '&', the same style as the rest of the site: 'Leadership and service', 'Reviewing and service', 'Awards and honors', 'Media coverage', 'Tools and benchmarks', 'Skills and methods'.",
+  "Only names that still have their old wording are changed. If you renamed a section yourself, your name stays. You can rename any section later under Headings.",
+  "Experience on the homepage now leads with your three current jobs: Research Technician (under Research and professional positions), then Graduate Peer Mentor (PAL) with its workshops and Lead Graduate Teaching Assistant (under Teaching and mentoring). Everything else moves under the 'More' buttons: Visiting Research Student under 'Earlier positions', and Research Mentor, Undergraduate Research Supervisor and the Winter 2025 course redesign under 'More teaching and mentoring'. /about/ still lists everything. You can drag roles and change how many show under Experience.",
+  "Homepage top: the small 'Latest' list under your photo is turned off, because the News section right below already shows the same news. Turn it back on any time under Settings ('Show Latest').",
+  "News: the FSE 2026 acceptance is now dated December 22, 2025, the ACM SIGSOFT Distinguished Paper Award July 5, 2026, joining the HUGS 2027 program committee September 2026, and ASE 2026 becomes two items (research track and tool track), both July 29, 2026, so News reads in the order these happened. Conference names in News (ICSE 2027, ASE 2026, FSE 2026, HUGS 2027, ICSME 2025, IWSC 2023) now link to the conference websites, and paper names link to your paper pages."
+ ],
+ "operations": [
+  {
+   "op": "set_fields",
+   "section": "headings",
+   "label": "Section names in sentence case",
+   "fields": {
+    "leadership.title": {
+     "from": "Leadership & Service",
+     "to": "Leadership and service"
+    },
+    "service.title": {
+     "from": "Reviewing & Service",
+     "to": "Reviewing and service"
+    },
+    "highlights.title": {
+     "from": "Awards & Honors",
+     "to": "Awards and honors"
+    },
+    "media.title": {
+     "from": "Media Coverage",
+     "to": "Media coverage"
+    },
+    "software.nav": {
+     "from": "Tools & Benchmarks",
+     "to": "Tools and benchmarks"
+    },
+    "software.title": {
+     "from": "Tools & Benchmarks",
+     "to": "Tools and benchmarks"
+    },
+    "skills.nav": {
+     "from": "Skills & Methods",
+     "to": "Skills and methods"
+    },
+    "skills.title": {
+     "from": "Skills & Methods",
+     "to": "Skills and methods"
+    }
+   }
+  },
+  {
+   "op": "patch_items",
+   "section": "about",
+   "list_key": "experience",
+   "match_by": [
+    "role"
+   ],
+   "label": "Teaching and mentoring order: Peer Mentor, Lead TA, then the rest",
+   "update": [
+    {
+     "match": {
+      "role": "Graduate Peer Mentor (PAL)"
+     },
+     "set": {
+      "order": {
+       "from": 5,
+       "to": 0
+      }
+     }
+    },
+    {
+     "match": {
+      "role": "Lead Graduate Teaching Assistant"
+     },
+     "set": {
+      "order": {
+       "from": 4,
+       "to": 1
+      }
+     }
+    },
+    {
+     "match": {
+      "role": "Course redesign and guest lecturing, Advanced Software Engineering"
+     },
+     "set": {
+      "order": {
+       "from": 1,
+       "to": 6
+      }
+     }
+    }
+   ]
+  },
+  {
+   "op": "set_fields",
+   "section": "settings",
+   "label": "Homepage Experience: 1 position and 2 teaching roles shown, the rest under 'More'",
+   "fields": {
+    "experienceLimits.positions": {
+     "from": null,
+     "to": 1
+    },
+    "experienceLimits.teaching": {
+     "from": null,
+     "to": 2
+    }
+   }
+  },
+  {
+   "op": "set_fields",
+   "section": "settings",
+   "label": "Hide the 'Latest' list under the photo (News is right below)",
+   "fields": {
+    "showLatest": {
+     "from": true,
+     "to": false
+    }
+   }
+  },
+  {
+   "op": "patch_items",
+   "section": "news",
+   "match_by": [
+    "title"
+   ],
+   "label": "News: ASE 2026 as two items, corrected dates, links to the conference websites",
+   "update": [
+    {
+     "match": {
+      "title": "Research paper accepted at ICSE 2027: Clones Are Social"
+     },
+     "set": {
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "Clones Are Social",
+         "url": "/publications/clones-are-social/"
+        },
+        {
+         "text": "ICSE 2027",
+         "url": "https://conf.researchr.org/home/icse-2027",
+         "label": "ICSE 2027 conference website"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": {
+      "title": "Tool paper accepted at ICSE 2027: CloneSocial"
+     },
+     "set": {
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "CloneSocial",
+         "url": "/publications/clonesocial/"
+        },
+        {
+         "text": "ICSE 2027",
+         "url": "https://conf.researchr.org/home/icse-2027",
+         "label": "ICSE 2027 conference website"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": {
+      "title": "Carbon-Taxed Transformers accepted at FSE 2026 (PACMSE)"
+     },
+     "set": {
+      "date": {
+       "from": "2026-06-18",
+       "to": "2025-12-22"
+      },
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "Carbon-Taxed Transformers",
+         "url": "/publications/carbon-taxed-transformers/"
+        },
+        {
+         "text": "FSE 2026",
+         "url": "https://conf.researchr.org/home/fse-2026",
+         "label": "FSE 2026 conference website"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": {
+      "title": "Won an ACM SIGSOFT Distinguished Paper Award at FSE 2026"
+     },
+     "set": {
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "ACM SIGSOFT Distinguished Paper Award",
+         "url": "/publications/carbon-taxed-transformers/"
+        },
+        {
+         "text": "FSE 2026",
+         "url": "https://conf.researchr.org/home/fse-2026",
+         "label": "FSE 2026 conference website"
+        }
+       ]
+      },
+      "date": {
+       "from": "2026",
+       "to": "2026-07-05"
+      }
+     }
+    },
+    {
+     "match": {
+      "title": "Joined the program committee of HUGS 2027 at ICSE 2027"
+     },
+     "set": {
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "HUGS 2027",
+         "url": "https://conf.researchr.org/home/icse-2027/hugs-2027",
+         "label": "HUGS 2027 workshop website"
+        },
+        {
+         "text": "ICSE 2027",
+         "url": "https://conf.researchr.org/home/icse-2027",
+         "label": "ICSE 2027 conference website"
+        }
+       ]
+      },
+      "date": {
+       "from": "2026",
+       "to": "2026-09"
+      }
+     }
+    },
+    {
+     "match": {
+      "title": "Won the Best Doctoral Proposal Award at ICSME 2025"
+     },
+     "set": {
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "Best Doctoral Proposal Award",
+         "url": "/publications/jit-inclusive-clone-refactoring/"
+        },
+        {
+         "text": "ICSME 2025",
+         "url": "https://conf.researchr.org/home/icsme-2025",
+         "label": "ICSME 2025 conference website"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": {
+      "title": "Doctoral Symposium paper accepted at ICSME 2025"
+     },
+     "set": {
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "Doctoral Symposium paper",
+         "url": "/publications/jit-inclusive-clone-refactoring/"
+        },
+        {
+         "text": "ICSME 2025",
+         "url": "https://conf.researchr.org/home/icsme-2025",
+         "label": "ICSME 2025 conference website"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": {
+      "title": "Research paper accepted at ICSME 2025"
+     },
+     "set": {
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "Research paper",
+         "url": "/publications/classical-clone-detectors-ai-era/"
+        },
+        {
+         "text": "ICSME 2025",
+         "url": "https://conf.researchr.org/home/icsme-2025",
+         "label": "ICSME 2025 conference website"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "match": {
+      "title": "Won the People's Choice Best Paper Award at IWSC 2023"
+     },
+     "set": {
+      "links": {
+       "from": null,
+       "to": [
+        {
+         "text": "People's Choice Best Paper Award",
+         "url": "https://news.usask.ca/articles/colleges/2023/usask-clones-researcher-wins-international-award.php",
+         "label": "USask news article about the award"
+        },
+        {
+         "text": "IWSC 2023",
+         "url": "https://iwsc2023.github.io",
+         "label": "IWSC 2023 conference website"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "remove": [
+    {
+     "match": {
+      "title": "Two papers accepted at ASE 2026 (research track and tool track)"
+     },
+     "label": "Two papers accepted at ASE 2026 (research track and tool track)"
+    }
+   ],
+   "add": [
+    {
+     "index": 2,
+     "item": {
+      "date": "2026-07-29",
+      "icon": "",
+      "title": "Research paper accepted at ASE 2026: Cross-Domain Clone Detection via Model Merging",
+      "description": "\"A Unified Model for Cross-Domain Clone Detection via Model Merging\" (research track), IEEE/ACM International Conference on Automated Software Engineering.",
+      "tag": "Paper",
+      "paper_slug": "cross-domain-clone-detection-model-merging",
+      "pinned": true,
+      "links": [
+       {
+        "text": "Cross-Domain Clone Detection via Model Merging",
+        "url": "/publications/cross-domain-clone-detection-model-merging/"
+       },
+       {
+        "text": "ASE 2026",
+        "url": "https://conf.researchr.org/home/ase-2026",
+        "label": "ASE 2026 conference website"
+       }
+      ]
+     }
+    },
+    {
+     "index": 3,
+     "item": {
+      "date": "2026-07-29",
+      "icon": "",
+      "title": "Tool paper accepted at ASE 2026: MergeSE",
+      "description": "\"MergeSE: Post-Hoc Model Merging for Software Engineering Tasks without Retraining\" (Tool Track), IEEE/ACM International Conference on Automated Software Engineering.",
+      "tag": "Paper",
+      "paper_slug": "mergese",
+      "links": [
+       {
+        "text": "MergeSE",
+        "url": "/publications/mergese/"
+       },
+       {
+        "text": "ASE 2026",
+        "url": "https://conf.researchr.org/home/ase-2026",
+        "label": "ASE 2026 conference website"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

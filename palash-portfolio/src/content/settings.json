@@ -17,7 +17,7 @@
     "message": "",
     "until": ""
   },
-  "showLatest": true,
+  "showLatest": false,
   "latestCount": 2,
   "heroLinks": [
     "scholar",
@@ -179,5 +179,9 @@
     "Code Language Models",
     "LLM-Generated Code",
     "Efficient & Green LLMs"
-  ]
+  ],
+  "experienceLimits": {
+    "positions": 1,
+    "teaching": 2
+  }
 }

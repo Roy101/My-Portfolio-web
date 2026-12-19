@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://images.unsplash.com https://news.usask.ca https://www.google-analytics.com https://*.google-analytics.com https://*.googletagmanager.com https://*.analytics.google.com https://*.g.doubleclick.net https://www.google.com https://www.google.ca https://*.clarity.ms https://c.bing.com data:; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://*.clarity.ms https://c.bing.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://www.google.ca https://*.g.doubleclick.net https://*.clarity.ms https://c.bing.com; font-src 'self' data:; frame-src 'self' https://www.youtube-nocookie.com;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com https://*.clarity.ms https://c.bing.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.google.com https://www.google.ca https://*.g.doubleclick.net https://*.clarity.ms https://c.bing.com; font-src 'self' data:; frame-src 'self' https://www.youtube-nocookie.com;" />
 
   <!-- Theme before first paint (no flash): saved choice, else the OS preference.
        Allowed by script-src 'unsafe-inline' above. Do not add a script hash to that
@@ -34,14 +34,14 @@
   <meta property="og:url" content="https://palashroy.me/" />
   <meta property="og:image" content="https://palashroy.me/images/palash_roy_headshot.jpg" />
   <meta property="og:image:alt" content="Photograph of Palash Ranjan Roy" />
-  <meta property="og:image:width" content="640" />
-  <meta property="og:image:height" content="552" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="1036" />
   <meta property="og:locale" content="en_US" />
   <meta property="profile:first_name" content="Palash" />
   <meta property="profile:last_name" content="Roy" />
 
   <!-- Twitter / X -->
-  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="Palash Ranjan Roy | PhD Researcher in Computer Science" />
   <meta name="twitter:description" content="Research on code clones, clone detection, LLMs for software engineering, model compression and model merging." />
   <meta name="twitter:image" content="https://palashroy.me/images/palash_roy_headshot.jpg" />
@@ -74,6 +74,14 @@
     (function () {
       // Visitors who ask not to be tracked (Do Not Track or Global Privacy Control) never load it.
       try { var n = navigator; if (n.globalPrivacyControl === true || n.doNotTrack === '1' || window.doNotTrack === '1') return; } catch (e) {}
+      // Not a real visit: automated browsers (the build's prerender), the admin's hidden homepage
+      // snapshot frame, test copies on other hosts, and the admin pages.
+      try {
+        var h = location.hostname;
+        if (navigator.webdriver === true || window.name === 'seo-home-snapshot') return;
+        if (h !== 'palashroy.me' && h !== 'www.palashroy.me') return;
+        if (/^\/admin(\/|$)/.test(location.pathname)) return;
+      } catch (e) { return; }
       var loaded = false;
       function loadGA() {
         if (loaded) return; loaded = true;

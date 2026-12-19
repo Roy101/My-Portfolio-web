@@ -9,6 +9,37 @@ header('Access-Control-Allow-Methods: GET');
 // Revalidated on every load (ETag below), so an admin save shows on the next page view while
 // repeat visits still cost only a 304. (Was max-age=60: edits used to appear within a minute.)
 header('Cache-Control: no-cache');
+// Crawlers may fetch this (robots.txt allows it so they can render the pages), but the JSON
+// itself is never listed in search results.
+header('X-Robots-Tag: noindex');
+
+/**
+ * Is this request from the signed-in owner (the admin's session cookie)? Then draft blog posts are
+ * sent too, so the owner can preview them. The session is only read, never started or changed.
+ */
+function content_is_admin(): bool
+{
+    if (!isset($_COOKIE[session_name()]) || !is_string($_COOKIE[session_name()]) || session_status() !== PHP_SESSION_NONE) return false;
+    try {
+        session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
+        session_cache_limiter(''); // keep this file's own Cache-Control / ETag headers
+        if (!@session_start(['read_and_close' => true])) return false;
+        return !empty($_SESSION['admin']);
+    } catch (Throwable $e) {
+        return false;
+    }
+}
+/** A draft blog post: same rule as app_is_draft (api/seo/lib/shells.php). */
+function content_is_draft($p): bool
+{
+    if (!is_object($p) || !property_exists($p, 'draft')) return false;
+    $v = $p->draft;
+    if ($v === true) return true;
+    if (is_array($v)) $v = implode(',', array_map(fn($x) => is_scalar($x) ? (is_bool($x) ? ($x ? 'true' : 'false') : (string)$x) : '', $v));
+    if (is_int($v) || is_float($v)) return $v == 1;
+    $d = is_string($v) ? (function_exists('mb_strtolower') ? mb_strtolower($v, 'UTF-8') : strtolower($v)) : '';
+    return $d === 'yes' || $d === 'true' || $d === '1';
+}
 
 try {
     $rows = db()->query("SELECT section, data FROM content")->fetchAll();
@@ -32,6 +63,37 @@ try {
     }
     // Tells the website that api/visit.php (visitor-country counter) is on this server, so an
     // older backend never gets a request it would answer with 404.
+    // Draft blog posts are hidden from visitors (only the signed-in owner gets them).
+    header('Vary: Cookie');
+    if (isset($out['blog']) && !content_is_admin()) {
+        // When two posts share an address the first one wins everywhere (drafts included), so a
+        // published post hidden behind an earlier draft is left out too, the same as on the server pages.
+        $publicPosts = function (array $list): array {
+            $seen = [];
+            $keep = [];
+            $slugOk = is_file(__DIR__ . '/seo/lib/shells.php');
+            if ($slugOk) { require_once __DIR__ . '/seo/lib/js.php'; require_once __DIR__ . '/seo/lib/shells.php'; }
+            foreach ($list as $p) {
+                $k = $slugOk && function_exists('app_eslug') ? app_eslug($p) : null;
+                $dup = $k !== null && isset($seen[$k]);
+                if ($k !== null) $seen[$k] = true;
+                if (!$dup && !content_is_draft($p)) $keep[] = $p;
+            }
+            return $keep;
+        };
+        if (is_array($out['blog'])) $out['blog'] = $publicPosts($out['blog']);
+        elseif (is_object($out['blog']) && isset($out['blog']->items) && is_array($out['blog']->items)) $out['blog']->items = $publicPosts($out['blog']->items);
+    } elseif (isset($out['blog'])) {
+        header('Cache-Control: private, no-cache');
+    }
+    // The owner's address is never written out in plain text (robots read this too): in identity,
+    // footer and consultation, "email" is sent as "email_b64r" (base64 of the reversed address),
+    // the same scrambling the pages use. The website turns it back into the address.
+    foreach (['identity', 'footer', 'consultation'] as $sec) {
+        if (!isset($out[$sec]) || !is_object($out[$sec]) || !isset($out[$sec]->email) || !is_string($out[$sec]->email)) continue;
+        $out[$sec]->email_b64r = base64_encode(strrev($out[$sec]->email));
+        unset($out[$sec]->email);
+    }
     $out['_visit'] = is_file(__DIR__ . '/visit.php');
     // Same for api/metrics.php (live OpenAlex citation numbers, used in automatic metrics mode).
     $out['_metrics'] = is_file(__DIR__ . '/metrics.php');

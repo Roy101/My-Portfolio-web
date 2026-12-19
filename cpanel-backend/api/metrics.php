@@ -37,6 +37,8 @@ try {
 $c = metrics_get();
 $d = $c['data'];
 if (!is_array($d)) metrics_none();
+// Numbers from another ORCID (changed in Identity, and the refresh has not happened yet): not served.
+if ($c['src'] !== null && $c['src'] !== metrics_source_url()) metrics_none();
 $out = [];
 foreach (['citations', 'hIndex', 'works', 'source', 'profileUrl', 'openAlexId', 'updated'] as $k) $out[$k] = $d[$k] ?? null;
 header('Content-Type: application/json; charset=utf-8');
