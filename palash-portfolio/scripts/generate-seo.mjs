@@ -46,6 +46,8 @@ const IMAGE = `${SITE}/images/palash_roy_headshot.jpg`;
 // Real content dates only (never the build date): see lastmodFor() and the sitemap.
 // Only a real calendar day (no 2026-02-31) between 1900 and 2099 reaches lastmod / datePublished.
 const isoDay = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || "")); if (!m || +m[1] < 1900 || +m[1] > 2099) return ""; const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return t.getUTCMonth() === +m[2] - 1 && t.getUTCDate() === +m[3] ? m[0] : ""; };
+// Google reads schema dates as date-times: "2026-12-19" becomes "2026-12-19T00:00:00Z" (same in gen.php).
+const isoStamp = (d) => (isoDay(d) ? `${isoDay(d)}T00:00:00Z` : "");
 const newest = (...ds) => ds.flat().map(isoDay).filter(Boolean).sort().pop() || "";
 
 // Stable identity facts (verified against ORCID / dblp / OpenAlex / Semantic Scholar / Wikidata).
@@ -338,7 +340,7 @@ const hsub = (k) => stripEmoji(headings?.[k]?.subtitle);
 const BLOG_SHOWN = !(headings?.blog?.hidden === true || settings.blogInNav === false);
 const BLOG_FEED_TITLE = `${stripEmoji(headings?.blog?.title) || "Blog"} | ${NAME}`;
 // Privacy page: the date of the built-in text, and the text itself (same in api/seo/lib/gen.php).
-const PRIVACY_DATE = "2026-11-22";
+const PRIVACY_DATE = "2026-12-20";
 // The owner's save date only when the owner's own text is used; else the built-in text's date.
 const PRIVACY_UPDATED = (str(settings.privacyText) && isoDay(settings.privacyUpdated)) || PRIVACY_DATE;
 const PRIVACY_DEFAULT = [
@@ -601,7 +603,9 @@ const imageObject = (u, size, extra = {}) => ({ "@type": "ImageObject", contentU
 // A portrait's photo credit comes from the gallery entry for the same file (admin: Gallery → photo
 // credit), so Google's image-licence fields are filled only with what the owner entered.
 const galleryCredit = (u) => { const g = galleryItems.find((x) => safeDecode(str(x.image)) === safeDecode(u)); return g ? stripEmoji(g.creditText || g.credit) : ""; };
-const PERSON_IMAGES = HEADSHOTS.map((h) => imageObject(h.u, h.size, { caption: NAME, ...(galleryCredit(h.u) ? { creditText: galleryCredit(h.u) } : {}) }));
+// Owner and reuse terms for the owner's photos (Google image metadata). The terms are on /privacy/#photos.
+const photoRights = (credit) => ({ creditText: credit || NAME, copyrightNotice: `© ${NAME}. All rights reserved.`, license: `${SITE}/privacy/#photos`, acquireLicensePage: `${SITE}/privacy/#photos` });
+const PERSON_IMAGES = HEADSHOTS.map((h) => imageObject(h.u, h.size, { caption: NAME, ...photoRights(galleryCredit(h.u)) }));
 
 // ---------------------------------------------------------------- identity graph
 function isHiddenSocial(s) { return s.hidden === true || /^(true|yes|1)$/i.test(str(s.hidden)); }
@@ -690,7 +694,7 @@ const GLANCE = (Array.isArray(about.glance) ? about.glance : []).map((g) => stri
 // Where he works, only when the content itself names the city (no birthplace or nationality).
 const WORK_LOCATION = [...GLANCE, ...(Array.isArray(about.paragraphs) ? about.paragraphs : [])].some((t) => /saskatoon/i.test(str(t)))
   ? { "@type": "Place", name: "Saskatoon, Saskatchewan, Canada" } : null;
-const IMAGE_FALLBACK = { "@type": "ImageObject", url: IMAGE, contentUrl: IMAGE, caption: NAME };
+const IMAGE_FALLBACK = { "@type": "ImageObject", url: IMAGE, contentUrl: IMAGE, caption: NAME, ...photoRights("") };
 // full: the whole profile (homepage, /about/, blog). Otherwise a medium node for the paper, list and
 // FAQ pages: enough on each page by itself to tie the papers to his name, photo and profiles (search
 // engines do not reliably follow the @id to the homepage), without the long lists.
@@ -733,7 +737,7 @@ const homeGraph = {
       "@type": "ProfilePage", "@id": `${SITE}/#profilepage`, url: `${SITE}/`,
       name: idStr(SEO.ogTitle) || `${NAME} | ${JOB_TITLE} | ${AFFILIATION[0] ? AFFILIATION[0].name : "University of Saskatchewan"}`,
       isPartOf: { "@id": WEBSITE_ID }, mainEntity: { "@id": PERSON_ID }, about: { "@id": PERSON_ID },
-      ...(HOME_LASTMOD ? { dateModified: HOME_LASTMOD } : {}), inLanguage: "en",
+      ...(HOME_LASTMOD ? { dateModified: isoStamp(HOME_LASTMOD) } : {}), inLanguage: "en",
       hasPart: pubs.map((p) => ({ "@type": p.type === "thesis" ? "Thesis" : "ScholarlyArticle", "@id": p.url + "#article", url: p.url, name: p.title })),
     },
     personNode(true),
@@ -866,7 +870,7 @@ function postGraph(b, slug) {
   return { "@context": "https://schema.org", "@graph": [websiteNode, { ...personNode(true), mainEntityOfPage: undefined }, {
     "@type": "BlogPosting", "@id": `${url}#post`, headline: stripEmoji(b.title), url, mainEntityOfPage: url,
     ...(str(b.summary) ? { description: stripEmoji(b.summary) } : {}),
-    ...(isoDay(b.date) ? { datePublished: isoDay(b.date), dateModified: isoDay(b.updated) || isoDay(b.date) } : {}),
+    ...(isoDay(b.date) ? { datePublished: isoStamp(b.date), dateModified: isoStamp(b.updated) || isoStamp(b.date) } : {}),
     author: { "@id": PERSON_ID }, publisher: { "@id": PERSON_ID },
     ...(cover ? { image: cover } : {}), ...(tags.length ? { keywords: tags } : {}),
     isPartOf: { "@id": WEBSITE_ID }, inLanguage: "en",
@@ -2005,8 +2009,8 @@ ${photos.map(fig).join("\n")}
           associatedMedia: photos.map((ph) => imageObject(ph.src, ph.size, {
             name: ph.title || undefined, caption: ph.caption, description: ph.desc || undefined,
             ...(ph.owner ? { about: { "@id": PERSON_ID } } : {}),
-            ...(ph.credit ? { creditText: ph.credit } : {}),
-            ...(/^\d{4}(-\d{2}){0,2}$/.test(ph.date) ? { dateCreated: ph.date } : {}),
+            ...photoRights(ph.credit),
+            ...(isoStamp(ph.date) ? { dateCreated: isoStamp(ph.date) } : {}),
           })) },
         // The medium Person node with every photo of the owner (still one image list).
         websiteNode, { ...personNode(false), image: PERSON_IMAGES.length ? PERSON_IMAGES : [IMAGE_FALLBACK] }, breadcrumbLd([["Home", `${SITE}/`], [PH_T, `${SITE}/photos/`]]),
@@ -2075,6 +2079,8 @@ ${other.length ? `<h2>Other committee and organizing work</h2>\n<ul class="roles
   });
   const body = `<h1>${esc(PR_T)}</h1>
 ${hsub("privacy") ? `<p>${inlineMd(hsub("privacy"))}</p>\n` : ""}${emFill(blocks.join("\n"))}
+<h2 id="photos">Using photos from this site</h2>
+<p>The photos on this site are © ${esc(NAME)}. All rights reserved. Please ask before you reuse any of them, including the portrait on the homepage. You can ask through the contact details on the <a href="/#contact">homepage</a>.</p>
 <p class="small">Last updated: ${esc(updated)}</p>`;
   write("privacy/index.html", page({
     title: seoPage("privacy", "title") || `${PR_T} | ${NAME}`, canonical: `${SITE}/privacy/`, ogTitle: seoPage("privacy", "ogTitle"),
@@ -2083,7 +2089,7 @@ ${hsub("privacy") ? `<p>${inlineMd(hsub("privacy"))}</p>\n` : ""}${emFill(blocks
     jsonld: {
       "@context": "https://schema.org",
       "@graph": [
-        { "@type": "WebPage", "@id": `${SITE}/privacy/#webpage`, url: `${SITE}/privacy/`, name: `${PR_T} | ${NAME}`, inLanguage: "en", dateModified: updated,
+        { "@type": "WebPage", "@id": `${SITE}/privacy/#webpage`, url: `${SITE}/privacy/`, name: `${PR_T} | ${NAME}`, inLanguage: "en", dateModified: isoStamp(updated),
           isPartOf: { "@id": WEBSITE_ID }, about: { "@id": WEBSITE_ID } },
         websiteNode, breadcrumbLd([["Home", `${SITE}/`], [PR_T, `${SITE}/privacy/`]]),
       ],

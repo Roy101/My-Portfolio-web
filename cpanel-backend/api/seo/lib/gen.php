@@ -95,6 +95,14 @@ final class SeoGen
         if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})/', $s, $m) || (int)$m[1] < 1900 || (int)$m[1] > 2099) return '';
         return checkdate((int)$m[2], (int)$m[3], (int)$m[1]) ? $m[0] : '';
     }
+    // Google reads schema dates as date-times: "2026-12-19" becomes "2026-12-19T00:00:00Z" (same in generate-seo.mjs).
+    public static function isoStamp($d): string { $x = self::isoDay($d); return $x !== '' ? $x . 'T00:00:00Z' : ''; }
+    // Owner and reuse terms for the owner's photos (Google image metadata). The terms are on /privacy/#photos.
+    private function photoRights(string $credit): array
+    {
+        return ['creditText' => $credit !== '' ? $credit : $this->NAME, 'copyrightNotice' => '© ' . $this->NAME . '. All rights reserved.',
+            'license' => $this->SITE . '/privacy/#photos', 'acquireLicensePage' => $this->SITE . '/privacy/#photos'];
+    }
     public static function newest(...$ds): string
     {
         $best = '';
@@ -727,8 +735,7 @@ final class SeoGen
         $this->HEADSHOTS = $hs;
         $this->PERSON_IMAGES = array_map(function ($h) {
             $extra = ['caption' => $this->NAME];
-            $gc = $this->galleryCredit($h['u']);
-            if ($gc !== '') $extra['creditText'] = $gc;
+            foreach ($this->photoRights($this->galleryCredit($h['u'])) as $k => $v) $extra[$k] = $v;
             return $this->imageObject($h['u'], $h['size'], $extra);
         }, $hs);
 
@@ -746,7 +753,7 @@ final class SeoGen
             'name' => self::idStr(js_get($this->SEO, 'ogTitle')) !== '' ? self::idStr(js_get($this->SEO, 'ogTitle')) : $this->NAME . ' | ' . $this->JOB_TITLE . ' | ' . ($this->AFFILIATION ? $this->AFFILIATION[0]['name'] : 'University of Saskatchewan'),
             'isPartOf' => ['@id' => $this->WEBSITE_ID], 'mainEntity' => ['@id' => $this->PERSON_ID], 'about' => ['@id' => $this->PERSON_ID],
         ];
-        if ($this->HOME_LASTMOD !== '') $profile['dateModified'] = $this->HOME_LASTMOD;
+        if ($this->HOME_LASTMOD !== '') $profile['dateModified'] = self::isoStamp($this->HOME_LASTMOD);
         $profile['inLanguage'] = 'en';
         $profile['hasPart'] = array_map(fn($p) => ['@type' => $p['type'] === 'thesis' ? 'Thesis' : 'ScholarlyArticle', '@id' => $p['url'] . '#article', 'url' => $p['url'], 'name' => $p['title']], $pubs);
         $homeGraph = ['@context' => 'https://schema.org', '@graph' => [$this->websiteNode, $profile, $this->personNode(true)]];
@@ -923,7 +930,7 @@ final class SeoGen
         }
         return $scheme . '://' . $host;
     }
-    private function imageFallback(): array { return ['@type' => 'ImageObject', 'url' => $this->IMAGE, 'contentUrl' => $this->IMAGE, 'caption' => $this->NAME]; }
+    private function imageFallback(): array { return array_merge(['@type' => 'ImageObject', 'url' => $this->IMAGE, 'contentUrl' => $this->IMAGE, 'caption' => $this->NAME], $this->photoRights('')); }
     /** About.json "glance" facts (strings or {icon, text}), as GLANCE in generate-seo.mjs. */
     private function glance(): array
     {
@@ -1069,7 +1076,7 @@ final class SeoGen
         $person = $this->personNode(true); unset($person['mainEntityOfPage']);
         $post = ['@type' => 'BlogPosting', '@id' => $url . '#post', 'headline' => self::stripEmoji(js_get($b, 'title')), 'url' => $url, 'mainEntityOfPage' => $url];
         if (str(js_get($b, 'summary')) !== '') $post['description'] = self::stripEmoji(js_get($b, 'summary'));
-        if (self::isoDay(js_get($b, 'date')) !== '') { $post['datePublished'] = self::isoDay(js_get($b, 'date')); $post['dateModified'] = js_or(self::isoDay(js_get($b, 'updated')), self::isoDay(js_get($b, 'date'))); }
+        if (self::isoDay(js_get($b, 'date')) !== '') { $post['datePublished'] = self::isoStamp(js_get($b, 'date')); $post['dateModified'] = js_or(self::isoStamp(js_get($b, 'updated')), self::isoStamp(js_get($b, 'date'))); }
         $post['author'] = ['@id' => $this->PERSON_ID];
         $post['publisher'] = ['@id' => $this->PERSON_ID];
         if ($cover !== '') $post['image'] = $cover;
@@ -2084,8 +2091,8 @@ final class SeoGen
             $extra['caption'] = $p['caption'];
             if ($p['desc'] !== '') $extra['description'] = $p['desc'];
             if ($p['owner']) $extra['about'] = ['@id' => $this->PERSON_ID];
-            if ($p['credit'] !== '') $extra['creditText'] = $p['credit'];
-            if (preg_match('/^\d{4}(-\d{2}){0,2}$/D', $p['date'])) $extra['dateCreated'] = $p['date'];
+            foreach ($this->photoRights($p['credit']) as $k => $v) $extra[$k] = $v;
+            if (self::isoStamp($p['date']) !== '') $extra['dateCreated'] = self::isoStamp($p['date']);
             return $this->imageObject($p['src'], $p['size'], $extra);
         }, $ph);
         $this->write('photos/index.html', $this->page([
@@ -2159,7 +2166,7 @@ final class SeoGen
     // Same as the privacy block in scripts/generate-seo.mjs (built-in text, or settings.privacyText).
     private const EM_MARK = "\u{E000}";
     public const LAND_DEFAULT = 'I live and work on Treaty 6 Territory and the Homeland of the Métis.';
-    public const PRIVACY_DATE = '2026-11-22';
+    public const PRIVACY_DATE = '2026-12-20';
     public const PRIVACY_DEFAULT = [
         'This page explains what this website collects when you visit, and why. It never sells your information. The only outside companies that receive data are Google (Google Analytics and YouTube videos) and Microsoft (Clarity), as explained below.',
         '## Visit counts',
@@ -2210,13 +2217,14 @@ final class SeoGen
         }
         $sub = $this->hsub('privacy');
         $body = '<h1>' . self::esc($PR_T) . "</h1>\n" . ($sub !== '' ? '<p>' . $this->inlineMd($sub) . "</p>\n" : '') . $this->emFill(implode("\n", $blocks))
+            . "\n<h2 id=\"photos\">Using photos from this site</h2>\n<p>The photos on this site are © " . self::esc($this->NAME) . '. All rights reserved. Please ask before you reuse any of them, including the portrait on the homepage. You can ask through the contact details on the <a href="/#contact">homepage</a>.</p>'
             . "\n<p class=\"small\">Last updated: " . self::esc($updated) . '</p>';
         $this->write('privacy/index.html', $this->page([
             'title' => js_or($this->seoPage('privacy', 'title'), $PR_T . ' | ' . $this->NAME), 'canonical' => $this->SITE . '/privacy/', 'ogTitle' => $this->seoPage('privacy', 'ogTitle'),
             'description' => $this->metaDesc(js_or($this->seoPage('privacy', 'description'), 'What ' . $this->NAME . "'s website collects about visitors, and how to ask about your data.")),
             'crumbs' => '<p class="crumbs"><a href="/">Home</a> / ' . self::esc($PR_T) . "</p>\n", 'body' => $body,
             'jsonld' => ['@context' => 'https://schema.org', '@graph' => [
-                ['@type' => 'WebPage', '@id' => $this->SITE . '/privacy/#webpage', 'url' => $this->SITE . '/privacy/', 'name' => $PR_T . ' | ' . $this->NAME, 'inLanguage' => 'en', 'dateModified' => $updated,
+                ['@type' => 'WebPage', '@id' => $this->SITE . '/privacy/#webpage', 'url' => $this->SITE . '/privacy/', 'name' => $PR_T . ' | ' . $this->NAME, 'inLanguage' => 'en', 'dateModified' => self::isoStamp($updated),
                     'isPartOf' => ['@id' => $this->WEBSITE_ID], 'about' => ['@id' => $this->WEBSITE_ID]],
                 $this->websiteNode, $this->breadcrumbLd([['Home', $this->SITE . '/'], [$PR_T, $this->SITE . '/privacy/']]),
             ]],
